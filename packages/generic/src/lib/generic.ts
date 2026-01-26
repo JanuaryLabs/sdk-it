@@ -10,6 +10,7 @@ import {
   Paths,
   type ResponseAnalyzerFn,
   type ResponseItem,
+  type ResponseSchema,
   type Selector,
   type SemanticSource,
   TypeDeriver,
@@ -211,7 +212,7 @@ function visit(
     handler: ts.ArrowFunction | ts.FunctionExpression,
     token: string,
     node: ts.Node,
-  ) => ResponseItem[],
+  ) => ResponseSchema[],
   paths: Paths,
   typeChecker: ts.TypeChecker,
 ) {
@@ -274,10 +275,9 @@ function visit(
   }
 
   // Collect all middleware declarations for analysis
-  const middlewareDeclarations: ts.Node[] = [];
+  const middlewareDeclarations: { node: ts.Node; inline: boolean }[] = [];
 
   // slice(1, -1) to skip first (path) and last (handler) arguments
-  // and skip the validate middleware - it's handled separately
   for (const arg of node.arguments.slice(1, -1)) {
     if (ts.isCallExpression(arg)) {
       // Try to resolve the factory function declaration
@@ -309,22 +309,15 @@ function visit(
         }
 
         if (declaration) {
-          middlewareDeclarations.push(declaration);
+          middlewareDeclarations.push({ node: declaration, inline: false });
         }
       }
 
       // Also check if the call expression argument itself is an arrow function
       // e.g., middleware((ctx) => {...})
-      // But skip if the function name is 'validate'
-      if (
-        ts.isIdentifier(arg.expression) &&
-        arg.expression.text === 'validate'
-      ) {
-        continue;
-      }
       const firstArg = arg.arguments[0];
       if (isFunctionWithBody(firstArg)) {
-        middlewareDeclarations.push(firstArg);
+        middlewareDeclarations.push({ node: firstArg, inline: true });
       }
     }
   }
@@ -339,9 +332,28 @@ function visit(
 
   // Analyze all middlewares for potential responses
   for (const middlewareDecl of middlewareDeclarations) {
-    for (const { token, node } of returnTokens(middlewareDecl, typeChecker)) {
-      responses.push(...responseAnalyzer(middlewareDecl as any, token, node));
+    const middlewareResponses: ResponseSchema[] = [];
+    for (const { token, node } of returnTokens(
+      middlewareDecl.node,
+      typeChecker,
+    )) {
+      for (const response of responseAnalyzer(
+        middlewareDecl.node as any,
+        token,
+        node,
+      )) {
+        if (middlewareDecl.inline) {
+          throw new Error(
+            `Inline middleware response analysis is not supported yet. Found in ${sourceFile.fileName}`,
+          );
+        } else {
+          middlewareResponses.push(response);
+        }
+      }
     }
+    responses.push({
+      $ref: paths.addMiddlewareResponse('', middlewareResponses),
+    });
   }
 
   // Analyze the main handler for responses
@@ -455,6 +467,7 @@ export async function analyze(
       (acc, [key, value]) => ({ ...acc, [key]: toSchema(value) }),
       {},
     ),
+    responses: paths.getRefResponses(),
   };
 
   return {

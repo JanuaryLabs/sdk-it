@@ -4,6 +4,7 @@ import {
   $types,
   type NaunceResponseAnalyzerFn,
   type ResponseItem,
+  type ResponseSchema,
   type TypeDeriver,
 } from '@sdk-it/core';
 
@@ -98,7 +99,7 @@ export function streamText(
 export function stream(
   handler: ts.ArrowFunction | ts.FunctionExpression,
   deriver: TypeDeriver,
-): ResponseItem[] {
+): ResponseSchema[] {
   return [
     {
       contentType: 'application/octet-stream',

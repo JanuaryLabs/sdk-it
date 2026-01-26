@@ -3,6 +3,7 @@ import type {
   OperationObject,
   ParameterObject,
   PathsObject,
+  ReferenceObject,
   ResponseObject,
   ResponsesObject,
   SchemaObject,
@@ -56,12 +57,16 @@ export interface Selector {
   source: SemanticSource;
 }
 
-export interface ResponseItem {
+type ResponseRef = {
+  $ref: string;
+};
+export type ResponseSchema = {
   statusCode: string;
   response?: DateType;
   contentType: string;
   headers: (string | Record<string, string[]>)[];
-}
+};
+export type ResponseItem = ResponseRef | ResponseSchema;
 
 export type OnOperation = (
   sourceFile: string,
@@ -116,6 +121,13 @@ export class Paths {
   #responseItemToResponses(responses: ResponseItem[]): ResponsesObject {
     const responsesObject: ResponsesObject = {};
     for (const item of responses) {
+      if ('$ref' in item) {
+        return {
+          ...responsesObject,
+          ...{ [item.$ref.split('/').pop()!]: { $ref: item.$ref } },
+        };
+      }
+
       const ct = item.contentType;
       const schema = item.response ? toSchema(item.response) : {};
       if (!responsesObject[item.statusCode]) {
@@ -220,6 +232,23 @@ export class Paths {
     return Array.from(tags);
   }
 
+  #refResponses: Record<string, ResponseObject> = {};
+
+  addMiddlewareResponse(id: string, responses: ResponseSchema[]): string {
+    if (this.#refResponses[id]) {
+      throw new Error(`Response with id ${id} already exists`);
+    }
+    this.#refResponses[id] = Object.entries(
+      this.#responseItemToResponses(responses),
+    ).map(
+      ([statusCode, response]) => response[statusCode].content,
+    )[0] as ResponseObject;
+    return `#/components/responses/${id}`;
+  }
+
+  getRefResponses(): Record<string, ResponseObject> {
+    return this.#refResponses;
+  }
   async getPaths() {
     const operations: PathsObject = {};
 

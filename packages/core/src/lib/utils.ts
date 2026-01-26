@@ -7,7 +7,7 @@ import {
 import type ts from 'typescript';
 
 import type { TypeDeriver } from './deriver';
-import type { ResponseItem } from './paths';
+import type { ResponseSchema } from './paths.ts';
 
 export function removeDuplicates<T>(
   data: T[],
@@ -31,13 +31,13 @@ export type NaunceResponseAnalyzerFn = (
   handler: ts.ArrowFunction | ts.FunctionExpression,
   deriver: TypeDeriver,
   node: ts.Node,
-) => ResponseItem[];
+) => ResponseSchema[];
 export type NaunceResponseAnalyzer = Record<string, NaunceResponseAnalyzerFn>;
 
 export type ResponseAnalyzerFn = (
   handler: ts.ArrowFunction | ts.FunctionExpression,
   deriver: TypeDeriver,
-) => ResponseItem[];
+) => ResponseSchema[];
 
 export function isEmpty(value: unknown): value is null | undefined | '' {
   if (value === null || value === undefined || value === '') {
