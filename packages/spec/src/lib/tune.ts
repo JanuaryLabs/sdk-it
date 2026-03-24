@@ -25,10 +25,12 @@ import type { IR } from './types.js';
 export function fixSpec(
   spec: IR,
   schemas: (SchemaObject | ReferenceObject)[],
-  visited = new Set<string>(),
+  visited = new WeakSet<object>(),
 ) {
   for (const schema of schemas) {
     if (isRef(schema)) continue;
+    if (visited.has(schema)) continue;
+    visited.add(schema);
 
     if (!isEmpty(schema.properties)) {
       schema.type = 'object';

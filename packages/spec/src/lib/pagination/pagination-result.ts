@@ -52,6 +52,7 @@ const PLURAL_DEPRIORITIZE_LIST: string[] = [
   'features',
   'includes',
   'tags',
+  'configurations',
 ];
 
 // For exact matches (normalized: lowercase, no underscores/hyphens)
@@ -115,6 +116,30 @@ const COMPILED_HAS_MORE_INVERTED_REGEXES: RegExp[] =
   HAS_MORE_INVERTED_REGEX_PATTERNS.map((p) => new RegExp(p, 'i'));
 
 /**
+ * Extracts the last meaningful word from a property name,
+ * supporting underscore/hyphen separation and camelCase.
+ */
+function getLastWord(name: string): { word: string; hasSeparator: boolean } {
+  const stripped = name.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '');
+  if (!stripped) return { word: '', hasSeparator: false };
+  const sepParts = stripped.split(/[_-]/);
+  if (sepParts.length > 1) {
+    return {
+      word: sepParts[sepParts.length - 1].toLowerCase(),
+      hasSeparator: true,
+    };
+  }
+  const camelParts = stripped.replace(/([a-z0-9])([A-Z])/g, '$1\0$2').split('\0');
+  if (camelParts.length > 1) {
+    return {
+      word: camelParts[camelParts.length - 1].toLowerCase(),
+      hasSeparator: false,
+    };
+  }
+  return { word: stripped.toLowerCase(), hasSeparator: false };
+}
+
+/**
  * Tries to guess the name of the property that holds the main list of items
  * within an object schema using a series of heuristics.
  *
@@ -135,19 +160,16 @@ export function getItemsName(
     }
   }
 
-  // Heuristic 0: No array properties at all.
   if (arrayPropertyNames.length === 0) {
     return null;
   }
 
-  // Heuristic 1: Exactly one array property. This is the strongest signal.
   if (arrayPropertyNames.length === 1) {
     return arrayPropertyNames[0];
   }
 
-  // Multiple array properties exist. Apply ranked heuristics:
   let bestCandidate: string | null = null;
-  let candidateRank = Infinity; // Lower is better
+  let candidateRank = Infinity;
 
   const updateCandidate = (propName: string, rank: number) => {
     if (rank < candidateRank) {
@@ -158,21 +180,36 @@ export function getItemsName(
 
   for (const propName of arrayPropertyNames) {
     const lowerPropName = propName.toLowerCase();
+    const { word: lastWord, hasSeparator } = getLastWord(propName);
+    const strippedName =
+      propName.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '') || propName;
+    const strippedLower = strippedName.toLowerCase();
 
-    // Heuristic 2: Top-tier primary keywords (e.g., "data", "items")
-    if (PRIMARY_TOP_TIER_KEYWORDS.includes(lowerPropName)) {
+    // Heuristic 2: Top-tier primary keywords (exact or separator-extracted)
+    if (
+      PRIMARY_TOP_TIER_KEYWORDS.includes(lowerPropName) ||
+      (hasSeparator && PRIMARY_TOP_TIER_KEYWORDS.includes(lastWord))
+    ) {
       updateCandidate(propName, 2);
-      continue; // Move to next property, this is a strong match for this prop
+      continue;
     }
 
-    // Heuristic 3: Other primary keywords
-    if (candidateRank > 3 && PRIMARY_OTHER_KEYWORDS.includes(lowerPropName)) {
+    // Heuristic 3: Other primary keywords (exact or extracted)
+    if (
+      candidateRank > 3 &&
+      (PRIMARY_OTHER_KEYWORDS.includes(lowerPropName) ||
+        PRIMARY_OTHER_KEYWORDS.includes(lastWord))
+    ) {
       updateCandidate(propName, 3);
       continue;
     }
 
-    // Heuristic 4: Secondary keywords
-    if (candidateRank > 4 && SECONDARY_KEYWORDS.includes(lowerPropName)) {
+    // Heuristic 4: Secondary keywords (exact or extracted)
+    if (
+      candidateRank > 4 &&
+      (SECONDARY_KEYWORDS.includes(lowerPropName) ||
+        SECONDARY_KEYWORDS.includes(lastWord))
+    ) {
       updateCandidate(propName, 4);
       continue;
     }
@@ -180,32 +217,30 @@ export function getItemsName(
     // Heuristic 5: Pluralized name, not on the deprioritize list
     if (
       candidateRank > 5 &&
-      pluralize.isPlural(propName) &&
-      !PLURAL_DEPRIORITIZE_LIST.includes(lowerPropName)
+      pluralize.isPlural(strippedName) &&
+      !PLURAL_DEPRIORITIZE_LIST.includes(lowerPropName) &&
+      !PLURAL_DEPRIORITIZE_LIST.includes(strippedLower)
     ) {
       updateCandidate(propName, 5);
       continue;
     }
 
-    // Heuristic 6: Pluralized name, IS on the deprioritize list (less preferred plural)
+    // Heuristic 6: Pluralized name, IS on the deprioritize list
     if (
       candidateRank > 6 &&
-      pluralize.isPlural(propName) &&
-      PLURAL_DEPRIORITIZE_LIST.includes(lowerPropName)
+      pluralize.isPlural(strippedName) &&
+      (PLURAL_DEPRIORITIZE_LIST.includes(lowerPropName) ||
+        PLURAL_DEPRIORITIZE_LIST.includes(strippedLower))
     ) {
       updateCandidate(propName, 6);
       continue;
     }
   }
 
-  // If any of the above heuristics found a candidate, return it.
   if (bestCandidate) {
     return bestCandidate;
   }
 
-  // Heuristic 7: Fallback - If no keywords or clear plurals,
-  // and multiple arrays exist, return the first array property encountered.
-  // This ensures we always return a name if arrays are present.
   return arrayPropertyNames[0];
 }
 
