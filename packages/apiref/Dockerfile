@@ -6,10 +6,26 @@ WORKDIR /app
 COPY package-lock.json* .
 COPY --parents **/package.json .
 
-# Cache .nx directory to speed up builds
+# Cache npm's download cache to speed up workspace installation.
 RUN --mount=type=cache,target=/root/.npm npm install
 
 COPY . .
+
+# The route manifest is evaluated while Nx creates the project graph. Bootstrap
+# the two runtime packages it imports so a clean checkout can create that graph;
+# the regular Nx build below then rebuilds every dependency through its target.
+RUN ./node_modules/.bin/esbuild "packages/core/src/**/*.ts" \
+    --outbase=packages/core/src \
+    --outdir=packages/core/dist \
+    --format=esm \
+    --platform=node \
+    --packages=external
+RUN ./node_modules/.bin/esbuild "packages/spec/src/**/*.ts" \
+    --outbase=packages/spec/src \
+    --outdir=packages/spec/dist \
+    --format=esm \
+    --platform=node \
+    --packages=external
 
 FROM builder as frontend
 ARG SPEC
@@ -19,25 +35,8 @@ ENV NX_DAEMON=false
 ENV NODE_ENV=production
 ENV VITE_SPEC=${SPEC}
 ENV VITE_BASE=${BASE}
+ENV VITE_SDK_IT_STATIC=true
 RUN --mount=type=cache,id=nx,target=/app/.nx ./node_modules/.bin/nx run apiref:build:production
 
-FROM peakcom/s5cmd:v2.3.0 AS deploy
-WORKDIR /static
-COPY --from=frontend /app/packages/apiref/dist/client/ .
-RUN ls ./
-
-ARG BASE
-ARG HETZNER_S3_ENDPOINT
-ARG HETZNER_ACCESS_KEY
-ARG HETZNER_SECRET_KEY
-ARG HETZNER_BUCKET
-
-# Map to the AWS SDK vars that s5cmd expects
-ENV AWS_ACCESS_KEY_ID=${HETZNER_ACCESS_KEY} \
-AWS_SECRET_ACCESS_KEY=${HETZNER_SECRET_KEY} \
-AWS_REGION=eu-central \
-S5CMD_ENDPOINT_URL="https://${HETZNER_S3_ENDPOINT}"
-
-RUN /s5cmd \
-    --endpoint-url "$S5CMD_ENDPOINT_URL" \
-    cp ./ s3://${HETZNER_BUCKET}/${BASE}/
+FROM scratch AS artifact
+COPY --from=frontend /app/packages/apiref/dist/client/ /

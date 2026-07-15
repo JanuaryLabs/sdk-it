@@ -6,28 +6,26 @@ function coerceContext(context?: any) {
     client: any
   };
 }
-/**
- * Takes a Zod object schema and makes all optional properties nullable as well.
- * This is useful for APIs where optional fields can be explicitly set to null.
- *
- * @param schema - The Zod object schema to transform
- * @returns A new Zod schema with optional properties made nullable
- */
-function makeOptionalPropsNullable<T extends z.ZodRawShape>(
-  schema: z.ZodObject<T>,
-) {
-  const shape = schema.shape;
-  const newShape = {} as Record<string, z.ZodType>;
 
-  for (const [key, value] of Object.entries(shape)) {
-    if (value instanceof z.ZodOptional) {
-      // Make optional properties also nullable
-      newShape[key] = value.unwrap().nullable().optional();
-    } else {
-      // Keep non-optional properties as they are
-      newShape[key] = value;
-    }
+function toOpenAIAgentParameters(schema: z.ZodObject) {
+  const jsonSchema = z.toJSONSchema(schema);
+  if (jsonSchema.type !== 'object' || !jsonSchema.properties) {
+    throw new Error('OpenAI agent tool parameters must be an object schema');
   }
-
-  return z.object(newShape);
+  const properties = Object.fromEntries(
+    Object.entries(jsonSchema.properties).map(([name, property]) => {
+      if (typeof property === 'boolean') {
+        throw new Error(
+          `OpenAI agent tool property ${name} must use an object schema`,
+        );
+      }
+      return [name, property];
+    }),
+  );
+  return {
+    type: 'object' as const,
+    properties,
+    required: jsonSchema.required ?? [],
+    additionalProperties: false as const,
+  };
 }

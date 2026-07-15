@@ -1,10 +1,11 @@
-import { camelcase, spinalcase } from 'stringcase';
+import { camelcase } from 'stringcase';
 
 import {
   type IR,
   type OperationEntry,
   type TunedOperationObject,
   forEachOperation,
+  sanitizeTag,
 } from '@sdk-it/spec';
 
 export function generateOpenAIAgentTools(spec: IR) {
@@ -19,7 +20,7 @@ export function generateOpenAIAgentTools(spec: IR) {
     `import * as schemas from './inputs/index.ts';`,
   ];
   const tools = Object.entries(groups).map(([group, tools]) => {
-    return `export const ${spinalcase(group)} = [${tools.join(', ')}];`;
+    return `export const ${sanitizeTag(camelcase(group))} = [${tools.join(', ')}];`;
   });
 
   return [...imports, ...tools].join('\n\n');
@@ -28,15 +29,15 @@ export function generateOpenAIAgentTools(spec: IR) {
 function createTool(entry: OperationEntry, operation: TunedOperationObject) {
   const schemaName = camelcase(`${operation.operationId} schema`);
   return `tool({
-      description: \`${operation.description || operation.summary}\`,
-      name: '${operation['x-fn-name']}',
-      parameters: makeOptionalPropsNullable(schemas.${schemaName}),
+      description: ${JSON.stringify(operation.description ?? operation.summary ?? '')},
+      name: ${JSON.stringify(operation['x-fn-name'])},
+      parameters: toOpenAIAgentParameters(schemas.${schemaName}),
 			execute: async (input, maybeContext) => {
-				console.log('Executing ${operation.operationId} tool with input:', input);
+				console.log(${JSON.stringify(`Executing ${operation.operationId} tool with input:`)}, input);
         const context = coerceContext(maybeContext?.context);
         const client = context.client;
         const response = await client.request(
-          '${entry.method.toUpperCase()} ${entry.path}' ,
+          ${JSON.stringify(`${entry.method.toUpperCase()} ${entry.path}`)},
           input as any,
         );
         return JSON.stringify(response);

@@ -1,13 +1,14 @@
-import { camelcase } from 'stringcase';
+import { camelcase, snakecase } from 'stringcase';
 
 import {
   type IR,
   type OperationEntry,
   type TunedOperationObject,
   forEachOperation,
+  sanitizeTag,
 } from '@sdk-it/spec';
 
-export function generateAISDKTools(ir: IR) {
+export function generateAISDKTools(ir: IR, clientName: string) {
   const groups: Record<
     string,
     {
@@ -18,7 +19,9 @@ export function generateAISDKTools(ir: IR) {
     }
   > = {};
   forEachOperation(ir, (entry, operation) => {
-    const tagDef = ir.tags.find((tag) => tag.name === entry.tag);
+    const tagDef = ir.tags.find(
+      (tag) => snakecase(sanitizeTag(tag.name)) === entry.tag,
+    );
     if (!tagDef) {
       console.warn(`No tag details found for tag: ${entry.tag}`);
       return;
@@ -39,14 +42,15 @@ export function generateAISDKTools(ir: IR) {
     `import { z } from 'zod';`,
     `import { tool } from 'ai';`,
     `import * as schemas from './inputs/index.ts';`,
+    `import type { ${clientName} } from './client.ts';`,
   ];
   const agent = Object.entries(groups).map(
     ([group, { instructions, tools, displayName }]) => {
-      return `export const ${camelcase(group)} = {
-    name: '${displayName}',
-    instructions: \`${instructions}\`,
+      return `export const ${sanitizeTag(camelcase(group))} = (client: ${clientName}) => ({
+    name: ${JSON.stringify(displayName ?? '')},
+    instructions: ${JSON.stringify(instructions ?? '')},
     tools: { ${tools.join(', ')} }
-    }`;
+    })`;
     },
   );
 
@@ -56,14 +60,13 @@ export function generateAISDKTools(ir: IR) {
 function createTool(entry: OperationEntry, operation: TunedOperationObject) {
   const schemaName = camelcase(`${operation.operationId} schema`);
   const toolInfo = operation['x-tool'];
-  return `'${toolInfo?.name || operation['x-fn-name']}': tool({
-      description: \`${toolInfo?.description || operation.description || operation.summary}\`,
+  return `${JSON.stringify(toolInfo?.name ?? operation['x-fn-name'])}: tool({
+      description: ${JSON.stringify(toolInfo?.description ?? operation.description ?? operation.summary ?? '')},
       inputSchema: schemas.${schemaName},
-			execute: async (input, options) => {
-				console.log('Executing ${operation.operationId} tool with input:', input);
-        const context = coerceContext(options.experimental_context);
-        const response = await context.client.request(
-          '${entry.method.toUpperCase()} ${entry.path}' ,
+			execute: async (input) => {
+				console.log(${JSON.stringify(`Executing ${operation.operationId} tool with input:`)}, input);
+        const response = await client.request(
+          ${JSON.stringify(`${entry.method.toUpperCase()} ${entry.path}`)},
           input,
         );
         return JSON.stringify(response);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { evalZod } from './zod-jsonschema.ts';
+import { evalZod } from '@sdk-it/core/zod-jsonschema.js';
 
 function getNonNullBranch(
   schema: Record<string, unknown>,
@@ -255,7 +255,6 @@ describe('evalZod', () => {
     });
   });
 });
-
 describe('bigint spec mapping', () => {
   test('z.int64() claims format int64 without restating implied bounds', async () => {
     const { schema } = await evalZod('z.int64()');

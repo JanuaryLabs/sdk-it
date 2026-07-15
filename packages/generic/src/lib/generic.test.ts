@@ -7,9 +7,7 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { writeFiles } from '@sdk-it/core/file-system.js';
-
-import { analyze } from './generic.ts';
-import { responseAnalyzer } from './response-analyzer.ts';
+import { analyze, responseAnalyzer } from '@sdk-it/generic';
 
 const tsconfig = {
   compilerOptions: {
