@@ -213,7 +213,7 @@ ${template(dispatcherTxt, {})()}`,
       break;
     case 'ai-sdk':
       await settings.writer(output, {
-        'agents.ts': `${generateAISDKTools(spec)}\n${utilsTxt}`,
+        'agents.ts': `${generateAISDKTools(spec, clientName)}\n${utilsTxt}`,
       });
       break;
   }

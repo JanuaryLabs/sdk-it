@@ -89,7 +89,6 @@
     }
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^1.2.12",
     "@expressive-code/plugin-line-numbers": "^0.41.2",
     "@hono/node-server": "^1.14.4",
     "@inquirer/prompts": "^7.7.1",
@@ -140,7 +139,6 @@
     "motion": "^12.19.1",
     "next-themes": "^0.4.6",
     "ollama": "^0.5.16",
-    "ollama-ai-provider": "^1.2.0",
     "openai-agents": "^1.1.0",
     "p-wait-for": "^5.0.2",
     "piscina": "^5.1.1",
