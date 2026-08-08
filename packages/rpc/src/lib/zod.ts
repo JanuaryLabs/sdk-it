@@ -358,6 +358,14 @@ export class RuntimeZodConverter {
       }
     }
 
+    // const
+    else if (schema.const !== undefined) {
+      result = z.literal(schema.const as z.core.util.Literal);
+      if (!required) {
+        result = result.optional();
+      }
+    }
+
     // enum
     else if (schema.enum && Array.isArray(schema.enum)) {
       result = this.enum(schema.type as string, schema.enum);

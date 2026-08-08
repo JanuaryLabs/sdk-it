@@ -400,6 +400,42 @@ describe('schemaToZod — v3→v4 characterization (composition)', () => {
     assert.equal(schema.safeParse(true).success, false);
   });
 
+  test('oneOf discriminators enforce const values', () => {
+    const schema = schemaToZod(
+      {
+        oneOf: [
+          {
+            type: 'object',
+            required: ['type', 'value'],
+            properties: {
+              type: { type: 'string', const: 'web_search' },
+              value: { type: 'string' },
+            },
+          },
+          {
+            type: 'object',
+            required: ['type', 'value'],
+            properties: {
+              type: { type: 'string', const: 'open_url' },
+              value: { type: 'string' },
+            },
+          },
+        ],
+      },
+      ir,
+      { required: true },
+    );
+
+    assert.equal(
+      schema.safeParse({ type: 'web_search', value: 'sdk-it' }).success,
+      true,
+    );
+    assert.equal(
+      schema.safeParse({ type: 'other', value: 'sdk-it' }).success,
+      false,
+    );
+  });
+
   test('oneOf rejects values matching more than one branch (xor semantics)', () => {
     const schema = schemaToZod(
       {

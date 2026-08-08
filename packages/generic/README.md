@@ -225,3 +225,6 @@ app.get(
   (c) => c.json({ id: c.var.input.id, name: 'John Doe' }),
 );
 ```
+
+Use `@access public` to keep a route in the document and emit `security: []`,
+overriding any document-level security requirement for that operation.

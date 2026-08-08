@@ -109,7 +109,9 @@ export class TypeScriptEmitter {
   ): string {
     const isBareString = (s: SchemaObject | ReferenceObject) => {
       const r = resolveRef(this.#spec, s);
-      return r.type === 'string' && !r.enum && !r.const && !r.format;
+      return (
+        r.type === 'string' && !r.enum && r.const === undefined && !r.format
+      );
     };
     const isStringLiteral = (s: SchemaObject | ReferenceObject) => {
       const r = resolveRef(this.#spec, s);
@@ -214,8 +216,8 @@ export class TypeScriptEmitter {
       return this.enum(schema.enum, required);
     }
 
-    if (schema.const) {
-      return this.enum([schema.const], true);
+    if (schema.const !== undefined) {
+      return this.enum([schema.const], required);
     }
 
     // Handle types, in TypeScript we can have union types directly
