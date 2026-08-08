@@ -55,7 +55,10 @@ test('schema normalization preserves the established recursive IR repairs', asyn
     items: { type: 'string' },
     default: ['first', 'second'],
   });
-  assert.deepStrictEqual(spec.components.schemas.Choice, { type: 'string' });
+  assert.deepStrictEqual(
+    (spec.components.schemas.Choice as SchemaObject).oneOf,
+    [{ type: 'string' }, { type: 'null' }],
+  );
 
   const dictionary = spec.components.schemas.Dictionary as SchemaObject;
   assert.ok(

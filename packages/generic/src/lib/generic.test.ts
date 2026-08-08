@@ -57,6 +57,40 @@ function getNonNullBranch(schema: any) {
 }
 
 describe('analyze function tests', () => {
+  it('emits an empty security requirement for public operations', async () => {
+    await using workspace = await tsworkspace(tsconfig, {
+      'access.ts': `
+import { validate } from 'hono';
+import { z } from 'zod';
+
+const app = {
+  get: (path: string, middleware: any, handler: any) => {}
+};
+
+/**
+ * @openapi publicOperation
+ * @access public
+ */
+app.get('/public', validate(() => ({ value: { select: 'value', against: z.string() } })), () => output.json({ ok: true }));
+
+/** @openapi inheritedOperation */
+app.get('/inherited', validate(() => ({ value: { select: 'value', against: z.string() } })), () => output.json({ ok: true }));
+
+/**
+ * @openapi privateOperation
+ * @access private
+ */
+app.get('/private', validate(() => ({ value: { select: 'value', against: z.string() } })), () => output.json({ ok: true }));
+`,
+    });
+
+    const result = await analyze(workspace.tsconfig, { responseAnalyzer });
+
+    assert.deepStrictEqual(result.paths['/public']?.get?.security, []);
+    assert.strictEqual(result.paths['/inherited']?.get?.security, undefined);
+    assert.strictEqual(result.paths['/private'], undefined);
+  });
+
   it('should parse basic validation middleware with selectors', async () => {
     // Test Case 1: Basic validation middleware with query and body selectors
     await using workspace = await tsworkspace(tsconfig, {
@@ -898,11 +932,13 @@ app.get('/users/:userId', validate((payload) => ({
 
     assert.ok(getUsersZod, 'Should have generated getUsers schema');
     assert.ok(
-      getUsersZod.includes("'page': z.coerce.number().int().gt(0)"),
+      getUsersZod.includes("'page': z.union([z.coerce.number().int().gt(0)"),
       `Generated getUsers schema should preserve coerce for page but got: ${getUsersZod}`,
     );
     assert.ok(
-      getUsersZod.includes("'limit': z.coerce.number().int().min(1).max(1000)"),
+      getUsersZod.includes(
+        "'limit': z.union([z.coerce.number().int().min(1).max(1000)",
+      ),
       `Generated getUsers schema should preserve coerce for limit but got: ${getUsersZod}`,
     );
 
@@ -1094,11 +1130,13 @@ app.get('/users/:userId', validate((payload) => ({
 
     assert.ok(getUsersZod, 'Should have generated getUsers schema');
     assert.ok(
-      getUsersZod.includes("'page': z.coerce.number().int().gt(0)"),
+      getUsersZod.includes("'page': z.union([z.coerce.number().int().gt(0)"),
       `Generated getUsers schema from external import should preserve coerce for page but got: ${getUsersZod}`,
     );
     assert.ok(
-      getUsersZod.includes("'limit': z.coerce.number().int().min(1).max(1000)"),
+      getUsersZod.includes(
+        "'limit': z.union([z.coerce.number().int().min(1).max(1000)",
+      ),
       `Generated getUsers schema from external import should preserve coerce for limit but got: ${getUsersZod}`,
     );
 

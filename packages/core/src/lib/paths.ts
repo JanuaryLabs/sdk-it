@@ -13,6 +13,7 @@ import { sortArray, sortObjectKeys } from './utils.js';
 import { type InjectImport, evalZod } from './zod-jsonschema.js';
 
 export type OperationInfo = {
+  access?: string;
   tool?: string;
   toolDescription?: string;
   summary?: string;
@@ -250,6 +251,7 @@ export class Paths {
         operationId: operation.name,
         parameters,
         tags: operation.info.tags,
+        security: operation.info.access === 'public' ? [] : undefined,
         // || undefined would omit the value from final openapi spec
         description: operation.info.description || undefined,
         summary: operation.info.summary || undefined,

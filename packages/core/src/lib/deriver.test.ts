@@ -3,9 +3,14 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 import { $types, TypeDeriver, deriveSymbol, toSchema } from '@sdk-it/core';
+
+const workspaceNodeModules = fileURLToPath(
+  new URL('../../../../node_modules/', import.meta.url),
+);
 
 async function createTestProject(
   code: string,
@@ -472,6 +477,51 @@ describe('Type Derivation', () => {
         optional: false,
         [$types]: ['#/components/schemas/JsonObject'],
       });
+    });
+
+    test('derives installed UIMessage arrays without undefined schema branches', async (t) => {
+      const warn = t.mock.method(console, 'warn', () => undefined);
+      const project = await createTestProject(
+        `
+          import type { UIMessage } from 'ai';
+          const messages: UIMessage[] = [];
+          export const payload = { messages };
+        `,
+        {
+          baseUrl: workspaceNodeModules,
+          moduleResolution: ts.ModuleResolutionKind.Bundler,
+          skipLibCheck: true,
+        },
+      );
+
+      try {
+        const declaration = project.sourceFile.statements
+          .filter(ts.isVariableStatement)
+          .flatMap((statement) => [...statement.declarationList.declarations])
+          .find((node) => node.name.getText() === 'payload');
+        assert.ok(declaration?.initializer);
+
+        const deriver = new TypeDeriver(project.checker);
+        const payload = toSchema(
+          deriver.serializeNode(declaration.initializer),
+        );
+        const schemas = Object.fromEntries(
+          Object.entries(deriver.collector).map(([name, schema]) => [
+            name,
+            toSchema(schema),
+          ]),
+        );
+
+        const uiMessage = payload.properties.messages.items;
+        assert.equal(uiMessage.type, 'object');
+        assert.ok(!uiMessage.required.includes('metadata'));
+        assert.ok(
+          !JSON.stringify({ payload, schemas }).includes('"type":"undefined"'),
+        );
+        assert.equal(warn.mock.callCount(), 0);
+      } finally {
+        await project.cleanup();
+      }
     });
 
     test('preserves literal response properties checked with satisfies', async () => {

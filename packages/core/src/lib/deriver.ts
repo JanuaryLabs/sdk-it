@@ -73,6 +73,13 @@ export class TypeDeriver {
     return this.serialize(type, false);
   }
 
+  private serializeProperty(symbol: ts.Symbol): any {
+    const result = this.serializeType(this.checker.getTypeOfSymbol(symbol));
+    return symbol.flags & ts.SymbolFlags.Optional && result
+      ? { ...result, optional: true }
+      : result;
+  }
+
   private serialize(type: ts.Type, widenLiteralValues: boolean): unknown {
     const alias = type.aliasSymbol?.getName();
     if (!alias) {
@@ -200,6 +207,13 @@ export class TypeDeriver {
         [$types]: ['boolean'],
       };
     }
+    if (type.flags & TypeFlags.Undefined) {
+      return {
+        [deriveSymbol]: true,
+        optional: true,
+        [$types]: [],
+      };
+    }
     if (type.flags & TypeFlags.Null) {
       return {
         [deriveSymbol]: true,
@@ -228,15 +242,12 @@ export class TypeDeriver {
       };
     }
     if (type.isUnion()) {
-      let optional: boolean | undefined;
+      let optional = false;
       const types: any[] = [];
       for (const unionType of type.types) {
-        if (optional === undefined) {
-          // ignore undefined
-          optional = (unionType.flags & ts.TypeFlags.Undefined) !== 0;
-          if (optional) {
-            continue;
-          }
+        if (unionType.flags & ts.TypeFlags.Undefined) {
+          optional = true;
+          continue;
         }
 
         types.push(this.serialize(unionType, widenLiteralValues));
@@ -338,8 +349,7 @@ export class TypeDeriver {
               widenLiteralValues,
             );
           } else {
-            const propType = this.checker.getTypeOfSymbol(prop);
-            serializedProps[prop.name] = this.serializeType(propType);
+            serializedProps[prop.name] = this.serializeProperty(prop);
           }
         }
         return {
@@ -484,8 +494,7 @@ export class TypeDeriver {
 
       for (const symbol of symbolType.getProperties()) {
         if (!Object.hasOwn(props, symbol.name)) {
-          const type = this.checker.getTypeOfSymbol(symbol);
-          props[symbol.name] = this.serializeType(type);
+          props[symbol.name] = this.serializeProperty(symbol);
         }
       }
 
@@ -497,8 +506,7 @@ export class TypeDeriver {
         this.warn(`No symbol found for ${node.name.getText()}`, node);
         return null;
       }
-      const type = this.checker.getTypeOfSymbol(symbol);
-      return this.serializeType(type);
+      return this.serializeProperty(symbol);
     }
     if (ts.isPropertySignature(node)) {
       const symbol = this.checker.getSymbolAtLocation(node.name);
@@ -506,8 +514,7 @@ export class TypeDeriver {
         this.warn(`No symbol found for ${node.name.getText()}`, node);
         return null;
       }
-      const type = this.checker.getTypeOfSymbol(symbol);
-      return this.serializeType(type);
+      return this.serializeProperty(symbol);
     }
     if (ts.isPropertyDeclaration(node)) {
       const symbol = this.checker.getSymbolAtLocation(node.name);
@@ -515,8 +522,7 @@ export class TypeDeriver {
         this.warn(`No symbol found for ${node.name.getText()}`, node);
         return null;
       }
-      const type = this.checker.getTypeOfSymbol(symbol);
-      return this.serializeType(type);
+      return this.serializeProperty(symbol);
     }
     if (ts.isInterfaceDeclaration(node)) {
       if (!node.name?.text) {
@@ -611,8 +617,7 @@ export class TypeDeriver {
       const symbolType = this.checker.getTypeAtLocation(node);
       const props: Record<string, unknown> = {};
       for (const symbol of symbolType.getProperties()) {
-        const type = this.checker.getTypeOfSymbol(symbol);
-        props[symbol.name] = this.serializeType(type);
+        props[symbol.name] = this.serializeProperty(symbol);
       }
       return {
         [deriveSymbol]: true,

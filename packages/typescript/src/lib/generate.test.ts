@@ -361,6 +361,161 @@ describe('generate — discriminated input unions', () => {
   });
 });
 
+describe('generate — nullable schemas', () => {
+  test('preserves null through request validation and response types', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'generate-nullable-'));
+    try {
+      const nullablePrice = {
+        anyOf: [
+          { type: 'integer' as const, minimum: 0 },
+          { type: 'null' as const },
+        ],
+      };
+      await generate(
+        {
+          openapi: '3.1.0',
+          info: { title: 'Courses', version: '1.0.0' },
+          paths: {
+            '/courses': {
+              post: {
+                operationId: 'upsertCourse',
+                tags: ['courses'],
+                requestBody: {
+                  required: true,
+                  content: {
+                    'application/json': {
+                      schema: {
+                        type: 'object',
+                        properties: { price: nullablePrice },
+                      },
+                    },
+                  },
+                },
+                responses: {
+                  '200': {
+                    description: 'Course',
+                    content: {
+                      'application/json': {
+                        schema: {
+                          type: 'object',
+                          properties: { price: nullablePrice },
+                          required: ['price'],
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        { output: dir, name: 'Courses', readme: false },
+      );
+
+      const inputFile = readdirSync(join(dir, 'inputs')).find((file) =>
+        file.endsWith('.ts'),
+      );
+      assert.ok(inputFile);
+      const bundlePath = join(dir, 'input-schema.cjs');
+      await esbuild({
+        entryPoints: [join(dir, 'inputs', inputFile)],
+        bundle: true,
+        outfile: bundlePath,
+        format: 'cjs',
+        platform: 'node',
+        target: 'node20',
+        absWorkingDir: dir,
+        nodePaths: [join(repoRoot, 'node_modules')],
+        logLevel: 'silent',
+      });
+      const generated = createRequire(import.meta.url)(bundlePath) as Record<
+        string,
+        { safeParse?: (value: unknown) => { success: boolean } }
+      >;
+      const inputSchema = Object.values(generated).find(
+        (value) => typeof value.safeParse === 'function',
+      );
+      assert.ok(inputSchema?.safeParse);
+      assert.equal(inputSchema.safeParse({ price: null }).success, true);
+
+      const outputSource = readdirSync(join(dir, 'outputs'))
+        .filter((file) => file.endsWith('.ts'))
+        .map((file) => readFileSync(join(dir, 'outputs', file), 'utf8'))
+        .join('\n');
+      assert.match(outputSource, /'price': number \| null/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('generate — const schemas', () => {
+  test('emits falsy constants as literal output types', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'generate-falsy-const-'));
+    try {
+      await generate(
+        {
+          openapi: '3.1.0',
+          info: { title: 'Constants', version: '1.0.0' },
+          paths: {
+            '/constants': {
+              get: {
+                operationId: 'getConstants',
+                tags: ['constants'],
+                responses: {
+                  '200': {
+                    description: 'Constants',
+                    content: {
+                      'application/json': {
+                        schema: {
+                          type: 'object',
+                          properties: {
+                            disabled: { const: false },
+                            zero: { const: 0 },
+                            empty: { const: '' },
+                            nothing: { const: null },
+                            label: {
+                              anyOf: [
+                                { type: 'string' },
+                                { type: 'string', const: '' },
+                              ],
+                            },
+                          },
+                          required: [
+                            'disabled',
+                            'zero',
+                            'empty',
+                            'nothing',
+                            'label',
+                          ],
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        { output: dir, name: 'Constants', readme: false },
+      );
+
+      const outputSource = readdirSync(join(dir, 'outputs'))
+        .filter((file) => file.endsWith('.ts'))
+        .map((file) => readFileSync(join(dir, 'outputs', file), 'utf8'))
+        .join('\n');
+
+      assert.match(outputSource, /'disabled': false/);
+      assert.match(outputSource, /'zero': 0/);
+      assert.match(outputSource, /'empty': ''/);
+      assert.match(outputSource, /'nothing': null/);
+      assert.match(outputSource, /'label': \(string & \{\}\) \| ''/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('generate — impossible schemas', () => {
   test('emits never arrays for schemas that reject every item', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'generate-never-response-'));

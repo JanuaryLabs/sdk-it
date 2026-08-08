@@ -169,11 +169,8 @@ function normalizeSchemaObjects(
             (item, index) => index === enumSchemaIndex || isRef(item),
           );
         }
-        const otherTypes = schema[kind].filter(
-          (item) => resolveRef<SchemaObject>(spec, item).type !== 'null',
-        );
-        if (otherTypes.length === 1) {
-          Object.assign(schema, otherTypes[0]);
+        if (schema[kind].length === 1) {
+          Object.assign(schema, schema[kind][0]);
           delete schema[kind];
           continue;
         }
