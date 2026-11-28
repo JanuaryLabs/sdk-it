@@ -1,7 +1,5 @@
 import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -387,9 +385,11 @@ interface LspRange {
 
 /** The TypeScript 7.1 language server over `dir`, content mappers on, with `file` open. */
 async function languageServer(dir: string, file: string, text: string) {
-  const server = spawn(process.execPath, [tscBin, '--lsp', '--stdio'], {
-    cwd: dir,
-  });
+  const server = await new Command(
+    process.execPath,
+    [tscBin, '--lsp', '--stdio'],
+    { env: process.env, clock: globalThis, cwd: dir },
+  ).start({ stdout: 'stream' });
   const connection = createMessageConnection(
     new StreamMessageReader(server.stdout),
     new StreamMessageWriter(server.stdin),
@@ -424,8 +424,7 @@ async function languageServer(dir: string, file: string, text: string) {
       ),
     async [Symbol.asyncDispose]() {
       connection.dispose();
-      server.kill();
-      await once(server, 'close');
+      await server[Symbol.asyncDispose]();
     },
   };
 }
