@@ -1,6 +1,7 @@
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import { test } from '@zukhruf/parameterized-test';
 import { Command } from '@zukhruf/process';
-import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -81,7 +82,7 @@ async function generateClient(
 /** The API the agent tools call: it records each request and answers 204. */
 async function upstream() {
   const requests: (string | undefined)[][] = [];
-  const server = await new HttpServer().start(async (request, response) => {
+  const server = await new HttpServer(async (request, response) => {
     requests.push([
       request.method,
       new URL(request.url ?? '', `http://${request.headers.host}`).href,
@@ -90,7 +91,7 @@ async function upstream() {
     ]);
     response.writeHead(204);
     response.end();
-  });
+  }).serve(new TcpEndpoint());
   return {
     url: server.origin,
     requests,

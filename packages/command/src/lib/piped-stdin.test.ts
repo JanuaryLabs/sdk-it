@@ -1,5 +1,6 @@
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import { Command } from '@zukhruf/process';
-import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -45,12 +46,12 @@ const spec = {
 /** The API the CLI calls: it records each request and answers 201 with its body. */
 async function upstream() {
   const requests: { method?: string; url?: string; body: string }[] = [];
-  const server = await new HttpServer().start(async (request, response) => {
+  const server = await new HttpServer(async (request, response) => {
     const body = await text(request);
     requests.push({ method: request.method, url: request.url, body });
     response.writeHead(201, { 'content-type': 'application/json' });
     response.end(body);
-  });
+  }).serve(new TcpEndpoint());
   return {
     url: server.origin,
     requests,

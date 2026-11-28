@@ -1,5 +1,6 @@
 import { TemporaryFiles } from '@zukhruf/fs';
-import { HttpServer } from '@zukhruf/testing/http';
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { join } from 'node:path';
@@ -657,7 +658,7 @@ paths:
 
 test('a document used by a $ref and a security scheme URI is fetched once across loadSpec and toIR', async () => {
   const requested: (string | undefined)[] = [];
-  await using server = await new HttpServer().start((request, response) => {
+  await using server = await new HttpServer((request, response) => {
     requested.push(request.url);
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(
@@ -697,7 +698,7 @@ test('a document used by a $ref and a security scheme URI is fetched once across
             },
       ),
     );
-  });
+  }).serve(new TcpEndpoint());
 
   const { spec } = await loadSpec(`${server.origin}/openapi.json`);
   const ir = await toIR({ spec });

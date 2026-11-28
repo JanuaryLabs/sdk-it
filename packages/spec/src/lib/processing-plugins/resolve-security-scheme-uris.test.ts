@@ -1,5 +1,6 @@
 import { TemporaryFiles } from '@zukhruf/fs';
-import { HttpServer } from '@zukhruf/testing/http';
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -87,7 +88,7 @@ test('resolves a relative security scheme URI against the document $self', async
 
 test('resolves an absolute security scheme URI over http', async () => {
   const requested: (string | undefined)[] = [];
-  await using server = await new HttpServer().start((request, response) => {
+  await using server = await new HttpServer((request, response) => {
     requested.push(request.url);
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(
@@ -97,7 +98,7 @@ test('resolves an absolute security scheme URI over http', async () => {
         },
       }),
     );
-  });
+  }).serve(new TcpEndpoint());
   const { spec, diagnostics } = await processDocument({
     spec: specWith(
       `${server.origin}/schemes.json#/components/securitySchemes/oauth`,
@@ -117,7 +118,7 @@ test('resolves an absolute security scheme URI over http', async () => {
 
 test('fetches each referenced document once when several schemes share it', async () => {
   let calls = 0;
-  await using server = await new HttpServer().start((_request, response) => {
+  await using server = await new HttpServer((_request, response) => {
     calls++;
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(
@@ -130,7 +131,7 @@ test('fetches each referenced document once when several schemes share it', asyn
         },
       }),
     );
-  });
+  }).serve(new TcpEndpoint());
   const base = `${server.origin}/schemes.json`;
   const { spec } = await processDocument({
     spec: specWith(`${base}#/components/securitySchemes/reader`, {
@@ -222,11 +223,11 @@ test('a URI whose target has no known scheme type is reported as not a Security 
 
 test('treats a bare component-shaped name as a name, never as a document', async () => {
   let calls = 0;
-  await using server = await new HttpServer().start((_request, response) => {
+  await using server = await new HttpServer((_request, response) => {
     calls++;
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ type: 'http', scheme: 'bearer' }));
-  });
+  }).serve(new TcpEndpoint());
   const { diagnostics } = await processDocument({
     spec: specWith('auth.json', {
       $self: `${server.origin}/openapi.json`,

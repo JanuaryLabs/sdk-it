@@ -1,5 +1,6 @@
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import { Command } from '@zukhruf/process';
-import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -44,7 +45,7 @@ async function upstream() {
     contentType?: string;
     body: string;
   }[] = [];
-  const server = await new HttpServer().start(async (request, response) => {
+  const server = await new HttpServer(async (request, response) => {
     const body = await text(request);
     requests.push({
       method: request.method,
@@ -54,7 +55,7 @@ async function upstream() {
     });
     response.writeHead(204);
     response.end();
-  });
+  }).serve(new TcpEndpoint());
   return {
     url: server.origin,
     requests,

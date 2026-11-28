@@ -1,5 +1,6 @@
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import { test } from '@zukhruf/parameterized-test';
-import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -345,7 +346,7 @@ export async function exercise(baseUrl: string) {
           });
           assert.deepEqual(diagnostics, []);
           const requests: Record<string, unknown>[] = [];
-          await using server = await new HttpServer().start(
+          await using server = await new HttpServer(
             async (request, response) => {
               let values: Record<string, unknown>;
               if (request.method === 'GET') {
@@ -390,7 +391,7 @@ export async function exercise(baseUrl: string) {
               response.setHeader('Content-Type', 'application/json');
               response.end(JSON.stringify(result));
             },
-          );
+          ).serve(new TcpEndpoint());
           await (
             await import(pathToFileURL(join(source, 'consumer.ts')).href)
           ).exercise(server.origin);

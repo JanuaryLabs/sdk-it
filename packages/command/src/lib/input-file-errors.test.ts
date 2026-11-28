@@ -1,5 +1,6 @@
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import { Command } from '@zukhruf/process';
-import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -39,11 +40,11 @@ function usersSpec(server: string): object {
 /** The API the CLI calls: it records each request, which a failed read never sends. */
 async function upstream() {
   const requests: { method?: string; url?: string }[] = [];
-  const server = await new HttpServer().start((request, response) => {
+  const server = await new HttpServer((request, response) => {
     requests.push({ method: request.method, url: request.url });
     response.writeHead(201);
     response.end();
-  });
+  }).serve(new TcpEndpoint());
   return {
     url: server.origin,
     requests,

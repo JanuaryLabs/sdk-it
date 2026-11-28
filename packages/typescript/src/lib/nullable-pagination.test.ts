@@ -1,5 +1,6 @@
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import { test } from '@zukhruf/parameterized-test';
-import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -174,33 +175,31 @@ void invalid;
           directory: source,
         });
         assert.deepEqual(diagnostics, []);
-        await using server = await new HttpServer().start(
-          async (request, response) => {
-            const url = new URL(request.url ?? '/', 'http://localhost');
-            let input: unknown;
-            if (request.method === 'GET') {
-              input = Object.fromEntries(
-                [...url.searchParams].map(([name, value]) => [
-                  name,
-                  value === 'null'
-                    ? null
-                    : /^\d+$/.test(value)
-                      ? Number(value)
-                      : value,
-                ]),
-              );
-            } else {
-              input = await json(request);
-            }
-            response.setHeader('Content-Type', 'application/json');
-            response.end(
-              JSON.stringify({
-                items: [JSON.stringify(input)],
-                hasMore: false,
-              }),
+        await using server = await new HttpServer(async (request, response) => {
+          const url = new URL(request.url ?? '/', 'http://localhost');
+          let input: unknown;
+          if (request.method === 'GET') {
+            input = Object.fromEntries(
+              [...url.searchParams].map(([name, value]) => [
+                name,
+                value === 'null'
+                  ? null
+                  : /^\d+$/.test(value)
+                    ? Number(value)
+                    : value,
+              ]),
             );
-          },
-        );
+          } else {
+            input = await json(request);
+          }
+          response.setHeader('Content-Type', 'application/json');
+          response.end(
+            JSON.stringify({
+              items: [JSON.stringify(input)],
+              hasMore: false,
+            }),
+          );
+        }).serve(new TcpEndpoint());
         await (
           await import(pathToFileURL(join(source, 'consumer.ts')).href)
         ).exercise(server.origin);

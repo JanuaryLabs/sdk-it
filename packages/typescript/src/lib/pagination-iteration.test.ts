@@ -1,5 +1,6 @@
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import { test } from '@zukhruf/parameterized-test';
-import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -105,7 +106,7 @@ export async function exercise(baseUrl: string) {
 `,
       );
       const requests: string[] = [];
-      await using server = await new HttpServer().start((request, response) => {
+      await using server = await new HttpServer((request, response) => {
         const query = new URL(request.url ?? '/', 'http://localhost')
           .searchParams;
         requests.push(query.toString());
@@ -121,7 +122,7 @@ export async function exercise(baseUrl: string) {
               : {}),
           }),
         );
-      });
+      }).serve(new TcpEndpoint());
 
       const received = await (
         await import(pathToFileURL(join(workspace.path, 'consumer.ts')).href)
