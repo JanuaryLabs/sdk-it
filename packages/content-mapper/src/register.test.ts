@@ -1,10 +1,11 @@
+import { Command } from '@zukhruf/process';
 import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { runNode, workspaceDirectory } from '@sdk-it/testing';
+import { workspaceDirectory } from '@sdk-it/testing';
 
 const storeDocument = (server: string, schema: string) => `openapi: 3.1.0
 info: { title: Store, version: 1.0.0 }
@@ -36,11 +37,15 @@ function petServer() {
   });
 }
 
-function runWithLoader(file: string) {
-  return runNode(['--import', '@sdk-it/content-mapper/register', file]);
+function runWithLoader(signal: AbortSignal, file: string) {
+  return new Command(
+    process.execPath,
+    ['--import', '@sdk-it/content-mapper/register', file],
+    { env: process.env, clock: globalThis },
+  ).run({ signal });
 }
 
-test('node with the register loader runs the SDK of an imported OpenAPI document and exits', async () => {
+test('node with the register loader runs the SDK of an imported OpenAPI document and exits', async (t) => {
   await using pets = await petServer();
   await using app = await workspaceDirectory('register-');
   await writeFile(join(app.path, 'pet.yaml'), 'type: object\n');
@@ -51,6 +56,7 @@ test('node with the register loader runs the SDK of an imported OpenAPI document
   await writeFile(join(app.path, 'main.ts'), main('store.openapi.yaml'));
 
   const { exitCode, stdout, stderr } = await runWithLoader(
+    t.signal,
     join(app.path, 'main.ts'),
   );
 
@@ -58,7 +64,7 @@ test('node with the register loader runs the SDK of an imported OpenAPI document
   assert.deepEqual(JSON.parse(stdout), { name: 'Rex', path: '/pets/p1' });
 });
 
-test('a document whose $ref does not resolve fails the import at the $ref', async () => {
+test('a document whose $ref does not resolve fails the import at the $ref', async (t) => {
   await using app = await workspaceDirectory('register-');
   await writeFile(
     join(app.path, 'store.openapi.yaml'),
@@ -66,7 +72,10 @@ test('a document whose $ref does not resolve fails the import at the $ref', asyn
   );
   await writeFile(join(app.path, 'main.ts'), main('store.openapi.yaml'));
 
-  const { exitCode, stderr } = await runWithLoader(join(app.path, 'main.ts'));
+  const { exitCode, stderr } = await runWithLoader(
+    t.signal,
+    join(app.path, 'main.ts'),
+  );
 
   assert.notEqual(exitCode, 0);
   assert.match(
@@ -75,7 +84,7 @@ test('a document whose $ref does not resolve fails the import at the $ref', asyn
   );
 });
 
-test('a JSON document imported with the .openapi extension runs its SDK', async () => {
+test('a JSON document imported with the .openapi extension runs its SDK', async (t) => {
   await using pets = await petServer();
   await using app = await workspaceDirectory('register-');
   await writeFile(
@@ -110,6 +119,7 @@ test('a JSON document imported with the .openapi extension runs its SDK', async 
   await writeFile(join(app.path, 'main.ts'), main('store.openapi'));
 
   const { exitCode, stdout, stderr } = await runWithLoader(
+    t.signal,
     join(app.path, 'main.ts'),
   );
 

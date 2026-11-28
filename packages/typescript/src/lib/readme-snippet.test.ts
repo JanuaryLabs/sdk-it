@@ -1,11 +1,12 @@
 import { TemporaryFiles } from '@zukhruf/fs';
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { runNode, typecheck, workspaceDirectory } from '@sdk-it/testing';
+import { typecheck, workspaceDirectory } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const pets: OpenAPIObject = {
@@ -339,7 +340,7 @@ test('the README error examples call the first operation of the spec', async () 
   assert.doesNotMatch(readme, /\/users|\/api\/data/);
 });
 
-test('the README ParseError example sends an input the client refuses', async () => {
+test('the README ParseError example sends an input the client refuses', async (t) => {
   await using workspace = await workspaceDirectory('readme-parse-error-');
   await generate(pets, {
     output: workspace.path,
@@ -358,7 +359,10 @@ test('the README ParseError example sends an input the client refuses', async ()
     example.replaceAll(/(['"])@acme\/pets\1/g, "'./index.ts'"),
   );
 
-  const { exitCode, stdout } = await runNode([script]);
+  const { exitCode, stdout } = await new Command(process.execPath, [script], {
+    env: process.env,
+    clock: globalThis,
+  }).run({ signal: t.signal });
 
   assert.equal(exitCode, 0);
   assert.match(stdout, /^name: /m);
@@ -554,7 +558,7 @@ test('the README request snippet gives an optional const property its value', as
   assert.match(usage, /^ {2}"flag": false,$/m);
 });
 
-test("the README request example sends numbers that are multiples of their schema's multipleOf, within its bounds", async () => {
+test("the README request example sends numbers that are multiples of their schema's multipleOf, within its bounds", async (t) => {
   await using workspace = await workspaceDirectory('readme-multiple-of-');
   await generate(
     {
@@ -638,7 +642,11 @@ console.log(JSON.stringify(result));
 `,
   );
 
-  const { exitCode, stdout, stderr } = await runNode([script]);
+  const { exitCode, stdout, stderr } = await new Command(
+    process.execPath,
+    [script],
+    { env: process.env, clock: globalThis },
+  ).run({ signal: t.signal });
 
   // The client validates the body with zod's own multipleOf and bounds
   // before it calls fetch, so a zero exit means it accepted the example.

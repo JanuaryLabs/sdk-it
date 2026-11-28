@@ -2,8 +2,7 @@ import { TemporaryFiles } from '@zukhruf/fs';
 import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
@@ -12,20 +11,12 @@ import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 import { isRef } from '@sdk-it/core';
 import { UnresolvedReferenceError, loadSpec, toIR } from '@sdk-it/spec';
 
-async function writeFiles(dir: string, files: Record<string, string>) {
-  for (const [path, content] of Object.entries(files)) {
-    await mkdir(dirname(join(dir, path)), { recursive: true });
-    await writeFile(join(dir, path), content);
-  }
-}
-
 test('a response schema in another file is hoisted into components', async () => {
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-external-refs-',
-  );
-  const dir = workspace.path;
-  await writeFiles(dir, {
-    'openapi.yaml': `
+    {
+      files: {
+        'openapi.yaml': `
 openapi: 3.1.0
 info: { title: Pets, version: 1.0.0 }
 paths:
@@ -41,13 +32,16 @@ paths:
             application/json:
               schema: { $ref: './schemas/pet.yaml' }
 `,
-    'schemas/pet.yaml': `
+        'schemas/pet.yaml': `
 type: object
 properties:
   id: { type: string }
 required: [id]
 `,
-  });
+      },
+    },
+  );
+  const dir = workspace.path;
 
   const ir = await toIR({
     spec: (await loadSpec(join(dir, 'openapi.yaml'))).spec,
@@ -69,10 +63,9 @@ required: [id]
 test('a reference inside an external file resolves against that file', async () => {
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-external-refs-',
-  );
-  const dir = workspace.path;
-  await writeFiles(dir, {
-    'openapi.yaml': `
+    {
+      files: {
+        'openapi.yaml': `
 openapi: 3.1.0
 info: { title: Pets, version: 1.0.0 }
 paths:
@@ -86,7 +79,7 @@ paths:
             application/json:
               schema: { $ref: './schemas/pet.yaml' }
 `,
-    'schemas/pet.yaml': `
+        'schemas/pet.yaml': `
 type: object
 properties:
   owner: { $ref: './owner.yaml#/Owner' }
@@ -94,13 +87,16 @@ properties:
 $defs:
   Tag: { type: string, enum: [cat, dog] }
 `,
-    'schemas/owner.yaml': `
+        'schemas/owner.yaml': `
 Owner:
   type: object
   properties:
     name: { type: string }
 `,
-  });
+      },
+    },
+  );
+  const dir = workspace.path;
 
   const ir = await toIR({
     spec: (await loadSpec(join(dir, 'openapi.yaml'))).spec,
@@ -127,10 +123,9 @@ Owner:
 test('one external schema referenced from two operations becomes one component', async () => {
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-external-refs-',
-  );
-  const dir = workspace.path;
-  await writeFiles(dir, {
-    'openapi.yaml': `
+    {
+      files: {
+        'openapi.yaml': `
 openapi: 3.1.0
 info: { title: Pets, version: 1.0.0 }
 paths:
@@ -155,12 +150,15 @@ paths:
             application/json:
               schema: { $ref: './pet.yaml' }
 `,
-    'pet.yaml': `
+        'pet.yaml': `
 type: object
 properties:
   id: { type: string }
 `,
-  });
+      },
+    },
+  );
+  const dir = workspace.path;
 
   const ir = await toIR({
     spec: (await loadSpec(join(dir, 'openapi.yaml'))).spec,
@@ -175,10 +173,9 @@ properties:
 test('a cycle across external files terminates with local references', async (t) => {
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-external-refs-',
-  );
-  const dir = workspace.path;
-  await writeFiles(dir, {
-    'openapi.yaml': `
+    {
+      files: {
+        'openapi.yaml': `
 openapi: 3.1.0
 info: { title: Tree, version: 1.0.0 }
 paths:
@@ -192,17 +189,20 @@ paths:
             application/json:
               schema: { $ref: './node.yaml' }
 `,
-    'node.yaml': `
+        'node.yaml': `
 type: object
 properties:
   parent: { $ref: './edge.yaml' }
 `,
-    'edge.yaml': `
+        'edge.yaml': `
 type: object
 properties:
   node: { $ref: './node.yaml' }
 `,
-  });
+      },
+    },
+  );
+  const dir = workspace.path;
 
   // A cycle that never terminates starves the event loop with resolved
   // promises, so no in-process timeout can fire; bundle in a worker instead.
@@ -236,10 +236,9 @@ properties:
 test('external parameters and responses are hoisted into their sections and an external path item is inlined', async () => {
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-external-refs-',
-  );
-  const dir = workspace.path;
-  await writeFiles(dir, {
-    'openapi.yaml': `
+    {
+      files: {
+        'openapi.yaml': `
 openapi: 3.1.0
 info: { title: Pets, version: 1.0.0 }
 paths:
@@ -259,7 +258,7 @@ paths:
   /health:
     $ref: './health.yaml'
 `,
-    'shared.yaml': `
+        'shared.yaml': `
 parameters:
   limit:
     name: limit
@@ -272,13 +271,16 @@ responses:
       application/json:
         schema: { type: object, properties: { message: { type: string } } }
 `,
-    'health.yaml': `
+        'health.yaml': `
 get:
   operationId: getHealth
   responses:
     '204': { description: Healthy }
 `,
-  });
+      },
+    },
+  );
+  const dir = workspace.path;
 
   const ir = await toIR({
     spec: (await loadSpec(join(dir, 'openapi.yaml'))).spec,
@@ -305,10 +307,9 @@ get:
 test('an external file that points back into the root document keeps a local reference', async () => {
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-external-refs-',
-  );
-  const dir = workspace.path;
-  await writeFiles(dir, {
-    'openapi.yaml': `
+    {
+      files: {
+        'openapi.yaml': `
 openapi: 3.1.0
 info: { title: Pets, version: 1.0.0 }
 components:
@@ -328,12 +329,15 @@ paths:
             application/json:
               schema: { $ref: './schemas/wrapper.yaml' }
 `,
-    'schemas/wrapper.yaml': `
+        'schemas/wrapper.yaml': `
 type: object
 properties:
   shared: { $ref: '../openapi.yaml#/components/schemas/Shared' }
 `,
-  });
+      },
+    },
+  );
+  const dir = workspace.path;
 
   const ir = await toIR({
     spec: (await loadSpec(join(dir, 'openapi.yaml'))).spec,
@@ -355,10 +359,9 @@ properties:
 test('a missing external file rejects with a message naming the reference', async () => {
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-external-refs-',
-  );
-  const dir = workspace.path;
-  await writeFiles(dir, {
-    'openapi.yaml': `
+    {
+      files: {
+        'openapi.yaml': `
 openapi: 3.1.0
 info: { title: Pets, version: 1.0.0 }
 paths:
@@ -372,7 +375,10 @@ paths:
             application/json:
               schema: { $ref: './missing.yaml' }
 `,
-  });
+      },
+    },
+  );
+  const dir = workspace.path;
 
   await assert.rejects(
     loadSpec(join(dir, 'openapi.yaml')),
@@ -383,10 +389,9 @@ paths:
 test('an unresolvable $ref rejects with an UnresolvedReferenceError locating the reference in the entry document', async () => {
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-external-refs-',
-  );
-  const dir = workspace.path;
-  await writeFiles(dir, {
-    'openapi.yaml': `
+    {
+      files: {
+        'openapi.yaml': `
 openapi: 3.1.0
 info: { title: Pets, version: 1.0.0 }
 paths:
@@ -400,7 +405,10 @@ paths:
             application/json:
               schema: { $ref: './missing.yaml' }
 `,
-  });
+      },
+    },
+  );
+  const dir = workspace.path;
 
   await assert.rejects(loadSpec(join(dir, 'openapi.yaml')), (error) => {
     assert.ok(error instanceof UnresolvedReferenceError);
@@ -424,10 +432,9 @@ paths:
 test('an unresolvable $ref inside an external file is located in that file', async () => {
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-external-refs-',
-  );
-  const dir = workspace.path;
-  await writeFiles(dir, {
-    'openapi.yaml': `
+    {
+      files: {
+        'openapi.yaml': `
 openapi: 3.1.0
 info: { title: Pets, version: 1.0.0 }
 paths:
@@ -441,7 +448,7 @@ paths:
             application/json:
               schema: { $ref: './pet.yaml#/components/schemas/Pet' }
 `,
-    'pet.yaml': `
+        'pet.yaml': `
 components:
   schemas:
     Pet:
@@ -449,7 +456,10 @@ components:
       properties:
         owner: { $ref: './missing.yaml' }
 `,
-  });
+      },
+    },
+  );
+  const dir = workspace.path;
 
   await assert.rejects(loadSpec(join(dir, 'openapi.yaml')), (error) => {
     assert.ok(error instanceof UnresolvedReferenceError);
@@ -491,10 +501,9 @@ test('a relative external reference in a spec without $self rejects with a clear
 test('loadSpec lists every document the spec was read from, entry first', async () => {
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-external-refs-',
-  );
-  const dir = workspace.path;
-  await writeFiles(dir, {
-    'openapi.yaml': `
+    {
+      files: {
+        'openapi.yaml': `
 openapi: 3.1.0
 info: { title: Pets, version: 1.0.0 }
 paths:
@@ -508,15 +517,18 @@ paths:
             application/json:
               schema: { $ref: './schemas/pet.yaml' }
 `,
-    'schemas/pet.yaml': `
+        'schemas/pet.yaml': `
 type: object
 properties:
   owner: { $ref: './owner.yaml#/Owner' }
 `,
-    'schemas/owner.yaml': `
+        'schemas/owner.yaml': `
 Owner: { type: object, properties: { name: { type: string } } }
 `,
-  });
+      },
+    },
+  );
+  const dir = workspace.path;
 
   const { documents } = await loadSpec(join(dir, 'openapi.yaml'));
 
@@ -530,10 +542,9 @@ Owner: { type: object, properties: { name: { type: string } } }
 test('loadSpec returns a spec with no references to other files', async () => {
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-external-refs-',
-  );
-  const dir = workspace.path;
-  await writeFiles(dir, {
-    'openapi.yaml': `
+    {
+      files: {
+        'openapi.yaml': `
 openapi: 3.1.0
 info: { title: Pets, version: 1.0.0 }
 paths:
@@ -547,15 +558,18 @@ paths:
             application/json:
               schema: { $ref: './schemas/pet.yaml' }
 `,
-    'schemas/pet.yaml': `
+        'schemas/pet.yaml': `
 type: object
 properties:
   owner: { $ref: './owner.yaml#/Owner' }
 `,
-    'schemas/owner.yaml': `
+        'schemas/owner.yaml': `
 Owner: { type: object, properties: { name: { type: string } } }
 `,
-  });
+      },
+    },
+  );
+  const dir = workspace.path;
 
   const { spec } = await loadSpec(join(dir, 'openapi.yaml'));
 
@@ -575,10 +589,9 @@ Owner: { type: object, properties: { name: { type: string } } }
 test('loadSpec lists the document a security scheme URI points to', async () => {
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-external-refs-',
-  );
-  const dir = workspace.path;
-  await writeFiles(dir, {
-    'openapi.yaml': `
+    {
+      files: {
+        'openapi.yaml': `
 openapi: 3.2.0
 info: { title: Records, version: 1.0.0 }
 paths:
@@ -590,12 +603,15 @@ paths:
       responses:
         '204': { description: OK }
 `,
-    'auth.yaml': `
+        'auth.yaml': `
 components:
   securitySchemes:
     key: { type: apiKey, in: header, name: X-Key }
 `,
-  });
+      },
+    },
+  );
+  const dir = workspace.path;
 
   const { spec, documents } = await loadSpec(join(dir, 'openapi.yaml'));
 
@@ -612,10 +628,9 @@ components:
 test('loadSpec lists the document of a security scheme URI that does not exist yet, so a watcher sees it appear', async () => {
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-external-refs-',
-  );
-  const dir = workspace.path;
-  await writeFiles(dir, {
-    'openapi.yaml': `
+    {
+      files: {
+        'openapi.yaml': `
 openapi: 3.2.0
 info: { title: Records, version: 1.0.0 }
 paths:
@@ -627,7 +642,10 @@ paths:
       responses:
         '204': { description: OK }
 `,
-  });
+      },
+    },
+  );
+  const dir = workspace.path;
 
   const { documents } = await loadSpec(join(dir, 'openapi.yaml'));
 

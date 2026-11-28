@@ -1,5 +1,6 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, it } from '@zukhruf/parameterized-test';
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +8,6 @@ import { join } from 'node:path';
 
 import { writeFiles } from '@sdk-it/core/file-system.js';
 import { cleanFiles, readWriteMetadata } from '@sdk-it/spec';
-import { runNode } from '@sdk-it/testing';
 
 describe('Metadata File Management - Error-First Testing', () => {
   describe('readWriteMetadata - Attack Phase: Unreadable metadata.json', () => {
@@ -487,21 +487,22 @@ describe('Metadata File Management - Error-First Testing', () => {
 
 describe('cleanFiles debug log', () => {
   /** Runs cleanFiles in a new process with `env` on a folder that holds kept.ts and stale.ts, and returns what is left, the path of stale.ts and the stderr. */
-  async function cleanIn(env: NodeJS.ProcessEnv) {
+  async function cleanIn(signal: AbortSignal, env: NodeJS.ProcessEnv) {
     await using workspace = await new TemporaryFiles().directory(
       'metadata-debug-',
     );
     await writeFile(join(workspace.path, 'kept.ts'), 'kept');
     await writeFile(join(workspace.path, 'stale.ts'), 'stale');
-    const { exitCode, stdout, stderr } = await runNode(
+    const { exitCode, stdout, stderr } = await new Command(
+      process.execPath,
       [
         '--input-type=module',
         '-e',
         "const { cleanFiles } = await import('@sdk-it/spec'); await cleanFiles({ generatedFiles: ['/kept.ts'], userFiles: [] }, process.argv[1]);",
         workspace.path,
       ],
-      { env },
-    );
+      { env, clock: globalThis },
+    ).run({ signal });
     assert.equal(exitCode, 0, `${stdout}${stderr}`);
     return {
       remaining: await readdir(workspace.path),
@@ -510,17 +511,17 @@ describe('cleanFiles debug log', () => {
     };
   }
 
-  it('deletes a stale file without printing a trace when NODE_DEBUG is unset', async () => {
+  it('deletes a stale file without printing a trace when NODE_DEBUG is unset', async (t) => {
     const { NODE_DEBUG: _debug, ...env } = process.env;
 
-    const { remaining, stderr } = await cleanIn(env);
+    const { remaining, stderr } = await cleanIn(t.signal, env);
 
     assert.deepStrictEqual(remaining, ['kept.ts']);
     assert.ok(!stderr.includes('Deleted file'), stderr);
   });
 
-  it('prints each file it deletes to stderr when NODE_DEBUG names sdk-it:metadata', async () => {
-    const { remaining, stale, stderr } = await cleanIn({
+  it('prints each file it deletes to stderr when NODE_DEBUG names sdk-it:metadata', async (t) => {
+    const { remaining, stale, stderr } = await cleanIn(t.signal, {
       ...process.env,
       NODE_DEBUG: 'sdk-it:metadata',
     });

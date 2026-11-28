@@ -1,3 +1,4 @@
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -11,7 +12,7 @@ import {
   createMessageConnection,
 } from 'vscode-jsonrpc/node';
 
-import { runNode, workspaceDirectory } from '@sdk-it/testing';
+import { workspaceDirectory } from '@sdk-it/testing';
 
 const tscBin = join(
   dirname(
@@ -66,8 +67,12 @@ async function writeProject(dir: string, files: Record<string, string>) {
   }
 }
 
-function tsc(dir: string) {
-  return runNode([tscBin, '-p', dir, '--runExternalCode', '--pretty', 'false']);
+function tsc(signal: AbortSignal, dir: string) {
+  return new Command(
+    process.execPath,
+    [tscBin, '-p', dir, '--runExternalCode', '--pretty', 'false'],
+    { env: process.env, clock: globalThis },
+  ).run({ signal });
 }
 
 /** The TypeScript 7.1 language server over `dir`, content mappers on, with `main.ts` open. */
@@ -127,7 +132,7 @@ async function languageServer(dir: string, main: string) {
   };
 }
 
-test('YAML that does not parse is reported in the document at the line and column the parser gives', async () => {
+test('YAML that does not parse is reported in the document at the line and column the parser gives', async (t) => {
   await using dir = await workspaceDirectory('content-mapper-');
   await writeProject(dir.path, {
     'store.openapi.yaml': [
@@ -138,7 +143,7 @@ test('YAML that does not parse is reported in the document at the line and colum
     'main.ts': "export { store } from './store.openapi.yaml';\n",
   });
 
-  const { exitCode, stdout } = await tsc(dir.path);
+  const { exitCode, stdout } = await tsc(t.signal, dir.path);
   await using server = await languageServer(
     dir.path,
     "export { store } from './store.openapi.yaml';\n",
@@ -151,20 +156,20 @@ test('YAML that does not parse is reported in the document at the line and colum
   assert.deepEqual(importer, []);
 });
 
-test('a YAML error the parser places past the end of the text is reported inside it', async () => {
+test('a YAML error the parser places past the end of the text is reported inside it', async (t) => {
   await using dir = await workspaceDirectory('content-mapper-');
   await writeProject(dir.path, {
     'store.openapi.yaml': 'openapi: [',
     'main.ts': "export { store } from './store.openapi.yaml';\n",
   });
 
-  const { exitCode, stdout } = await tsc(dir.path);
+  const { exitCode, stdout } = await tsc(t.signal, dir.path);
 
   assert.notEqual(exitCode, 0);
   assert.match(stdout, /store\.openapi\.yaml\(1,11\): error sdk-it1:/);
 });
 
-test('YAML that loads no document leaves the importer with no exports and the document with only the YAML error', async () => {
+test('YAML that loads no document leaves the importer with no exports and the document with only the YAML error', async (t) => {
   await using dir = await workspaceDirectory('content-mapper-');
   const main = "export { store } from './store.openapi.yaml';\n";
   await writeProject(dir.path, {
@@ -172,7 +177,7 @@ test('YAML that loads no document leaves the importer with no exports and the do
     'main.ts': main,
   });
 
-  const { exitCode, stdout } = await tsc(dir.path);
+  const { exitCode, stdout } = await tsc(t.signal, dir.path);
   await using server = await languageServer(dir.path, main);
   const importer = await server.diagnostics();
 
@@ -182,7 +187,7 @@ test('YAML that loads no document leaves the importer with no exports and the do
   assert.deepEqual(importer, [{ code: 2305, line: 0 }]);
 });
 
-test('a $ref that does not resolve is reported at the $ref value in the document', async () => {
+test('a $ref that does not resolve is reported at the $ref value in the document', async (t) => {
   await using dir = await workspaceDirectory('content-mapper-');
   await writeProject(dir.path, {
     'store.openapi.yaml': storeSpec.replace(
@@ -192,7 +197,7 @@ test('a $ref that does not resolve is reported at the $ref value in the document
     'main.ts': "export { store } from './store.openapi.yaml';\n",
   });
 
-  const { exitCode, stdout } = await tsc(dir.path);
+  const { exitCode, stdout } = await tsc(t.signal, dir.path);
 
   assert.notEqual(exitCode, 0);
   assert.match(
@@ -201,7 +206,7 @@ test('a $ref that does not resolve is reported at the $ref value in the document
   );
 });
 
-test('a $ref that does not resolve inside a referenced file is reported at the start of the document', async () => {
+test('a $ref that does not resolve inside a referenced file is reported at the start of the document', async (t) => {
   await using dir = await workspaceDirectory('content-mapper-');
   await writeProject(dir.path, {
     // owner.yaml holds the failing $ref at a path the document also has, so
@@ -220,7 +225,7 @@ test('a $ref that does not resolve inside a referenced file is reported at the s
     'main.ts': "export { store } from './store.openapi.yaml';\n",
   });
 
-  const { exitCode, stdout } = await tsc(dir.path);
+  const { exitCode, stdout } = await tsc(t.signal, dir.path);
 
   assert.notEqual(exitCode, 0);
   assert.match(
@@ -229,20 +234,20 @@ test('a $ref that does not resolve inside a referenced file is reported at the s
   );
 });
 
-test('a document whose file name is not an identifier is reported at the start of the document', async () => {
+test('a document whose file name is not an identifier is reported at the start of the document', async (t) => {
   await using dir = await workspaceDirectory('content-mapper-');
   await writeProject(dir.path, {
     '2024.openapi.yaml': storeSpec,
     'main.ts': "export * from './2024.openapi.yaml';\n",
   });
 
-  const { exitCode, stdout } = await tsc(dir.path);
+  const { exitCode, stdout } = await tsc(t.signal, dir.path);
 
   assert.notEqual(exitCode, 0);
   assert.match(stdout, /2024\.openapi\.yaml\(1,1\): error sdk-it3:/);
 });
 
-test('code that imports the document is typed by it: inputs and outputs follow its schemas', async () => {
+test('code that imports the document is typed by it: inputs and outputs follow its schemas', async (t) => {
   await using dir = await workspaceDirectory('content-mapper-');
   await writeProject(dir.path, {
     'store.openapi.yaml': storeSpec,
@@ -259,13 +264,13 @@ export { id, name };
 `,
   });
 
-  const { exitCode, stdout } = await tsc(dir.path);
+  const { exitCode, stdout } = await tsc(t.signal, dir.path);
 
   assert.equal(stdout, '');
   assert.equal(exitCode, 0);
 });
 
-test('a schema in a file the document references through $ref types the import', async () => {
+test('a schema in a file the document references through $ref types the import', async (t) => {
   await using dir = await workspaceDirectory('content-mapper-');
   await writeProject(dir.path, {
     'store.openapi.yaml': storeSpec.replace(
@@ -288,7 +293,7 @@ export { count, email };
 `,
   });
 
-  const { exitCode, stdout } = await tsc(dir.path);
+  const { exitCode, stdout } = await tsc(t.signal, dir.path);
 
   assert.equal(stdout, '');
   assert.equal(exitCode, 0);

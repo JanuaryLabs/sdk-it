@@ -1,3 +1,4 @@
+import { Command } from '@zukhruf/process';
 import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
@@ -5,7 +6,7 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { ZodError, z } from 'zod';
 
-import { runNode, workspaceDirectory } from '@sdk-it/testing';
+import { workspaceDirectory } from '@sdk-it/testing';
 
 function userSpec(server: string): object {
   return {
@@ -65,7 +66,12 @@ async function upstream() {
 }
 
 /** Runs `mycli …args` for `spec` as a shell does, with an empty stdin. */
-async function mycli(directory: string, spec: object, args: string[]) {
+async function mycli(
+  signal: AbortSignal,
+  directory: string,
+  spec: object,
+  args: string[],
+) {
   const specPath = join(directory, 'spec.json');
   const cliPath = join(directory, 'mycli.mjs');
   await writeFile(specPath, JSON.stringify(spec));
@@ -77,15 +83,18 @@ const program = await command(spec, { name: 'mycli' });
 await program.parseAsync(['node', 'mycli', ...args]);
 `,
   );
-  return runNode([cliPath, specPath, ...args]);
+  return new Command(process.execPath, [cliPath, specPath, ...args], {
+    env: process.env,
+    clock: globalThis,
+  }).run({ signal });
 }
 
 describe('build-op-command: zod validation errors are surfaced', () => {
-  test('missing required field prints Invalid input on stderr and exits 2', async () => {
+  test('missing required field prints Invalid input on stderr and exits 2', async (t) => {
     await using workspace = await workspaceDirectory('build-op-test-');
     await using api = await upstream();
 
-    const result = await mycli(workspace.path, userSpec(api.url), [
+    const result = await mycli(t.signal, workspace.path, userSpec(api.url), [
       'createUser',
     ]);
 
@@ -98,7 +107,7 @@ describe('build-op-command: zod validation errors are surfaced', () => {
     assert.deepEqual(api.requests, []);
   });
 
-  test('wrong type via --input-file exits 2 with Invalid input message', async () => {
+  test('wrong type via --input-file exits 2 with Invalid input message', async (t) => {
     await using workspace = await workspaceDirectory('build-op-test-');
     await using api = await upstream();
     const bodyPath = join(workspace.path, 'body.json');
@@ -107,7 +116,7 @@ describe('build-op-command: zod validation errors are surfaced', () => {
       JSON.stringify({ name: 123, age: 'not-a-number' }),
     );
 
-    const result = await mycli(workspace.path, userSpec(api.url), [
+    const result = await mycli(t.signal, workspace.path, userSpec(api.url), [
       'createUser',
       '--input-file',
       bodyPath,
@@ -122,13 +131,13 @@ describe('build-op-command: zod validation errors are surfaced', () => {
     assert.deepEqual(api.requests, []);
   });
 
-  test('multi-issue scenario via --input-file still surfaces Invalid input', async () => {
+  test('multi-issue scenario via --input-file still surfaces Invalid input', async (t) => {
     await using workspace = await workspaceDirectory('build-op-test-');
     await using api = await upstream();
     const bodyPath = join(workspace.path, 'body.json');
     await writeFile(bodyPath, JSON.stringify({ name: 42, age: 'x' }));
 
-    const result = await mycli(workspace.path, userSpec(api.url), [
+    const result = await mycli(t.signal, workspace.path, userSpec(api.url), [
       'createUser',
       '--input-file',
       bodyPath,

@@ -1,3 +1,4 @@
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -5,7 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { DerivedDocument } from '@sdk-it/content-mapper';
-import { runNode, workspaceDirectory } from '@sdk-it/testing';
+import { workspaceDirectory } from '@sdk-it/testing';
 
 const nxBin = join(
   dirname(fileURLToPath(import.meta.resolve('nx/package.json'))),
@@ -78,8 +79,8 @@ export default defineOpenApi({
   }
 }
 
-function nx(root: string, ...args: string[]) {
-  return runNode([nxBin, ...args], {
+function nx(signal: AbortSignal, root: string, ...args: string[]) {
+  return new Command(process.execPath, [nxBin, ...args], {
     env: {
       ...process.env,
       NX_WORKSPACE_ROOT_PATH: root,
@@ -87,14 +88,15 @@ function nx(root: string, ...args: string[]) {
       NX_NO_CLOUD: 'true',
       CI: 'true',
     },
-  });
+    clock: globalThis,
+  }).run({ signal });
 }
 
-test("nx sync writes each stale derived document a project's tsconfig declares, with the bytes its backend derives", async () => {
+test("nx sync writes each stale derived document a project's tsconfig declares, with the bytes its backend derives", async (t) => {
   await using workspace = await workspaceDirectory('nx-openapi-sync-');
   await writeWorkspace(workspace.path);
 
-  const result = await nx(workspace.path, 'sync');
+  const result = await nx(t.signal, workspace.path, 'sync');
 
   assert.equal(result.exitCode, 0, result.stdout + result.stderr);
   const [document] = await DerivedDocument.declaredBy(
@@ -108,7 +110,7 @@ test("nx sync writes each stale derived document a project's tsconfig declares, 
   );
 });
 
-test('nx sync writes the derived document of every project, two apps of one backend included', async () => {
+test('nx sync writes the derived document of every project, two apps of one backend included', async (t) => {
   await using workspace = await workspaceDirectory('nx-openapi-sync-apps-');
   await writeWorkspace(workspace.path);
   await mkdir(join(workspace.path, 'admin/src'), { recursive: true });
@@ -134,7 +136,7 @@ test('nx sync writes the derived document of every project, two apps of one back
   );
   await writeFile(join(workspace.path, 'admin/src/backend.openapi'), '{}\n');
 
-  const result = await nx(workspace.path, 'sync');
+  const result = await nx(t.signal, workspace.path, 'sync');
 
   assert.equal(result.exitCode, 0, result.stdout + result.stderr);
   const [document] = await DerivedDocument.declaredBy(
@@ -152,20 +154,20 @@ test('nx sync writes the derived document of every project, two apps of one back
   );
 });
 
-test('nx sync:check names a stale derived document and exits 1, and exits 0 once nx sync wrote it', async () => {
+test('nx sync:check names a stale derived document and exits 1, and exits 0 once nx sync wrote it', async (t) => {
   await using workspace = await workspaceDirectory('nx-openapi-sync-check-');
   await writeWorkspace(workspace.path);
 
-  const stale = await nx(workspace.path, 'sync:check');
-  await nx(workspace.path, 'sync');
-  const fresh = await nx(workspace.path, 'sync:check');
+  const stale = await nx(t.signal, workspace.path, 'sync:check');
+  await nx(t.signal, workspace.path, 'sync');
+  const fresh = await nx(t.signal, workspace.path, 'sync:check');
 
   assert.equal(stale.exitCode, 1, stale.stdout + stale.stderr);
   assert.match(stale.stdout + stale.stderr, /web\/src\/backend\.openapi/);
   assert.equal(fresh.exitCode, 0, fresh.stdout + fresh.stderr);
 });
 
-test('a backend that does not analyze fails nx sync with the analysis message, naming the document', async () => {
+test('a backend that does not analyze fails nx sync with the analysis message, naming the document', async (t) => {
   await using workspace = await workspaceDirectory('nx-openapi-sync-broken-');
   await writeWorkspace(workspace.path);
   await writeFile(
@@ -181,7 +183,7 @@ app.get('/books', validate(() => ({})), (c) => c.json(missing));
 `,
   );
 
-  const result = await nx(workspace.path, 'sync');
+  const result = await nx(t.signal, workspace.path, 'sync');
 
   assert.notEqual(result.exitCode, 0);
   const output = result.stdout + result.stderr;

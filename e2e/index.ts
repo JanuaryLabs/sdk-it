@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { Command, StartError } from '@zukhruf/process';
 import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { styleText } from 'node:util';
 import { join } from 'path';
@@ -12,10 +12,11 @@ interface Failure {
 
 const failures: Failure[] = [];
 
-function runCommand(
+async function runCommand(
   spec: string,
   title: string,
-  command: string,
+  file: string,
+  args: readonly string[],
   memory?: number,
 ) {
   const width = process.stdout.columns || 80;
@@ -31,23 +32,36 @@ function runCommand(
   }
 
   console.log(
-    styleText('dim', `$ ${command}`),
+    styleText('dim', `$ ${[file, ...args].join(' ')}`),
     `with`,
     styleText('dim', `NODE_OPTIONS: ${flags.join(' ')}`),
   );
 
   const started = performance.now();
   const elapsed = () => `${((performance.now() - started) / 1000).toFixed(1)}s`;
+  const command = new Command(file, args, {
+    env: {
+      ...process.env,
+      NODE_OPTIONS: flags.join(' '),
+      NODE_NO_WARNINGS: '1',
+    },
+    clock: globalThis,
+  });
+  let succeeded: boolean;
   try {
-    execSync(command, {
-      encoding: 'utf-8',
-      stdio: 'inherit',
-      env: {
-        ...process.env,
-        NODE_OPTIONS: flags.join(' '),
-        NODE_NO_WARNINGS: '1',
-      },
+    const child = await command.start({
+      stdin: 'ignore',
+      stdout: 'inherit',
+      stderr: 'inherit',
     });
+    succeeded = (await child.ended).exitCode === 0;
+  } catch (error) {
+    // A command that cannot start is a failed step, as the shell's exit 127 was.
+    if (!(error instanceof StartError)) throw error;
+    console.error(error.message, error.cause);
+    succeeded = false;
+  }
+  if (succeeded) {
     console.log(
       '\n' +
         styleText(
@@ -57,7 +71,7 @@ function runCommand(
         '\n',
     );
     return true;
-  } catch {
+  } else {
     console.log(
       '\n' + styleText('red', `✗ ${title} failed after ${elapsed()}`) + '\n',
     );
@@ -69,7 +83,7 @@ function runCommand(
 // invoke TS compiler script via Node for cross‑platform compatibility
 const tscScript = join('node_modules', '@typescript', 'native', 'bin', 'tsc');
 
-function importSpecInEveryHost(name: string, spec: string) {
+async function importSpecInEveryHost(name: string, spec: string) {
   const dir = join(process.cwd(), '.test-workspaces', `e2e-import-${name}`);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -78,10 +92,11 @@ function importSpecInEveryHost(name: string, spec: string) {
     ? '.openapi.yaml'
     : '.openapi';
   const document = `${name}${extension}`;
-  const downloaded = runCommand(
+  const downloaded = await runCommand(
     name,
     `DOWNLOADING SPEC: ${name}`,
-    `curl -fsSL -o "${join(dir, document)}" "${spec}"`,
+    'curl',
+    ['-fsSL', '-o', join(dir, document), spec],
   );
   if (!downloaded) {
     return;
@@ -134,21 +149,23 @@ await import(new URL('dist/main.js', import.meta.url).href);
 `,
   );
 
-  runCommand(
+  await runCommand(
     name,
     `IMPORT TYPES (tsc + content mapper): ${name}`,
-    `node "${tscScript}" -p "${dir}" --runExternalCode --pretty false`,
+    'node',
+    [tscScript, '-p', dir, '--runExternalCode', '--pretty', 'false'],
     8096,
   );
-  runCommand(
-    name,
-    `IMPORT NODE (--import register): ${name}`,
-    `node --import @sdk-it/content-mapper/register "${join(dir, 'main.ts')}"`,
-  );
-  runCommand(
+  await runCommand(name, `IMPORT NODE (--import register): ${name}`, 'node', [
+    '--import',
+    '@sdk-it/content-mapper/register',
+    join(dir, 'main.ts'),
+  ]);
+  await runCommand(
     name,
     `IMPORT VITE (sdkIt.imports() build): ${name}`,
-    `node "${join(dir, 'build.mjs')}"`,
+    'node',
+    [join(dir, 'build.mjs')],
   );
 }
 
@@ -249,46 +266,47 @@ for (const { spec, name, flags } of filtered) {
   const sdkOutput = `./.client-${name}`;
   rmSync(sdkOutput, { recursive: true, force: true });
   const sdkFlags = [
-    `-s ${spec}`,
-    `-o ${sdkOutput}`,
-    `--name ${name}`,
-    `--package-name @e2e/${name.toLowerCase()}`,
-    '--mode full',
+    '-s',
+    spec,
+    '-o',
+    sdkOutput,
+    '--name',
+    name,
+    '--package-name',
+    `@e2e/${name.toLowerCase()}`,
+    '--mode',
+    'full',
     '--no-install',
     '--no-default-formatter',
-    ...(flags ?? []),
+    ...flags,
   ];
-  const tsconfigPath = join(sdkOutput, 'tsconfig.json');
-  const tsc = `node "${tscScript}" -p "${tsconfigPath}"`;
+  const tsc = [tscScript, '-p', join(sdkOutput, 'tsconfig.json')];
 
-  runCommand(
-    name,
-    `GENERATING SDK: ${name}`,
-    `node ${cliPath} typescript ${sdkFlags.join(' ')}`,
-  );
+  await runCommand(name, `GENERATING SDK: ${name}`, 'node', [
+    cliPath,
+    'typescript',
+    ...sdkFlags,
+  ]);
 
-  runCommand(name, `TYPE CHECKING: ${name}`, tsc, 8096);
+  await runCommand(name, `TYPE CHECKING: ${name}`, 'node', tsc, 8096);
 
-  runCommand(
-    name,
-    `TESTING WITH BUN RUNTIME: ${name}`,
-    `bun ${join(sdkOutput, 'src', 'index.ts')}`,
-  );
+  await runCommand(name, `TESTING WITH BUN RUNTIME: ${name}`, 'bun', [
+    join(sdkOutput, 'src', 'index.ts'),
+  ]);
 
-  runCommand(
-    name,
-    `TESTING WITH NODE RUNTIME: ${name}`,
-    `node ${join(sdkOutput, 'src', 'index.ts')}`,
-  );
+  await runCommand(name, `TESTING WITH NODE RUNTIME: ${name}`, 'node', [
+    join(sdkOutput, 'src', 'index.ts'),
+  ]);
 
-  runCommand(
+  await runCommand(
     name,
     `TYPE CHECKING WITH DOM LIB: ${name}`,
-    `${tsc} --lib ES2024,DOM --skipLibCheck`,
+    'node',
+    [...tsc, '--lib', 'ES2024,DOM', '--skipLibCheck'],
     8096,
   );
 
-  importSpecInEveryHost(name, spec);
+  await importSpecInEveryHost(name, spec);
 }
 
 const width = process.stdout.columns || 80;

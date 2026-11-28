@@ -1,5 +1,6 @@
 import { untilAborted } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,7 +8,7 @@ import { test } from 'node:test';
 import { stripVTControlCharacters } from 'node:util';
 import { createServer } from 'vite';
 
-import { runNode, workspaceDirectory } from '@sdk-it/testing';
+import { workspaceDirectory } from '@sdk-it/testing';
 import sdkIt from '@sdk-it/vite';
 
 const spec = JSON.stringify({
@@ -24,7 +25,7 @@ const spec = JSON.stringify({
 });
 
 /** Runs `vite build` with the plugin in a new process with `env`, and returns its stdout. */
-async function buildOutput(env: NodeJS.ProcessEnv) {
+async function buildOutput(signal: AbortSignal, env: NodeJS.ProcessEnv) {
   await using directory = await workspaceDirectory('vite-log-output-');
   const app = directory.path;
   await writeFile(join(app, 'main.js'), '');
@@ -44,15 +45,20 @@ await build({
 });
 `,
   );
-  const { exitCode, stdout, stderr } = await runNode([join(app, 'build.mjs')], {
-    env,
-  });
+  const { exitCode, stdout, stderr } = await new Command(
+    process.execPath,
+    [join(app, 'build.mjs')],
+    { env, clock: globalThis },
+  ).run({ signal });
   assert.equal(exitCode, 0, stderr);
   return stdout;
 }
 
-test('a build logs its progress with a blue SDKIT prefix when colour is forced', async () => {
-  const stdout = await buildOutput({ ...process.env, FORCE_COLOR: '1' });
+test('a build logs its progress with a blue SDKIT prefix when colour is forced', async (t) => {
+  const stdout = await buildOutput(t.signal, {
+    ...process.env,
+    FORCE_COLOR: '1',
+  });
 
   assert.equal(
     stdout,
@@ -61,10 +67,10 @@ test('a build logs its progress with a blue SDKIT prefix when colour is forced',
   );
 });
 
-test('a build logs its progress as plain text when NO_COLOR is set', async () => {
+test('a build logs its progress as plain text when NO_COLOR is set', async (t) => {
   const { FORCE_COLOR: _forced, ...env } = process.env;
 
-  const stdout = await buildOutput({ ...env, NO_COLOR: '1' });
+  const stdout = await buildOutput(t.signal, { ...env, NO_COLOR: '1' });
 
   assert.equal(
     stdout,

@@ -1,3 +1,4 @@
+import { Command } from '@zukhruf/process';
 import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
@@ -5,7 +6,7 @@ import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { test } from 'node:test';
 
-import { runNode, workspaceDirectory } from '@sdk-it/testing';
+import { workspaceDirectory } from '@sdk-it/testing';
 
 const spec = {
   openapi: '3.1.0',
@@ -59,7 +60,12 @@ async function upstream() {
 }
 
 /** Runs `acme createUser …args` the way a shell pipe does: `stdin` is its stdin. */
-async function pipe(baseUrl: string, stdin: string, args: string[] = []) {
+async function pipe(
+  signal: AbortSignal,
+  baseUrl: string,
+  stdin: string,
+  args: string[] = [],
+) {
   await using directory = await workspaceDirectory('piped-stdin-');
   const specPath = join(directory.path, 'spec.json');
   const cliPath = join(directory.path, 'acme.mjs');
@@ -72,15 +78,17 @@ const program = await command(spec, { name: 'acme', baseUrl });
 await program.parseAsync(['node', 'acme', ...args]);
 `,
   );
-  return await runNode([cliPath, specPath, baseUrl, 'createUser', ...args], {
-    stdin,
-  });
+  return await new Command(
+    process.execPath,
+    [cliPath, specPath, baseUrl, 'createUser', ...args],
+    { env: process.env, clock: globalThis },
+  ).run({ input: stdin, signal });
 }
 
-test('invalid JSON on stdin is refused before any request', async () => {
+test('invalid JSON on stdin is refused before any request', async (t) => {
   await using api = await upstream();
 
-  const result = await pipe(api.url, '{"name": "Ada",');
+  const result = await pipe(t.signal, api.url, '{"name": "Ada",');
 
   assert.equal(result.exitCode, 2);
   assert.equal(result.stdout, '');
@@ -90,37 +98,51 @@ test('invalid JSON on stdin is refused before any request', async () => {
   assert.deepEqual(api.bodies(), []);
 });
 
-test('empty piped stdin leaves the input to the flags', async () => {
+test('empty piped stdin leaves the input to the flags', async (t) => {
   await using api = await upstream();
 
-  const result = await pipe(api.url, '', ['--name', 'Ada', '--age', '36']);
+  const result = await pipe(t.signal, api.url, '', [
+    '--name',
+    'Ada',
+    '--age',
+    '36',
+  ]);
 
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(api.bodies(), [{ name: 'Ada', age: 36 }]);
 });
 
-test('whitespace-only piped stdin, as `echo |` sends, leaves the input to the flags', async () => {
+test('whitespace-only piped stdin, as `echo |` sends, leaves the input to the flags', async (t) => {
   await using api = await upstream();
 
-  const result = await pipe(api.url, '\n', ['--name', 'Ada', '--age', '36']);
+  const result = await pipe(t.signal, api.url, '\n', [
+    '--name',
+    'Ada',
+    '--age',
+    '36',
+  ]);
 
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(api.bodies(), [{ name: 'Ada', age: 36 }]);
 });
 
-test('a UTF-8 byte order mark and whitespace around the piped JSON are tolerated', async () => {
+test('a UTF-8 byte order mark and whitespace around the piped JSON are tolerated', async (t) => {
   await using api = await upstream();
 
-  const result = await pipe(api.url, '\uFEFF \n{"name":"Ada","age":36}\n');
+  const result = await pipe(
+    t.signal,
+    api.url,
+    '\uFEFF \n{"name":"Ada","age":36}\n',
+  );
 
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(api.bodies(), [{ name: 'Ada', age: 36 }]);
 });
 
-test('a piped JSON object becomes the request body and the response is printed', async () => {
+test('a piped JSON object becomes the request body and the response is printed', async (t) => {
   await using api = await upstream();
 
-  const result = await pipe(api.url, '{"name":"Ada","age":36}');
+  const result = await pipe(t.signal, api.url, '{"name":"Ada","age":36}');
 
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(
@@ -131,31 +153,39 @@ test('a piped JSON object becomes the request body and the response is printed',
   assert.deepEqual(JSON.parse(result.stdout), { name: 'Ada', age: 36 });
 });
 
-test('non-ASCII text on stdin reaches the API unchanged', async () => {
+test('non-ASCII text on stdin reaches the API unchanged', async (t) => {
   await using api = await upstream();
 
-  const result = await pipe(api.url, '{"name":"Zoë 東京 🚀","age":36}');
+  const result = await pipe(
+    t.signal,
+    api.url,
+    '{"name":"Zoë 東京 🚀","age":36}',
+  );
 
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(api.bodies(), [{ name: 'Zoë 東京 🚀', age: 36 }]);
 });
 
-test('a body larger than the pipe buffer reaches the API whole, across reads that split characters', async () => {
+test('a body larger than the pipe buffer reaches the API whole, across reads that split characters', async (t) => {
   await using api = await upstream();
   // 300 KB of 3-byte characters: the 64 KB pipe buffer makes the CLI read it in
   // several chunks, and most chunk ends fall inside a character.
   const name = '東'.repeat(100_000);
 
-  const result = await pipe(api.url, JSON.stringify({ name, age: 36 }));
+  const result = await pipe(
+    t.signal,
+    api.url,
+    JSON.stringify({ name, age: 36 }),
+  );
 
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(api.bodies(), [{ name, age: 36 }]);
 });
 
-test('a flag overrides the same key piped on stdin', async () => {
+test('a flag overrides the same key piped on stdin', async (t) => {
   await using api = await upstream();
 
-  const result = await pipe(api.url, '{"name":"Ada","age":36}', [
+  const result = await pipe(t.signal, api.url, '{"name":"Ada","age":36}', [
     '--age',
     '37',
   ]);
