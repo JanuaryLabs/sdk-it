@@ -1,5 +1,6 @@
 import { TemporaryFiles } from '@zukhruf/fs';
-import { HttpServer } from '@zukhruf/testing/http';
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -77,10 +78,10 @@ test('a .json spec file is read as JSON only, so YAML text in it rejects with a 
 });
 
 test('a spec URL with no known extension whose text is neither JSON nor YAML rejects with a DocumentParseError naming the URL', async () => {
-  await using server = await new HttpServer().start((_, response) => {
+  await using server = await new HttpServer((_, response) => {
     response.writeHead(200, { 'content-type': 'text/plain' });
     response.end('{ "openapi": ');
-  });
+  }).serve(new TcpEndpoint());
   const url = `${server.origin}/openapi`;
 
   await assert.rejects(
@@ -91,10 +92,10 @@ test('a spec URL with no known extension whose text is neither JSON nor YAML rej
 });
 
 test('a spec URL that answers 404 rejects with a message naming the URL', async () => {
-  await using server = await new HttpServer().start((_, response) => {
+  await using server = await new HttpServer((_, response) => {
     response.writeHead(404);
     response.end('<html>Not Found</html>');
-  });
+  }).serve(new TcpEndpoint());
   const url = `${server.origin}/missing/openapi.yaml`;
 
   await assert.rejects(loadSpec(url), (error: Error) =>
@@ -103,10 +104,10 @@ test('a spec URL that answers 404 rejects with a message naming the URL', async 
 });
 
 test('a spec URL that serves an HTML page rejects with a DocumentParseError naming the URL', async () => {
-  await using server = await new HttpServer().start((_, response) => {
+  await using server = await new HttpServer((_, response) => {
     response.writeHead(200, { 'content-type': 'text/html' });
     response.end('<html><body>Sign in to continue</body></html>');
-  });
+  }).serve(new TcpEndpoint());
   const url = `${server.origin}/openapi`;
 
   await assert.rejects(
@@ -117,7 +118,7 @@ test('a spec URL that serves an HTML page rejects with a DocumentParseError nami
 });
 
 test('a spec URL with no known extension that serves YAML loads the parsed spec', async () => {
-  await using server = await new HttpServer().start((_, response) => {
+  await using server = await new HttpServer((_, response) => {
     response.writeHead(200, { 'content-type': 'application/yaml' });
     response.end(
       [
@@ -128,7 +129,7 @@ test('a spec URL with no known extension that serves YAML loads the parsed spec'
         'paths: {}',
       ].join('\n'),
     );
-  });
+  }).serve(new TcpEndpoint());
 
   const { spec } = await loadSpec(`${server.origin}/openapi`);
 
@@ -141,7 +142,7 @@ test('a spec URL with no known extension that serves YAML loads the parsed spec'
 });
 
 test('a spec URL with no known extension that serves JSON loads the parsed spec', async () => {
-  await using server = await new HttpServer().start((_, response) => {
+  await using server = await new HttpServer((_, response) => {
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(
       JSON.stringify({
@@ -150,7 +151,7 @@ test('a spec URL with no known extension that serves JSON loads the parsed spec'
         paths: {},
       }),
     );
-  });
+  }).serve(new TcpEndpoint());
 
   const { spec } = await loadSpec(`${server.origin}/openapi`);
 

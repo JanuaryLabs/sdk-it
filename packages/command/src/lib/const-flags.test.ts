@@ -1,5 +1,6 @@
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import { Command } from '@zukhruf/process';
-import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -43,10 +44,10 @@ function intakeSpec(server: string): OpenAPIObject {
 
 /** The API the CLI calls: it answers every request with `{"accepted":true}`. */
 async function upstream() {
-  const server = await new HttpServer().start((_request, response) => {
+  const server = await new HttpServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ accepted: true }));
-  });
+  }).serve(new TcpEndpoint());
   return {
     url: server.origin,
     [Symbol.asyncDispose]: () => server[Symbol.asyncDispose](),

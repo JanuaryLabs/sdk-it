@@ -1,5 +1,6 @@
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import { waitFor } from '@zukhruf/testing/async';
-import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -40,10 +41,10 @@ export const getPet = (petId: string) =>
 `;
 
 function petServer(name: string) {
-  return new HttpServer().start((request, response) => {
+  return new HttpServer((request, response) => {
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ name, path: request.url }));
-  });
+  }).serve(new TcpEndpoint());
 }
 
 async function devServer(root: string) {

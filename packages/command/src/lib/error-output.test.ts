@@ -1,5 +1,6 @@
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import { Command } from '@zukhruf/process';
-import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
@@ -54,9 +55,9 @@ function usersSpec(server: string): object {
 
 /** The API the CLI calls: `answer` writes each response. */
 async function upstream(answer: (response: ServerResponse) => void) {
-  const server = await new HttpServer().start((_request, response) => {
+  const server = await new HttpServer((_request, response) => {
     answer(response);
-  });
+  }).serve(new TcpEndpoint());
   return {
     url: server.origin,
     [Symbol.asyncDispose]: () => server[Symbol.asyncDispose](),

@@ -1,4 +1,5 @@
-import { HttpServer } from '@zukhruf/testing/http';
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
@@ -27,10 +28,10 @@ describe('sse', () => {
   });
 
   test('aborting the request rejects every iterator that waits for an event', async () => {
-    await using server = await new HttpServer().start((_, response) => {
+    await using server = await new HttpServer((_, response) => {
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       response.flushHeaders();
-    });
+    }).serve(new TcpEndpoint());
     const controller = new AbortController();
     const response = await fetch(`${server.origin}/events`, {
       signal: controller.signal,

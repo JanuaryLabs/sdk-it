@@ -1,5 +1,6 @@
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import { Command } from '@zukhruf/process';
-import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -31,10 +32,10 @@ console.log(JSON.stringify(pet));
 `;
 
 function petServer() {
-  return new HttpServer().start((request, response) => {
+  return new HttpServer((request, response) => {
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ name: 'Rex', path: request.url }));
-  });
+  }).serve(new TcpEndpoint());
 }
 
 function runWithLoader(signal: AbortSignal, file: string) {

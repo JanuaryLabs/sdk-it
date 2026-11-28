@@ -1,5 +1,6 @@
 import { TemporaryFiles } from '@zukhruf/fs';
-import { HttpServer } from '@zukhruf/testing/http';
+import { TcpEndpoint } from '@zukhruf/net';
+import { HttpServer } from '@zukhruf/net/http';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,7 +16,7 @@ test('a build generates the SDK from a spec served over http', async () => {
   );
   const app = workspace.path;
   writeFileSync(join(app, 'main.js'), '');
-  await using server = await new HttpServer().start((_request, response) => {
+  await using server = await new HttpServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(
       JSON.stringify({
@@ -31,7 +32,7 @@ test('a build generates the SDK from a spec served over http', async () => {
         },
       }),
     );
-  });
+  }).serve(new TcpEndpoint());
   const written: string[] = [];
 
   await build({
