@@ -1,6 +1,5 @@
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -36,9 +35,11 @@ async function hoverText(
   consumer: string,
   position: { line: number; character: number },
 ) {
-  const server = spawn(process.execPath, [tscBin, '--lsp', '--stdio'], {
-    cwd: directory,
-  });
+  await using server = await new Command(
+    process.execPath,
+    [tscBin, '--lsp', '--stdio'],
+    { env: process.env, clock: globalThis, cwd: directory },
+  ).start({ stdout: 'stream' });
   const connection = createMessageConnection(
     new StreamMessageReader(server.stdout),
     new StreamMessageWriter(server.stdin),
@@ -73,8 +74,6 @@ async function hoverText(
     return hover?.contents.value ?? '';
   } finally {
     connection.dispose();
-    server.kill();
-    await once(server, 'close');
   }
 }
 
