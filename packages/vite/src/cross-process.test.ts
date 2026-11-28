@@ -1,9 +1,10 @@
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { runNode, workspaceDirectory } from '@sdk-it/testing';
+import { workspaceDirectory } from '@sdk-it/testing';
 
 const spec = {
   openapi: '3.1.0',
@@ -48,7 +49,7 @@ await build({
 });
 `;
 
-test('two processes that build into one SDK folder at once generate one after the other', async () => {
+test('two processes that build into one SDK folder at once generate one after the other', async (t) => {
   await using app = await workspaceDirectory('vite-cross-process-');
   await writeFile(join(app.path, 'main.js'), '');
   await writeFile(join(app.path, 'openapi.json'), JSON.stringify(spec));
@@ -59,7 +60,11 @@ test('two processes that build into one SDK folder at once generate one after th
 
   const runs = await Promise.all(
     ['a', 'b'].map((name) =>
-      runNode([join(app.path, 'build.mjs'), output, log, name]),
+      new Command(
+        process.execPath,
+        [join(app.path, 'build.mjs'), output, log, name],
+        { env: process.env, clock: globalThis },
+      ).run({ signal: t.signal }),
     ),
   );
 

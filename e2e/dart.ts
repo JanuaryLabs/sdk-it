@@ -1,3 +1,4 @@
+import { Command, ExitError } from '@zukhruf/process';
 import { execSync } from 'child_process';
 import { rmSync } from 'fs';
 import { writeFile } from 'fs/promises';
@@ -19,25 +20,38 @@ const localDart = (() => {
 // home for pub and the analyzer, so HOME is set too. uid is -1 on Windows, where
 // a bind mount has no owner to keep.
 const { uid, gid } = userInfo();
-const containerUser = uid === -1 ? '' : `--user ${uid}:${gid} -e HOME=/tmp`;
+const containerUser =
+  uid === -1 ? [] : ['--user', `${uid}:${gid}`, '-e', 'HOME=/tmp'];
 
-/** `command` (a Dart SDK command) run in `directory`: with the local SDK, or in the dart:stable image when none is installed. */
-function dart(directory: string, command: string) {
+/** `script` (Dart SDK commands for sh) run in `directory`: with the local SDK, or in the dart:stable image when none is installed. */
+function dart(directory: string, script: string): [string, string[], string] {
   return localDart
-    ? `sh -c "cd ${directory} && ${command}"`
-    : `docker run --rm ${containerUser} -v ${directory}:/app -w /app dart:stable sh -c "${command}"`;
+    ? ['sh', ['-c', script], directory]
+    : [
+        'docker',
+        [
+          'run',
+          '--rm',
+          ...containerUser,
+          '-v',
+          `${directory}:/app`,
+          '-w',
+          '/app',
+          'dart:stable',
+          'sh',
+          '-c',
+          script,
+        ],
+        process.cwd(),
+      ];
 }
 
-function runCommand(
+async function runCommand(
   title: string,
-  command: string,
-  options?: {
-    memory?: number;
-    cwd?: string;
-  },
+  file: string,
+  args: readonly string[],
+  cwd: string,
 ) {
-  const memory = options?.memory;
-  const cwd = options?.cwd || process.cwd();
   const width = process.stdout.columns || 80;
   const divider = '='.repeat(width);
 
@@ -46,28 +60,20 @@ function runCommand(
   console.log(styleText(['bgBlue', 'white', 'bold'], ` ${title} `));
   console.log(styleText('blue', divider) + '\n');
 
-  // Run the command and let errors propagate naturally
-  const flags: string[] = [];
-  if (memory) {
-    flags.push(`--max-old-space-size=${memory}`);
-  }
-
   console.log(
-    styleText('dim', `$ ${command}`),
+    styleText('dim', `$ ${[file, ...args].join(' ')}`),
     `with`,
-    styleText('dim', `NODE_OPTIONS: ${flags.join(' ')}`),
+    styleText('dim', `NODE_OPTIONS: `),
   );
 
-  execSync(command, {
-    encoding: 'utf-8',
-    stdio: 'inherit',
+  // Run the command and let errors propagate naturally
+  const child = await new Command(file, args, {
     cwd,
-    env: {
-      ...process.env,
-      NODE_OPTIONS: flags.join(' '),
-      NODE_NO_WARNINGS: '1',
-    },
-  });
+    env: { ...process.env, NODE_OPTIONS: '', NODE_NO_WARNINGS: '1' },
+    clock: globalThis,
+  }).start({ stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' });
+  const end = await child.ended;
+  if (end.exitCode !== 0) throw new ExitError(title, end);
 
   // Show success message if execution completes
   console.log(
@@ -154,18 +160,30 @@ for (const { spec, name, flags } of specs) {
   const sdkOutput = resolve(`./.client-dart-${name}`);
   rmSync(sdkOutput, { recursive: true, force: true });
   const sdkFlags = [
-    `-s ${spec}`,
-    `-o ${sdkOutput}`,
-    `--name ${name}`,
+    '-s',
+    spec,
+    '-o',
+    sdkOutput,
+    '--name',
+    name,
     // The CLI splits the formatter on spaces, so it gets a plain command.
-    `--formatter "${localDart ? `dart format ${sdkOutput}/lib` : `docker run --rm ${containerUser} -v ${sdkOutput}:/app -w /app dart:stable dart format lib`}"`,
+    '--formatter',
+    localDart
+      ? `dart format ${sdkOutput}/lib`
+      : [
+          'docker run --rm',
+          ...containerUser,
+          `-v ${sdkOutput}:/app -w /app dart:stable dart format lib`,
+        ].join(' '),
     ...(flags ?? []),
   ];
 
   // Generate SDK
-  runCommand(
+  await runCommand(
     `GENERATING SDK: ${name}`,
-    `node ${cliPath} dart ${sdkFlags.join(' ')}`,
+    'node',
+    [cliPath, 'dart', ...sdkFlags],
+    process.cwd(),
   );
   // main.dart imports the package, so running it compiles what it reaches.
   await writeFile(
@@ -176,9 +194,9 @@ for (const { spec, name, flags } of specs) {
   // analyze checks every file, not only what main.dart reaches; its
   // warnings stay non-fatal until generated files stop importing unused
   // libraries.
-  runCommand(
+  await runCommand(
     `ANALYZING AND RUNNING: ${name}`,
-    dart(
+    ...dart(
       sdkOutput,
       'dart pub get && dart analyze --no-fatal-warnings lib && dart run main.dart',
     ),

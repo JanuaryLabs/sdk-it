@@ -1,4 +1,5 @@
 import { test } from '@zukhruf/parameterized-test';
+import { Command } from '@zukhruf/process';
 import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { text } from 'node:stream/consumers';
 import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject, SchemaObject } from 'openapi3-ts/oas31';
 
-import { runNode, typecheck, workspaceDirectory } from '@sdk-it/testing';
+import { typecheck, workspaceDirectory } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const note: SchemaObject = {
@@ -102,10 +103,18 @@ async function upstream() {
  * Node process, with `baseUrl` as its first argument, and returns what it
  * printed.
  */
-async function runScript(directory: string, script: string, baseUrl: string) {
+async function runScript(
+  signal: AbortSignal,
+  directory: string,
+  script: string,
+  baseUrl: string,
+) {
   const path = join(directory, 'tools.mjs');
   await writeFile(path, script);
-  return runNode([path, baseUrl]);
+  return new Command(process.execPath, [path, baseUrl], {
+    env: process.env,
+    clock: globalThis,
+  }).run({ signal });
 }
 
 /** The requests the three JSON tool calls send to the API at `origin`. */
@@ -324,7 +333,7 @@ void client.request('text POST /notes', { $body: new Blob(['raw']) });`,
   assert.deepEqual(diagnostics, []);
 });
 
-test('the generated AI SDK tools give every input a JSON tool call can send its own tool, each validating and sending its own input without printing it', async () => {
+test('the generated AI SDK tools give every input a JSON tool call can send its own tool, each validating and sending its own input without printing it', async (t) => {
   await using workspace = await workspaceDirectory('request-variant-tools-');
   await using api = await upstream();
   const { diagnostics, agents } = await generateClient(
@@ -336,6 +345,7 @@ test('the generated AI SDK tools give every input a JSON tool call can send its 
   const { tools } = agents.notes;
 
   const printed = await runScript(
+    t.signal,
     workspace.path,
     `import { createNotes } from './src/index.ts';
 import { notes } from './src/agents.ts';
@@ -347,7 +357,12 @@ await notes.tools.createNoteText.execute({ $body: 'plain' }, context);
     api.url,
   );
 
-  assert.deepEqual(printed, { exitCode: 0, stdout: '', stderr: '' });
+  assert.deepEqual(printed, {
+    exitCode: 0,
+    stdout: '',
+    stderr: '',
+    output: '',
+  });
   assert.deepEqual(diagnostics, []);
   assert.deepEqual(Object.keys(tools), [
     'createNote',
@@ -365,7 +380,7 @@ await notes.tools.createNoteText.execute({ $body: 'plain' }, context);
   assert.deepEqual(api.requests, toolCalls(api.url));
 });
 
-test('the generated OpenAI Agents tools load, with a tool for every input a JSON tool call can send, each parsing and sending its own input without printing it', async () => {
+test('the generated OpenAI Agents tools load, with a tool for every input a JSON tool call can send, each parsing and sending its own input without printing it', async (t) => {
   await using workspace = await workspaceDirectory('request-variant-agents-');
   await using api = await upstream();
   const { diagnostics, agents } = await generateClient(
@@ -377,6 +392,7 @@ test('the generated OpenAI Agents tools load, with a tool for every input a JSON
   const tools: { name: string }[] = agents.notes;
 
   const printed = await runScript(
+    t.signal,
     workspace.path,
     `import { createNotes } from './src/index.ts';
 import { notes } from './src/agents.ts';
@@ -392,7 +408,12 @@ for (const [name, input] of [
     api.url,
   );
 
-  assert.deepEqual(printed, { exitCode: 0, stdout: '', stderr: '' });
+  assert.deepEqual(printed, {
+    exitCode: 0,
+    stdout: '',
+    stderr: '',
+    output: '',
+  });
   assert.deepEqual(diagnostics, []);
   assert.deepEqual(
     tools.map((tool) => tool.name),

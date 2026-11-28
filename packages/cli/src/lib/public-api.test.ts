@@ -1,4 +1,5 @@
 import { TemporaryFiles } from '@zukhruf/fs';
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
@@ -44,10 +45,11 @@ async function generatedClientDependencies(): Promise<Record<string, string>> {
 }
 
 function runCli(cwd: string, ...args: string[]) {
-  return spawnSync(process.execPath, [cliBin, ...args], {
+  return new Command(process.execPath, [cliBin, ...args], {
     cwd,
-    encoding: 'utf8',
-  });
+    env: process.env,
+    clock: globalThis,
+  }).run();
 }
 
 test('package exposes the sdk-it executable', () => {
@@ -58,19 +60,24 @@ test('package exposes the sdk-it executable', () => {
   assert.deepEqual(manifest.bin, { 'sdk-it': './dist/bin.js' });
 });
 
-test('help identifies sdk-it and exposes the nested generators', () => {
-  const rootHelp = runCli(repoRoot, '--help');
+test('help identifies sdk-it and exposes the nested generators', async () => {
+  const rootHelp = await runCli(repoRoot, '--help');
 
-  assert.equal(rootHelp.status, 0, rootHelp.stderr);
+  assert.equal(rootHelp.exitCode, 0, rootHelp.stderr);
   assert.match(rootHelp.stdout, /^Usage: sdk-it /);
   assert.match(
     rootHelp.stdout,
     /generate \[options\]\s+Generate SDKs from configuration or OpenAPI/,
   );
 
-  const typescriptHelp = runCli(repoRoot, 'generate', 'typescript', '--help');
+  const typescriptHelp = await runCli(
+    repoRoot,
+    'generate',
+    'typescript',
+    '--help',
+  );
 
-  assert.equal(typescriptHelp.status, 0, typescriptHelp.stderr);
+  assert.equal(typescriptHelp.exitCode, 0, typescriptHelp.stderr);
   assert.match(
     typescriptHelp.stdout,
     /^Usage: sdk-it generate typescript\|ts \[options\]/,
@@ -93,7 +100,7 @@ test('sdk-it generate typescript without --name fails and writes nothing', async
     }),
   );
 
-  const result = runCli(
+  const result = await runCli(
     workspace.path,
     'generate',
     'typescript',
@@ -105,7 +112,7 @@ test('sdk-it generate typescript without --name fails and writes nothing', async
     '@acme/unnamed',
   );
 
-  assert.notEqual(result.status, 0);
+  assert.notEqual(result.exitCode, 0);
   assert.match(
     result.stderr,
     /required option '-n, --name <name>' not specified/,
@@ -128,7 +135,7 @@ test('sdk-it generate typescript without --package-name fails and writes nothing
     }),
   );
 
-  const result = runCli(
+  const result = await runCli(
     workspace.path,
     'generate',
     'typescript',
@@ -140,7 +147,7 @@ test('sdk-it generate typescript without --package-name fails and writes nothing
     'Demo',
   );
 
-  assert.notEqual(result.status, 0);
+  assert.notEqual(result.exitCode, 0);
   assert.match(
     result.stderr,
     /required option '--package-name <name>' not specified/,
@@ -163,7 +170,7 @@ test('sdk-it generate typescript refuses a --name that does not become a TypeScr
     }),
   );
 
-  const result = runCli(
+  const result = await runCli(
     workspace.path,
     'generate',
     'typescript',
@@ -177,7 +184,7 @@ test('sdk-it generate typescript refuses a --name that does not become a TypeScr
     '@acme/invalid',
   );
 
-  assert.notEqual(result.status, 0);
+  assert.notEqual(result.exitCode, 0);
   assert.match(result.stderr, /"2024 api"/);
   assert.equal(existsSync(output), false);
 });
@@ -561,9 +568,9 @@ export default defineConfig({
 `,
   );
 
-  const result = runCli(workspace, 'generate');
+  const result = await runCli(workspace, 'generate');
 
-  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const manifest = JSON.parse(
     readFileSync(join(output, 'package.json'), 'utf8'),
   );
@@ -591,14 +598,14 @@ export default defineConfig({
 `,
   );
 
-  const result = runCli(
+  const result = await runCli(
     workspace,
     'generate',
     '--config',
     'backend-client.config.ts',
   );
 
-  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const manifest = JSON.parse(
     readFileSync(join(workspace, 'generated-client', 'package.json'), 'utf8'),
   );
@@ -666,7 +673,7 @@ app.get(
     0,
   );
 
-  const result = runCli(
+  const result = await runCli(
     workspace,
     'init',
     '--name',
@@ -675,7 +682,7 @@ app.get(
     './apps/api/tsconfig.app.json',
   );
 
-  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(
     readFileSync(join(project, 'sdk-it.config.ts'), 'utf8'),
     `import { defineConfig } from '@sdk-it/cli';
@@ -759,13 +766,13 @@ apps/api/.sdk-it/*
     1,
   );
 
-  const generateResult = runCli(
+  const generateResult = await runCli(
     workspace,
     'generate',
     '--config',
     'apps/api/sdk-it.config.ts',
   );
-  assert.equal(generateResult.status, 0, generateResult.stderr);
+  assert.equal(generateResult.exitCode, 0, generateResult.stderr);
   assert.equal(
     readFileSync(join(project, '.sdk-it', 'package.json'), 'utf8'),
     stubManifest,
@@ -807,9 +814,14 @@ test('sdk-it init without --name fails naming the option and writes nothing', as
   const manifest = { name: '@acme/api', private: true, workspaces: [] };
   await using project = await createRootProject(manifest);
 
-  const result = runCli(project.path, 'init', '--project', './tsconfig.json');
+  const result = await runCli(
+    project.path,
+    'init',
+    '--project',
+    './tsconfig.json',
+  );
 
-  assert.notEqual(result.status, 0);
+  assert.notEqual(result.exitCode, 0);
   assert.match(
     result.stderr,
     /required option '-n, --name <name>' not specified/,
@@ -821,7 +833,7 @@ test('sdk-it init refuses a --name that does not become a TypeScript identifier,
   const manifest = { name: '@acme/api', private: true, workspaces: [] };
   await using project = await createRootProject(manifest);
 
-  const result = runCli(
+  const result = await runCli(
     project.path,
     'init',
     '--name',
@@ -830,7 +842,7 @@ test('sdk-it init refuses a --name that does not become a TypeScript identifier,
     './tsconfig.json',
   );
 
-  assert.notEqual(result.status, 0);
+  assert.notEqual(result.exitCode, 0);
   assert.match(result.stderr, /"2024Api"/);
   assertInitWroteNothing(project.path, manifest);
 });
@@ -1122,9 +1134,9 @@ export default defineConfig({
 `,
   );
 
-  const result = runCli(workspace, 'generate');
+  const result = await runCli(workspace, 'generate');
 
-  assert.notEqual(result.status, 0);
+  assert.notEqual(result.exitCode, 0);
   assert.match(result.stderr, /Failed to compile generated client:/);
   assert.match(result.stderr, /TS2307/);
   assert.doesNotMatch(result.stdout, /Client generated successfully!/);

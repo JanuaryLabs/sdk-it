@@ -2,7 +2,7 @@ import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, symlink } from 'node:fs/promises';
 import { findPackageJSON } from 'node:module';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -19,25 +19,27 @@ const tsc = join(dirname(compiler), 'bin/tsc');
 async function analyzeWorkspace(files: Record<string, string>) {
   await using dir = await new TemporaryFiles().directory(
     'sdk-it-handler-responses-',
-  );
-  await writeFile(
-    join(dir.path, 'tsconfig.json'),
-    JSON.stringify({
-      compilerOptions: {
-        target: 'ES2022',
-        module: 'ESNext',
-        moduleResolution: 'bundler',
-        strict: true,
-        skipLibCheck: true,
+    {
+      files: {
+        'tsconfig.json': JSON.stringify({
+          compilerOptions: {
+            target: 'ES2022',
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            strict: true,
+            skipLibCheck: true,
+          },
+          include: ['src/**/*'],
+        }),
+        ...Object.fromEntries(
+          Object.entries(files).map(([file, content]) => [
+            `src/${file}`,
+            content,
+          ]),
+        ),
       },
-      include: ['src/**/*'],
-    }),
+    },
   );
-  for (const [file, content] of Object.entries(files)) {
-    const path = join(dir.path, 'src', file);
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, content);
-  }
   using project = openAnalysisProject(join(dir.path, 'tsconfig.json'));
   const { paths } = await analyze(project, { responseAnalyzer });
   // Assert the document as consumers write it to openapi.json.
@@ -443,9 +445,6 @@ async function analyzeWithReference(
   library: string,
   through: 'directory' | 'symlink' = 'directory',
 ) {
-  await using dir = await new TemporaryFiles().directory(
-    'sdk-it-handler-references-',
-  );
   await using links = await new TemporaryFiles().directory(
     'sdk-it-handler-links-',
   );
@@ -482,11 +481,10 @@ async function analyzeWithReference(
     }),
     'packages/runs/src/index.ts': library,
   };
-  for (const [file, content] of Object.entries(files)) {
-    const path = join(dir.path, file);
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, content);
-  }
+  await using dir = await new TemporaryFiles().directory(
+    'sdk-it-handler-references-',
+    { files },
+  );
   await mkdir(join(dir.path, 'node_modules/@ws'), { recursive: true });
   await symlink(
     join(dir.path, 'packages/runs'),

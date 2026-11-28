@@ -1,3 +1,4 @@
+import { Command } from '@zukhruf/process';
 import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
@@ -6,7 +7,7 @@ import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { test } from 'node:test';
 
-import { runNode, workspaceDirectory } from '@sdk-it/testing';
+import { workspaceDirectory } from '@sdk-it/testing';
 
 function usersSpec(server: string): object {
   return {
@@ -74,6 +75,7 @@ await program.parseAsync(['node', 'users', ...args]);
 
 /** Runs `users …args` for `spec` as a shell does, with an empty stdin. */
 async function users(
+  signal: AbortSignal,
   directory: string,
   spec: object,
   args: string[],
@@ -83,17 +85,20 @@ async function users(
   const cliPath = join(directory, 'users.mjs');
   await writeFile(specPath, JSON.stringify(spec));
   await writeFile(cliPath, cli);
-  return runNode([cliPath, specPath, ...args]);
+  return new Command(process.execPath, [cliPath, specPath, ...args], {
+    env: process.env,
+    clock: globalThis,
+  }).run({ signal });
 }
 
-test('an HTTP failure prints its status, body, message and name to stderr and exits 1', async () => {
+test('an HTTP failure prints its status, body, message and name to stderr and exits 1', async (t) => {
   await using workspace = await workspaceDirectory('sdk-it-command-error-');
   await using api = await upstream((response) => {
     response.writeHead(404, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ message: 'User u_7 not found' }));
   });
 
-  const result = await users(workspace.path, usersSpec(api.url), [
+  const result = await users(t.signal, workspace.path, usersSpec(api.url), [
     'getUser',
     '--userId',
     'u_7',
@@ -110,14 +115,14 @@ test('an HTTP failure prints its status, body, message and name to stderr and ex
   assert.equal(result.exitCode, 1);
 });
 
-test('an operation that declares no response content succeeds and prints nothing', async () => {
+test('an operation that declares no response content succeeds and prints nothing', async (t) => {
   await using workspace = await workspaceDirectory('sdk-it-command-bodyless-');
   await using api = await upstream((response) => {
     response.writeHead(201);
     response.end();
   });
 
-  const result = await users(workspace.path, usersSpec(api.url), [
+  const result = await users(t.signal, workspace.path, usersSpec(api.url), [
     'createUser',
   ]);
 
@@ -125,10 +130,11 @@ test('an operation that declares no response content succeeds and prints nothing
   assert.equal(result.exitCode, 0);
 });
 
-test('a fetch that fails with an Error from another realm prints its name and message to stderr', async () => {
+test('a fetch that fails with an Error from another realm prints its name and message to stderr', async (t) => {
   await using workspace = await workspaceDirectory('sdk-it-command-realm-');
 
   const result = await users(
+    t.signal,
     workspace.path,
     usersSpec('https://api.example.com'),
     ['getUser', '--userId', 'u_7'],

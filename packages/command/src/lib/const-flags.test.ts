@@ -1,3 +1,4 @@
+import { Command } from '@zukhruf/process';
 import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
@@ -5,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { runNode, workspaceDirectory } from '@sdk-it/testing';
+import { workspaceDirectory } from '@sdk-it/testing';
 
 function intakeSpec(server: string): OpenAPIObject {
   return {
@@ -54,6 +55,7 @@ async function upstream() {
 
 /** Runs `intake …args` for `spec` as a shell does, with an empty stdin. */
 async function intake(
+  signal: AbortSignal,
   directory: string,
   spec: OpenAPIObject,
   args: string[],
@@ -70,16 +72,21 @@ const program = await command(spec, { name: 'intake', ${options} });
 await program.parseAsync(['node', 'intake', ...args]);
 `,
   );
-  return runNode([cliPath, specPath, ...args]);
+  return new Command(process.execPath, [cliPath, specPath, ...args], {
+    env: process.env,
+    clock: globalThis,
+  }).run({ signal });
 }
 
-test('the help of a const property names its fixed value, not a default', async () => {
+test('the help of a const property names its fixed value, not a default', async (t) => {
   await using workspace = await workspaceDirectory('sdk-it-command-const-');
 
-  const result = await intake(workspace.path, intakeSpec('https://api.test'), [
-    'submitForm',
-    '--help',
-  ]);
+  const result = await intake(
+    t.signal,
+    workspace.path,
+    intakeSpec('https://api.test'),
+    ['submitForm', '--help'],
+  );
 
   assert.equal(result.exitCode, 0, result.stderr);
   assert.match(
@@ -89,10 +96,11 @@ test('the help of a const property names its fixed value, not a default', async 
   assert.doesNotMatch(result.stdout, /default:/);
 });
 
-test('a const flag refuses any other value before a request is sent', async () => {
+test('a const flag refuses any other value before a request is sent', async (t) => {
   await using workspace = await workspaceDirectory('sdk-it-command-const-');
 
   const result = await intake(
+    t.signal,
     workspace.path,
     intakeSpec('https://api.test'),
     ['submitForm', '--kind', 'other'],
@@ -106,11 +114,11 @@ test('a const flag refuses any other value before a request is sent', async () =
   );
 });
 
-test('a const flag given its value sends the request', async () => {
+test('a const flag given its value sends the request', async (t) => {
   await using workspace = await workspaceDirectory('sdk-it-command-const-');
   await using api = await upstream();
 
-  const result = await intake(workspace.path, intakeSpec(api.url), [
+  const result = await intake(t.signal, workspace.path, intakeSpec(api.url), [
     'submitForm',
     '--kind',
     'intake',

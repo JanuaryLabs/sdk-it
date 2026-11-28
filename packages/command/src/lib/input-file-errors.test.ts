@@ -1,10 +1,11 @@
+import { Command } from '@zukhruf/process';
 import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { runNode, workspaceDirectory } from '@sdk-it/testing';
+import { workspaceDirectory } from '@sdk-it/testing';
 
 function usersSpec(server: string): object {
   return {
@@ -51,7 +52,12 @@ async function upstream() {
 }
 
 /** Runs `users …args` for `spec` as a shell does, with an empty stdin. */
-async function users(directory: string, spec: object, args: string[]) {
+async function users(
+  signal: AbortSignal,
+  directory: string,
+  spec: object,
+  args: string[],
+) {
   const specPath = join(directory, 'openapi.json');
   const cliPath = join(directory, 'users.mjs');
   await writeFile(specPath, JSON.stringify(spec));
@@ -63,17 +69,20 @@ const program = await command(spec, { name: 'users' });
 await program.parseAsync(['node', 'users', ...args]);
 `,
   );
-  return runNode([cliPath, specPath, ...args]);
+  return new Command(process.execPath, [cliPath, specPath, ...args], {
+    env: process.env,
+    clock: globalThis,
+  }).run({ signal });
 }
 
-test('an --input-file that does not exist fails with the path and the read error, and sends nothing', async () => {
+test('an --input-file that does not exist fails with the path and the read error, and sends nothing', async (t) => {
   await using workspace = await workspaceDirectory(
     'sdk-it-command-input-missing-',
   );
   await using api = await upstream();
   const bodyPath = join(workspace.path, 'missing.json');
 
-  const result = await users(workspace.path, usersSpec(api.url), [
+  const result = await users(t.signal, workspace.path, usersSpec(api.url), [
     'createUser',
     '--input-file',
     bodyPath,
@@ -90,7 +99,7 @@ test('an --input-file that does not exist fails with the path and the read error
   assert.deepEqual(api.requests, []);
 });
 
-test('an --input-file that is not valid JSON fails with the path and the parse error, and sends nothing', async () => {
+test('an --input-file that is not valid JSON fails with the path and the parse error, and sends nothing', async (t) => {
   await using workspace = await workspaceDirectory(
     'sdk-it-command-input-invalid-',
   );
@@ -98,7 +107,7 @@ test('an --input-file that is not valid JSON fails with the path and the parse e
   const bodyPath = join(workspace.path, 'body.json');
   await writeFile(bodyPath, '{"name": ');
 
-  const result = await users(workspace.path, usersSpec(api.url), [
+  const result = await users(t.signal, workspace.path, usersSpec(api.url), [
     'createUser',
     '--input-file',
     bodyPath,

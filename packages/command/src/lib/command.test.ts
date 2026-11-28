@@ -1,3 +1,4 @@
+import { Command } from '@zukhruf/process';
 import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
@@ -5,7 +6,7 @@ import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { describe, test } from 'node:test';
 
-import { runNode, workspaceDirectory } from '@sdk-it/testing';
+import { workspaceDirectory } from '@sdk-it/testing';
 
 function baseSpec(server: string): object {
   return {
@@ -139,7 +140,12 @@ async function upstream() {
 }
 
 /** Runs `mycli …args` for `spec` as a shell does, with an empty stdin. */
-async function mycli(directory: string, spec: object, args: string[]) {
+async function mycli(
+  signal: AbortSignal,
+  directory: string,
+  spec: object,
+  args: string[],
+) {
   const specPath = join(directory, 'spec.json');
   const cliPath = join(directory, 'mycli.mjs');
   await writeFile(specPath, JSON.stringify(spec));
@@ -151,15 +157,18 @@ const program = await command(spec, { name: 'mycli' });
 await program.parseAsync(['node', 'mycli', ...args]);
 `,
   );
-  return runNode([cliPath, specPath, ...args]);
+  return new Command(process.execPath, [cliPath, specPath, ...args], {
+    env: process.env,
+    clock: globalThis,
+  }).run({ signal });
 }
 
 describe('command()', () => {
-  test('GET with query flags sends correct request', async () => {
+  test('GET with query flags sends correct request', async (t) => {
     await using workspace = await workspaceDirectory('command-test-');
     await using api = await upstream();
 
-    const result = await mycli(workspace.path, baseSpec(api.url), [
+    const result = await mycli(t.signal, workspace.path, baseSpec(api.url), [
       'listUsers',
       '--limit',
       '5',
@@ -176,11 +185,11 @@ describe('command()', () => {
     assert.equal(req.url.searchParams.get('sort'), 'asc');
   });
 
-  test('GET with path param binds implicitly', async () => {
+  test('GET with path param binds implicitly', async (t) => {
     await using workspace = await workspaceDirectory('command-test-');
     await using api = await upstream();
 
-    const result = await mycli(workspace.path, baseSpec(api.url), [
+    const result = await mycli(t.signal, workspace.path, baseSpec(api.url), [
       'getUser',
       '--userId',
       'u_42',
@@ -191,11 +200,11 @@ describe('command()', () => {
     assert.equal(api.requests[0].url.pathname, '/users/u_42');
   });
 
-  test('POST body from flags', async () => {
+  test('POST body from flags', async (t) => {
     await using workspace = await workspaceDirectory('command-test-');
     await using api = await upstream();
 
-    const result = await mycli(workspace.path, baseSpec(api.url), [
+    const result = await mycli(t.signal, workspace.path, baseSpec(api.url), [
       'createUser',
       '--name',
       'Alice',
@@ -210,13 +219,13 @@ describe('command()', () => {
     assert.deepEqual(JSON.parse(req.body), { name: 'Alice', age: 30 });
   });
 
-  test('POST body from --input-file', async () => {
+  test('POST body from --input-file', async (t) => {
     await using workspace = await workspaceDirectory('command-test-');
     await using api = await upstream();
     const bodyPath = join(workspace.path, 'body.json');
     await writeFile(bodyPath, JSON.stringify({ name: 'Bob', age: 25 }));
 
-    const result = await mycli(workspace.path, baseSpec(api.url), [
+    const result = await mycli(t.signal, workspace.path, baseSpec(api.url), [
       'createUser',
       '--input-file',
       bodyPath,
@@ -230,13 +239,13 @@ describe('command()', () => {
     });
   });
 
-  test('flags override --input-file', async () => {
+  test('flags override --input-file', async (t) => {
     await using workspace = await workspaceDirectory('command-test-');
     await using api = await upstream();
     const bodyPath = join(workspace.path, 'body.json');
     await writeFile(bodyPath, JSON.stringify({ name: 'Bob', age: 25 }));
 
-    const result = await mycli(workspace.path, baseSpec(api.url), [
+    const result = await mycli(t.signal, workspace.path, baseSpec(api.url), [
       'createUser',
       '--input-file',
       bodyPath,
@@ -251,10 +260,11 @@ describe('command()', () => {
     });
   });
 
-  test('schema subcommand emits JSON with all ops', async () => {
+  test('schema subcommand emits JSON with all ops', async (t) => {
     await using workspace = await workspaceDirectory('command-test-');
 
     const result = await mycli(
+      t.signal,
       workspace.path,
       baseSpec('http://localhost:3000'),
       ['schema'],
@@ -270,10 +280,11 @@ describe('command()', () => {
     assert.ok(parsed.listUsers.input.properties.limit);
   });
 
-  test('--describe prints one operation schema', async () => {
+  test('--describe prints one operation schema', async (t) => {
     await using workspace = await workspaceDirectory('command-test-');
 
     const result = await mycli(
+      t.signal,
       workspace.path,
       baseSpec('http://localhost:3000'),
       ['listUsers', '--describe'],
@@ -286,27 +297,28 @@ describe('command()', () => {
     assert.ok(parsed.input.properties.limit);
   });
 
-  test('--base-url overrides ir server', async () => {
+  test('--base-url overrides ir server', async (t) => {
     await using workspace = await workspaceDirectory('command-test-');
     await using specServer = await upstream();
     await using override = await upstream();
 
-    const result = await mycli(workspace.path, baseSpec(specServer.url), [
-      '--base-url',
-      override.url,
-      'listUsers',
-    ]);
+    const result = await mycli(
+      t.signal,
+      workspace.path,
+      baseSpec(specServer.url),
+      ['--base-url', override.url, 'listUsers'],
+    );
 
     assert.equal(result.exitCode, 0, result.stderr);
     assert.equal(override.requests.length, 1);
     assert.equal(specServer.requests.length, 0);
   });
 
-  test('--token sets Authorization: Bearer header', async () => {
+  test('--token sets Authorization: Bearer header', async (t) => {
     await using workspace = await workspaceDirectory('command-test-');
     await using api = await upstream();
 
-    const result = await mycli(workspace.path, baseSpec(api.url), [
+    const result = await mycli(t.signal, workspace.path, baseSpec(api.url), [
       '--token',
       'secret',
       'listUsers',

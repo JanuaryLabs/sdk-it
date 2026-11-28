@@ -1,3 +1,4 @@
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -12,7 +13,7 @@ import {
 } from 'vscode-jsonrpc/node';
 
 import { DerivedDocument } from '@sdk-it/content-mapper';
-import { runNode, workspaceDirectory } from '@sdk-it/testing';
+import { workspaceDirectory } from '@sdk-it/testing';
 
 const tscBin = join(
   dirname(
@@ -84,15 +85,12 @@ export default defineOpenApi({
   }
 }
 
-function tsc(project: string) {
-  return runNode([
-    tscBin,
-    '-p',
-    project,
-    '--runExternalCode',
-    '--pretty',
-    'false',
-  ]);
+function tsc(signal: AbortSignal, project: string) {
+  return new Command(
+    process.execPath,
+    [tscBin, '-p', project, '--runExternalCode', '--pretty', 'false'],
+    { env: process.env, clock: globalThis },
+  ).run({ signal });
 }
 
 const usesBooks = `import { createBackend } from './backend.openapi';
@@ -101,11 +99,11 @@ const backend = createBackend({ baseUrl: 'https://library.test' });
 export const books = backend.request('GET /books', {});
 `;
 
-test("tsc types an import of a derived document from the backend's routes, and leaves the committed document as committed", async () => {
+test("tsc types an import of a derived document from the backend's routes, and leaves the committed document as committed", async (t) => {
   await using workspace = await workspaceDirectory('derived-document-');
   await writeWorkspace(workspace.path, usesBooks);
 
-  const result = await tsc(join(workspace.path, 'web'));
+  const result = await tsc(t.signal, join(workspace.path, 'web'));
 
   assert.equal(result.exitCode, 0, result.stdout + result.stderr);
   assert.equal(
@@ -115,13 +113,13 @@ test("tsc types an import of a derived document from the backend's routes, and l
   );
 });
 
-test('a backend route that changes is what the next tsc run types the import by, and the committed document keeps its bytes', async () => {
+test('a backend route that changes is what the next tsc run types the import by, and the committed document keeps its bytes', async (t) => {
   await using workspace = await workspaceDirectory('derived-document-change-');
   await writeWorkspace(workspace.path, usesBooks);
-  assert.equal((await tsc(join(workspace.path, 'web'))).exitCode, 0);
+  assert.equal((await tsc(t.signal, join(workspace.path, 'web'))).exitCode, 0);
 
   await writeFile(join(workspace.path, 'backend/src/app.ts'), route('/novels'));
-  const result = await tsc(join(workspace.path, 'web'));
+  const result = await tsc(t.signal, join(workspace.path, 'web'));
 
   assert.notEqual(result.exitCode, 0, 'GET /books no longer exists');
   assert.match(result.stdout, /src\/main\.ts/);
@@ -132,7 +130,7 @@ test('a backend route that changes is what the next tsc run types the import by,
   );
 });
 
-test('a backend that does not analyze is a diagnostic on the derived document, not a crash', async () => {
+test('a backend that does not analyze is a diagnostic on the derived document, not a crash', async (t) => {
   await using workspace = await workspaceDirectory('derived-document-broken-');
   await writeWorkspace(workspace.path, usesBooks);
   await writeFile(
@@ -148,13 +146,13 @@ app.get('/books', validate(() => ({})), (c) => c.json(missing));
 `,
   );
 
-  const result = await tsc(join(workspace.path, 'web'));
+  const result = await tsc(t.signal, join(workspace.path, 'web'));
 
   assert.notEqual(result.exitCode, 0);
   assert.match(result.stdout, /backend\.openapi.*error sdk-it4/);
 });
 
-test("node --import @sdk-it/content-mapper/register runs a derived document's client, generated from the backend, and leaves the committed document as committed", async () => {
+test("node --import @sdk-it/content-mapper/register runs a derived document's client, generated from the backend, and leaves the committed document as committed", async (t) => {
   await using workspace = await workspaceDirectory('derived-register-');
   await writeWorkspace(workspace.path, usesBooks);
   await writeFile(
@@ -170,11 +168,15 @@ console.log(JSON.stringify(await backend.request('GET /books', {})));
 `,
   );
 
-  const result = await runNode([
-    '--import',
-    '@sdk-it/content-mapper/register',
-    join(workspace.path, 'web/src/run.ts'),
-  ]);
+  const result = await new Command(
+    process.execPath,
+    [
+      '--import',
+      '@sdk-it/content-mapper/register',
+      join(workspace.path, 'web/src/run.ts'),
+    ],
+    { env: process.env, clock: globalThis },
+  ).run({ signal: t.signal });
 
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepStrictEqual(JSON.parse(result.stdout), { path: '/books' });
@@ -199,12 +201,12 @@ async function writeNxWorkspace(root: string, web: Record<string, string>) {
   }
 }
 
-test("an app in an Nx workspace with no edge to its backend's project is diagnostic sdk-it5 at the tsconfig's derived option, naming the project", async () => {
+test("an app in an Nx workspace with no edge to its backend's project is diagnostic sdk-it5 at the tsconfig's derived option, naming the project", async (t) => {
   await using workspace = await workspaceDirectory('derived-nx-no-edge-');
   await writeWorkspace(workspace.path, usesBooks);
   await writeNxWorkspace(workspace.path, {});
 
-  const result = await tsc(join(workspace.path, 'web'));
+  const result = await tsc(t.signal, join(workspace.path, 'web'));
 
   assert.notEqual(result.exitCode, 0);
   assert.match(
@@ -213,19 +215,19 @@ test("an app in an Nx workspace with no edge to its backend's project is diagnos
   );
 });
 
-test("an app that names its backend's project in implicitDependencies has no Nx edge diagnostic", async () => {
+test("an app that names its backend's project in implicitDependencies has no Nx edge diagnostic", async (t) => {
   await using workspace = await workspaceDirectory('derived-nx-implicit-');
   await writeWorkspace(workspace.path, usesBooks);
   await writeNxWorkspace(workspace.path, {
     'web/project.json': JSON.stringify({ implicitDependencies: ['backend'] }),
   });
 
-  const result = await tsc(join(workspace.path, 'web'));
+  const result = await tsc(t.signal, join(workspace.path, 'web'));
 
   assert.equal(result.exitCode, 0, result.stdout + result.stderr);
 });
 
-test("an app that depends on its backend's package has no Nx edge diagnostic", async () => {
+test("an app that depends on its backend's package has no Nx edge diagnostic", async (t) => {
   await using workspace = await workspaceDirectory('derived-nx-package-');
   await writeWorkspace(workspace.path, usesBooks);
   await writeNxWorkspace(workspace.path, {
@@ -235,24 +237,24 @@ test("an app that depends on its backend's package has no Nx edge diagnostic", a
     }),
   });
 
-  const result = await tsc(join(workspace.path, 'web'));
+  const result = await tsc(t.signal, join(workspace.path, 'web'));
 
   assert.equal(result.exitCode, 0, result.stdout + result.stderr);
 });
 
-test("an app whose implicitDependencies hold a glob has no Nx edge diagnostic, since Nx's matching may name the backend", async () => {
+test("an app whose implicitDependencies hold a glob has no Nx edge diagnostic, since Nx's matching may name the backend", async (t) => {
   await using workspace = await workspaceDirectory('derived-nx-glob-');
   await writeWorkspace(workspace.path, usesBooks);
   await writeNxWorkspace(workspace.path, {
     'web/project.json': JSON.stringify({ implicitDependencies: ['back*'] }),
   });
 
-  const result = await tsc(join(workspace.path, 'web'));
+  const result = await tsc(t.signal, join(workspace.path, 'web'));
 
   assert.equal(result.exitCode, 0, result.stdout + result.stderr);
 });
 
-test("a backend with no project.json is named by its package.json's nx.name before its package name", async () => {
+test("a backend with no project.json is named by its package.json's nx.name before its package name", async (t) => {
   await using workspace = await workspaceDirectory('derived-nx-name-');
   await writeWorkspace(workspace.path, usesBooks);
   await writeFile(join(workspace.path, 'nx.json'), '{}\n');
@@ -265,7 +267,7 @@ test("a backend with no project.json is named by its package.json's nx.name befo
     JSON.stringify({ name: '@library/web' }),
   );
 
-  const result = await tsc(join(workspace.path, 'web'));
+  const result = await tsc(t.signal, join(workspace.path, 'web'));
 
   assert.match(result.stdout, /error sdk-it5: .*"api"/);
 });

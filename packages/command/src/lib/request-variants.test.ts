@@ -1,3 +1,4 @@
+import { Command } from '@zukhruf/process';
 import { HttpServer } from '@zukhruf/testing/http';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
@@ -6,7 +7,7 @@ import { text } from 'node:stream/consumers';
 import { test } from 'node:test';
 import type { OpenAPIObject, SchemaObject } from 'openapi3-ts/oas31';
 
-import { runNode, workspaceDirectory } from '@sdk-it/testing';
+import { workspaceDirectory } from '@sdk-it/testing';
 
 const note: SchemaObject = {
   type: 'object',
@@ -62,7 +63,12 @@ async function upstream() {
 }
 
 /** Runs `notes …args` for `spec` as a shell does, with an empty stdin. */
-async function notes(directory: string, spec: OpenAPIObject, args: string[]) {
+async function notes(
+  signal: AbortSignal,
+  directory: string,
+  spec: OpenAPIObject,
+  args: string[],
+) {
   const specPath = join(directory, 'openapi.json');
   const cliPath = join(directory, 'notes.mjs');
   await writeFile(specPath, JSON.stringify(spec));
@@ -74,10 +80,13 @@ const program = await command(spec, { name: 'notes' });
 await program.parseAsync(['node', 'notes', ...args]);
 `,
   );
-  return runNode([cliPath, specPath, ...args]);
+  return new Command(process.execPath, [cliPath, specPath, ...args], {
+    env: process.env,
+    clock: globalThis,
+  }).run({ signal });
 }
 
-test('an operation that accepts JSON, a form and text gets a command for each, the preferred one under its own name', async () => {
+test('an operation that accepts JSON, a form and text gets a command for each, the preferred one under its own name', async (t) => {
   await using workspace = await workspaceDirectory('request-variants-');
   await using api = await upstream();
   const spec = { ...notesSpec, servers: [{ url: api.url }] };
@@ -87,7 +96,7 @@ test('an operation that accepts JSON, a form and text gets a command for each, t
     ['createNoteUrlencoded', '--title', 'form'],
     ['createNoteText', '--$body', 'plain'],
   ]) {
-    const result = await notes(workspace.path, spec, args);
+    const result = await notes(t.signal, workspace.path, spec, args);
     assert.equal(result.exitCode, 0, result.stderr);
   }
 
@@ -108,10 +117,11 @@ test('an operation that accepts JSON, a form and text gets a command for each, t
   assert.equal(api.requests[2].body, 'plain');
 });
 
-test('the schema command describes each input of an operation with the media type it sends', async () => {
+test('the schema command describes each input of an operation with the media type it sends', async (t) => {
   await using workspace = await workspaceDirectory('request-variants-');
 
   const result = await notes(
+    t.signal,
     workspace.path,
     { ...notesSpec, servers: [{ url: 'https://api.test' }] },
     ['schema'],
