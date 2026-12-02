@@ -40,6 +40,6 @@
   },
   "devDependencies": {
     "@sdk-it/testing": "*",
-    "@zukhruf/process": "^0.8.223"
+    "@zukhruf/process": "^0.8.304"
   }
 }
