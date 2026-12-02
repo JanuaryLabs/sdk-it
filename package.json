@@ -23,11 +23,12 @@
     "@types/micromatch": "^4.0.9",
     "@types/node": "^26.6.6",
     "@typescript/native": "npm:typescript@7.1.0-beta",
-    "@zukhruf/eslint": "^0.8.223",
-    "@zukhruf/git-hooks": "^0.8.223",
-    "@zukhruf/net": "^0.8.223",
-    "@zukhruf/process": "^0.8.223",
-    "@zukhruf/testing": "^0.8.223",
+    "@zukhruf/async": "^0.8.304",
+    "@zukhruf/eslint": "^0.8.304",
+    "@zukhruf/git-hooks": "^0.8.304",
+    "@zukhruf/net": "^0.8.304",
+    "@zukhruf/process": "^0.8.304",
+    "@zukhruf/testing": "^0.8.304",
     "esbuild": "^0.28.2",
     "eslint": "^10.14.0",
     "eslint-config-prettier": "10.1.5",
@@ -70,7 +71,6 @@
       "test-network": {
         "command": "bun ./e2e/index.ts",
         "cache": false,
-        "parallelism": false,
         "dependsOn": [
           "^build"
         ]

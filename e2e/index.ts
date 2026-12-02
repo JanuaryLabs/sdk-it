@@ -1,8 +1,11 @@
+import { ErrGroup } from '@zukhruf/async';
 import { Command, StartError } from '@zukhruf/process';
-import { mkdirSync, rmSync, writeFileSync } from 'fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
+import { join } from 'node:path';
 import { styleText } from 'node:util';
-import { join } from 'path';
 
+import { workspaceDirectory } from '@sdk-it/testing';
 import { clientName } from '@sdk-it/typescript';
 
 interface Failure {
@@ -10,32 +13,20 @@ interface Failure {
   step: string;
 }
 
-const failures: Failure[] = [];
-
+/**
+ * Runs one step to its end and prints its output as one block, so the steps
+ * of specs that run at once do not interleave. Returns whether it passed.
+ */
 async function runCommand(
-  spec: string,
   title: string,
   file: string,
   args: readonly string[],
+  signal: AbortSignal,
   memory?: number,
 ) {
   const width = process.stdout.columns || 80;
   const divider = '='.repeat(width);
-
-  console.log('\n' + styleText('blue', divider));
-  console.log(styleText(['bgBlue', 'white', 'bold'], ` ${title} `));
-  console.log(styleText('blue', divider) + '\n');
-
-  const flags: string[] = [];
-  if (memory) {
-    flags.push(`--max-old-space-size=${memory}`);
-  }
-
-  console.log(
-    styleText('dim', `$ ${[file, ...args].join(' ')}`),
-    `with`,
-    styleText('dim', `NODE_OPTIONS: ${flags.join(' ')}`),
-  );
+  const flags = memory ? [`--max-old-space-size=${memory}`] : [];
 
   const started = performance.now();
   const elapsed = () => `${((performance.now() - started) / 1000).toFixed(1)}s`;
@@ -48,62 +39,66 @@ async function runCommand(
     clock: globalThis,
   });
   let succeeded: boolean;
+  let output: string;
   try {
-    const child = await command.start({
-      stdin: 'ignore',
-      stdout: 'inherit',
-      stderr: 'inherit',
-    });
-    succeeded = (await child.ended).exitCode === 0;
+    const run = await command.run({ signal });
+    succeeded = run.exitCode === 0;
+    output = run.output;
   } catch (error) {
     // A command that cannot start is a failed step, as the shell's exit 127 was.
     if (!(error instanceof StartError)) throw error;
-    console.error(error.message, error.cause);
     succeeded = false;
+    output = `${error.message} ${String(error.cause)}\n`;
   }
-  if (succeeded) {
-    console.log(
-      '\n' +
-        styleText(
-          'green',
-          `✓ ${title} completed successfully in ${elapsed()}`,
-        ) +
-        '\n',
-    );
-    return true;
-  } else {
-    console.log(
-      '\n' + styleText('red', `✗ ${title} failed after ${elapsed()}`) + '\n',
-    );
-    failures.push({ spec, step: title });
-    return false;
-  }
+  console.log(
+    [
+      '\n' + styleText('blue', divider),
+      styleText(['bgBlue', 'white', 'bold'], ` ${title} `),
+      styleText('blue', divider) + '\n',
+      `${styleText('dim', `$ ${[file, ...args].join(' ')}`)} with ${styleText('dim', `NODE_OPTIONS: ${flags.join(' ')}`)}`,
+      output,
+      succeeded
+        ? styleText(
+            'green',
+            `✓ ${title} completed successfully in ${elapsed()}`,
+          )
+        : styleText('red', `✗ ${title} failed after ${elapsed()}`),
+    ].join('\n') + '\n',
+  );
+  return succeeded;
 }
 
 // invoke TS compiler script via Node for cross‑platform compatibility
 const tscScript = join('node_modules', '@typescript', 'native', 'bin', 'tsc');
 
-async function importSpecInEveryHost(name: string, spec: string) {
-  const dir = join(process.cwd(), '.test-workspaces', `e2e-import-${name}`);
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-
+async function importSpecInEveryHost(
+  name: string,
+  spec: string,
+  dir: string,
+  step: (
+    title: string,
+    file: string,
+    args: readonly string[],
+    memory?: number,
+  ) => Promise<boolean>,
+) {
+  await mkdir(dir);
   const extension = /\.ya?ml$/.test(new URL(spec).pathname)
     ? '.openapi.yaml'
     : '.openapi';
   const document = `${name}${extension}`;
-  const downloaded = await runCommand(
-    name,
-    `DOWNLOADING SPEC: ${name}`,
-    'curl',
-    ['-fsSL', '-o', join(dir, document), spec],
-  );
+  const downloaded = await step(`DOWNLOADING SPEC: ${name}`, 'curl', [
+    '-fsSL',
+    '-o',
+    join(dir, document),
+    spec,
+  ]);
   if (!downloaded) {
     return;
   }
 
   const client = clientName(name);
-  writeFileSync(
+  await writeFile(
     join(dir, 'tsconfig.json'),
     JSON.stringify({
       compilerOptions: {
@@ -122,7 +117,7 @@ async function importSpecInEveryHost(name: string, spec: string) {
       include: ['main.ts'],
     }),
   );
-  writeFileSync(
+  await writeFile(
     join(dir, 'main.ts'),
     `import { create${client}, type ${client}Endpoints } from './${document}';
 
@@ -133,7 +128,7 @@ if (typeof create${client} !== 'function') {
 }
 `,
   );
-  writeFileSync(
+  await writeFile(
     join(dir, 'build.mjs'),
     `import sdkIt from '@sdk-it/vite';
 import { build } from 'vite';
@@ -149,24 +144,20 @@ await import(new URL('dist/main.js', import.meta.url).href);
 `,
   );
 
-  await runCommand(
-    name,
+  await step(
     `IMPORT TYPES (tsc + content mapper): ${name}`,
     'node',
     [tscScript, '-p', dir, '--runExternalCode', '--pretty', 'false'],
     8096,
   );
-  await runCommand(name, `IMPORT NODE (--import register): ${name}`, 'node', [
+  await step(`IMPORT NODE (--import register): ${name}`, 'node', [
     '--import',
     '@sdk-it/content-mapper/register',
     join(dir, 'main.ts'),
   ]);
-  await runCommand(
-    name,
-    `IMPORT VITE (sdkIt.imports() build): ${name}`,
-    'node',
-    [join(dir, 'build.mjs')],
-  );
+  await step(`IMPORT VITE (sdkIt.imports() build): ${name}`, 'node', [
+    join(dir, 'build.mjs'),
+  ]);
 }
 
 const specs = [
@@ -254,17 +245,30 @@ if (filterName) {
   );
 }
 
-for (const { spec, name, flags } of filtered) {
-  console.log('\n' + styleText('magenta', '='.repeat(80)));
-  console.log(
-    styleText(['magenta', 'bold'], `RUNNING TEST SUITE FOR: ${spec}`),
-  );
-  console.log(styleText('magenta', '='.repeat(80)) + '\n');
+const cliPath = join(process.cwd(), 'packages', 'cli', 'src', 'bin.ts');
 
-  const cliPath = join(process.cwd(), 'packages', 'cli', 'src', 'bin.ts');
+/**
+ * Runs the steps of one spec in order, in a workspace directory of its own,
+ * which its disposal removes, so specs and runs at once share no folder.
+ */
+async function runSpec(
+  { spec, name, flags }: (typeof specs)[number],
+  signal: AbortSignal,
+): Promise<Failure[]> {
+  await using workspace = await workspaceDirectory(`e2e-${name}-`);
+  const failures: Failure[] = [];
+  const step = async (
+    title: string,
+    file: string,
+    args: readonly string[],
+    memory?: number,
+  ) => {
+    const succeeded = await runCommand(title, file, args, signal, memory);
+    if (!succeeded) failures.push({ spec: name, step: title });
+    return succeeded;
+  };
 
-  const sdkOutput = `./.client-${name}`;
-  rmSync(sdkOutput, { recursive: true, force: true });
+  const sdkOutput = join(workspace.path, 'client');
   const sdkFlags = [
     '-s',
     spec,
@@ -282,32 +286,37 @@ for (const { spec, name, flags } of filtered) {
   ];
   const tsc = [tscScript, '-p', join(sdkOutput, 'tsconfig.json')];
 
-  await runCommand(name, `GENERATING SDK: ${name}`, 'node', [
+  await step(`GENERATING SDK: ${name}`, 'node', [
     cliPath,
     'typescript',
     ...sdkFlags,
   ]);
-
-  await runCommand(name, `TYPE CHECKING: ${name}`, 'node', tsc, 8096);
-
-  await runCommand(name, `TESTING WITH BUN RUNTIME: ${name}`, 'bun', [
+  await step(`TYPE CHECKING: ${name}`, 'node', tsc, 8096);
+  await step(`TESTING WITH BUN RUNTIME: ${name}`, 'bun', [
     join(sdkOutput, 'src', 'index.ts'),
   ]);
-
-  await runCommand(name, `TESTING WITH NODE RUNTIME: ${name}`, 'node', [
+  await step(`TESTING WITH NODE RUNTIME: ${name}`, 'node', [
     join(sdkOutput, 'src', 'index.ts'),
   ]);
-
-  await runCommand(
-    name,
+  await step(
     `TYPE CHECKING WITH DOM LIB: ${name}`,
     'node',
     [...tsc, '--lib', 'ES2024,DOM', '--skipLibCheck'],
     8096,
   );
-
-  await importSpecInEveryHost(name, spec);
+  await importSpecInEveryHost(name, spec, join(workspace.path, 'import'), step);
+  return failures;
 }
+
+// Each spec runs in its own folder, so the specs run at once, as many as the
+// machine has cores: each step is a CPU-bound child process.
+const failures = (
+  await ErrGroup.map(
+    filtered,
+    { limit: availableParallelism(), signal: undefined },
+    runSpec,
+  )
+).flat();
 
 const width = process.stdout.columns || 80;
 const divider = '='.repeat(width);
