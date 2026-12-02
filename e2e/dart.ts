@@ -1,10 +1,10 @@
 import { Command, ExitError } from '@zukhruf/process';
+import { DockerTestbed } from '@zukhruf/testing/docker';
 import { execSync } from 'child_process';
 import { rmSync } from 'fs';
-import { writeFile } from 'fs/promises';
-import { userInfo } from 'node:os';
+import { readFile, readdir, writeFile } from 'fs/promises';
 import { styleText } from 'node:util';
-import { join, resolve } from 'path';
+import { join, relative, resolve, sep } from 'path';
 
 const localDart = (() => {
   try {
@@ -15,35 +15,52 @@ const localDart = (() => {
   }
 })();
 
-// As root, the container leaves root-owned files in the bind mount on Linux,
-// and the next run's rmSync cannot remove them. An unknown uid has no writable
-// home for pub and the analyzer, so HOME is set too. uid is -1 on Windows, where
-// a bind mount has no owner to keep.
-const { uid, gid } = userInfo();
-const containerUser =
-  uid === -1 ? [] : ['--user', `${uid}:${gid}`, '-e', 'HOME=/tmp'];
-
-/** `script` (Dart SDK commands for sh) run in `directory`: with the local SDK, or in the dart:stable image when none is installed. */
-function dart(directory: string, script: string): [string, string[], string] {
-  return localDart
-    ? ['sh', ['-c', script], directory]
-    : [
-        'docker',
-        [
-          'run',
-          '--rm',
-          ...containerUser,
-          '-v',
-          `${directory}:/app`,
-          '-w',
-          '/app',
-          'dart:stable',
-          'sh',
-          '-c',
-          script,
-        ],
-        process.cwd(),
-      ];
+/**
+ * Runs `script` (Dart SDK commands for sh) in `directory`: with the local SDK,
+ * or in the dart:stable image on the engine that the environment selects when
+ * none is installed. The engine can be on another machine, such as an ssh://
+ * context, so the directory is copied into the container, never bind-mounted.
+ */
+async function dart(title: string, directory: string, script: string) {
+  if (localDart) {
+    await runCommand(title, 'sh', ['-c', script], directory);
+    return;
+  }
+  const testbed = new DockerTestbed({ environment: process.env });
+  await using container = await testbed.start({
+    Image: 'dart:stable',
+    Cmd: ['sleep', 'infinity'],
+    // The analyzer peaked at 5.1 GiB on the AppStoreConnect SDK (cgroup
+    // memory.peak, dart:stable, 2026-12-02); at the testbed's 1 GiB default
+    // the analysis server crashes.
+    HostConfig: { Memory: 8 * 1024 ** 3 },
+  });
+  const entries = await readdir(directory, {
+    recursive: true,
+    withFileTypes: true,
+  });
+  await container.writeFiles(
+    await Promise.all(
+      entries
+        .filter((entry) => entry.isFile())
+        .map(async (entry) => {
+          const path = join(entry.parentPath, entry.name);
+          return {
+            path: `/app/${relative(directory, path).replaceAll(sep, '/')}`,
+            data: await readFile(path),
+          };
+        }),
+    ),
+  );
+  console.log('\n' + styleText(['bgBlue', 'white', 'bold'], ` ${title} `));
+  const run = await container.exec({
+    Cmd: ['sh', '-c', script],
+    WorkingDir: '/app',
+  });
+  process.stdout.write(run.output);
+  if (run.exitCode !== 0) {
+    throw new Error(`${title} exited with ${run.exitCode}`);
+  }
 }
 
 async function runCommand(
@@ -166,15 +183,10 @@ for (const { spec, name, flags } of specs) {
     sdkOutput,
     '--name',
     name,
-    // The CLI splits the formatter on spaces, so it gets a plain command.
+    // The CLI runs `dart format` on this machine by default, which may have
+    // no Dart SDK; the SDK run below formats the code where the SDK is.
     '--formatter',
-    localDart
-      ? `dart format ${sdkOutput}/lib`
-      : [
-          'docker run --rm',
-          ...containerUser,
-          `-v ${sdkOutput}:/app -w /app dart:stable dart format lib`,
-        ].join(' '),
+    'true',
     ...(flags ?? []),
   ];
 
@@ -190,16 +202,14 @@ for (const { spec, name, flags } of specs) {
     join(sdkOutput, 'main.dart'),
     `import './lib/package.dart';\n\nvoid main() {\n  print('Hello, ${name}!');\n}\n`,
   );
-  // One SDK run: pub get resolves packages into this run's pub cache.
-  // analyze checks every file, not only what main.dart reaches; its
-  // warnings stay non-fatal until generated files stop importing unused
-  // libraries.
-  await runCommand(
-    `ANALYZING AND RUNNING: ${name}`,
-    ...dart(
-      sdkOutput,
-      'dart pub get && dart analyze --no-fatal-warnings lib && dart run main.dart',
-    ),
+  // One SDK run: format checks that the generated code parses, pub get
+  // resolves packages into this run's pub cache, analyze checks every file,
+  // not only what main.dart reaches; its warnings stay non-fatal until
+  // generated files stop importing unused libraries.
+  await dart(
+    `FORMATTING, ANALYZING AND RUNNING: ${name}`,
+    sdkOutput,
+    'dart format lib && dart pub get && dart analyze --no-fatal-warnings lib && dart run main.dart',
   );
 }
 
