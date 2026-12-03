@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { type Push, Step, prePush } from '@zukhruf/git-hooks';
+import { NewestRelease, type Push, Step, prePush } from '@zukhruf/git-hooks';
 
 class AffectedTestBuild extends Step<Push> {
   readonly name = 'test,build';
@@ -41,4 +41,7 @@ class AffectedTestBuild extends Step<Push> {
   }
 }
 
-await prePush([new AffectedTestBuild()]);
+await prePush([
+  new NewestRelease({ scope: '@zukhruf' }),
+  new AffectedTestBuild(),
+]);
