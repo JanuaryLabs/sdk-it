@@ -84,6 +84,11 @@ function nx(signal: AbortSignal, root: string, ...args: string[]) {
     env: {
       ...process.env,
       NX_WORKSPACE_ROOT_PATH: root,
+      // Each workspace keeps its own project graph and cache, even when the
+      // runner's environment names shared ones (the pre-push snapshot does)
+      // and the tests of this file run at the same time.
+      NX_CACHE_DIRECTORY: join(root, '.nx/cache'),
+      NX_WORKSPACE_DATA_DIRECTORY: join(root, '.nx/workspace-data'),
       NX_DAEMON: 'false',
       NX_NO_CLOUD: 'true',
       CI: 'true',
