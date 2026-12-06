@@ -38,7 +38,7 @@
     "yaml": "^2.7.0"
   },
   "devDependencies": {
-    "@zukhruf/fs": "^0.8.322",
-    "@zukhruf/parameterized-test": "^0.8.322"
+    "@zukhruf/fs": "^0.8.375",
+    "@zukhruf/parameterized-test": "^0.8.375"
   }
 }

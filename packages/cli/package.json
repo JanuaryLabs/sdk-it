@@ -44,12 +44,12 @@
     "@sdk-it/python": "0.51.10",
     "@sdk-it/readme": "0.51.10",
     "zod": "^4.6.7",
-    "@zukhruf/fs": "^0.8.322"
+    "@zukhruf/fs": "^0.8.375"
   },
   "devDependencies": {
     "@sdk-it/testing": "*",
-    "@zukhruf/parameterized-test": "^0.8.322",
-    "@zukhruf/process": "^0.8.322"
+    "@zukhruf/parameterized-test": "^0.8.375",
+    "@zukhruf/process": "^0.8.375"
   },
   "publishConfig": {
     "access": "public"

@@ -43,13 +43,13 @@
     "@sdk-it/openapi": "0.51.10",
     "@sdk-it/spec": "0.51.10",
     "@sdk-it/typescript": "0.51.10",
-    "@zukhruf/fs": "^0.8.322",
+    "@zukhruf/fs": "^0.8.375",
     "ts-content-mapper": "^0.1.1",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@sdk-it/testing": "*",
-    "@zukhruf/process": "^0.8.322",
+    "@zukhruf/process": "^0.8.375",
     "vscode-jsonrpc": "^10.0.0"
   }
 }
