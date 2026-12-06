@@ -1,6 +1,7 @@
 import {
   type CallExpression,
   type Expression,
+  type NewExpression,
   type Node,
   NodeFlags,
   type ObjectLiteralExpression,
@@ -151,59 +152,6 @@ function returnedExpressions(body: Node): Expression[] | undefined {
   };
   body.forEachChild(visit);
   return bare || returned.length === 0 ? undefined : returned;
-}
-
-/**
- * Whether TypeScript can merge the object literal `literal` with a sibling
- * into one type: as an element of an array literal, a branch of a
- * conditional, an operand of ??, || or &&, or one of several values its
- * function returns. Its initializers then hold one sibling's values, not the
- * type's.
- */
-function mergesWithSiblings(literal: Node): boolean {
-  let node = literal;
-  let parent = node.parent;
-  while (
-    parent &&
-    (isParenthesizedExpression(parent) ||
-      isSatisfiesExpression(parent) ||
-      (isPropertyAssignment(parent) && parent.initializer === node) ||
-      (isObjectLiteralExpression(parent) && isPropertyAssignment(node)) ||
-      ((isAsExpression(parent) || isTypeAssertion(parent)) &&
-        !isConstTypeReference(parent.type)))
-  ) {
-    node = parent;
-    parent = node.parent;
-  }
-  if (!parent) {
-    return false;
-  }
-  if (isArrayLiteralExpression(parent)) {
-    return true;
-  }
-  if (isConditionalExpression(parent)) {
-    return parent.whenTrue === node || parent.whenFalse === node;
-  }
-  if (isBinaryExpression(parent)) {
-    return [
-      SyntaxKind.QuestionQuestionToken,
-      SyntaxKind.BarBarToken,
-      SyntaxKind.AmpersandAmpersandToken,
-    ].includes(parent.operatorToken.kind);
-  }
-  if (!isReturnStatement(parent)) {
-    return false;
-  }
-  let scope: Node | undefined = parent.parent;
-  while (scope && !isFunctionLikeDeclaration(scope)) {
-    scope = scope.parent;
-  }
-  return (
-    scope !== undefined &&
-    isFunctionLikeDeclaration(scope) &&
-    scope.body !== undefined &&
-    (returnedExpressions(scope.body)?.length ?? 0) > 1
-  );
 }
 
 /** `node` without the parentheses around it. */
@@ -877,6 +825,107 @@ export class TypeDeriver {
         };
   }
 
+  /**
+   * Whether TypeScript can merge the object literal `literal` with a sibling
+   * into one type: as an element of an array literal, a branch of a
+   * conditional, an operand of ??, || or &&, one of several values its
+   * function returns, or an argument whose type parameter another argument
+   * also feeds. Its initializers then hold one sibling's values, not the
+   * type's.
+   */
+  private mergesWithSiblings(literal: Node): boolean {
+    let node = literal;
+    let parent = node.parent;
+    while (
+      parent &&
+      (isParenthesizedExpression(parent) ||
+        isSatisfiesExpression(parent) ||
+        (isPropertyAssignment(parent) && parent.initializer === node) ||
+        (isObjectLiteralExpression(parent) && isPropertyAssignment(node)) ||
+        ((isAsExpression(parent) || isTypeAssertion(parent)) &&
+          !isConstTypeReference(parent.type)))
+    ) {
+      node = parent;
+      parent = node.parent;
+    }
+    if (!parent) {
+      return false;
+    }
+    if (isArrayLiteralExpression(parent)) {
+      return true;
+    }
+    if (isConditionalExpression(parent)) {
+      return parent.whenTrue === node || parent.whenFalse === node;
+    }
+    if (isBinaryExpression(parent)) {
+      return [
+        SyntaxKind.QuestionQuestionToken,
+        SyntaxKind.BarBarToken,
+        SyntaxKind.AmpersandAmpersandToken,
+      ].includes(parent.operatorToken.kind);
+    }
+    if (
+      (isCallExpression(parent) || isNewExpression(parent)) &&
+      isExpression(node) &&
+      parent.arguments?.includes(node)
+    ) {
+      return this.sharesTypeParameter(parent, parent.arguments.indexOf(node));
+    }
+    if (!isReturnStatement(parent)) {
+      return false;
+    }
+    let scope: Node | undefined = parent.parent;
+    while (scope && !isFunctionLikeDeclaration(scope)) {
+      scope = scope.parent;
+    }
+    return (
+      scope !== undefined &&
+      isFunctionLikeDeclaration(scope) &&
+      scope.body !== undefined &&
+      (returnedExpressions(scope.body)?.length ?? 0) > 1
+    );
+  }
+
+  /**
+   * Whether the argument at `index` feeds a type parameter of the call's own
+   * signature that another argument also feeds, so TypeScript infers it from
+   * both and keeps one candidate's type.
+   */
+  private sharesTypeParameter(
+    call: CallExpression | NewExpression,
+    index: number,
+  ): boolean {
+    const target = this.checker.getResolvedSignature(call).getTarget();
+    if (!target) {
+      return false;
+    }
+    const parameters = target.getParameters();
+    const typeAt = (position: number) => {
+      const parameter =
+        target.hasRestParameter && position >= parameters.length - 1
+          ? parameters.at(-1)
+          : parameters[position];
+      return parameter && this.checker.getTypeOfSymbol(parameter);
+    };
+    const own = typeAt(index);
+    const others = (call.arguments ?? [])
+      .map((_, position) => position)
+      .filter((position) => position !== index)
+      .map(typeAt);
+    return (
+      own !== undefined &&
+      target
+        .getTypeParameters()
+        .some(
+          (variable) =>
+            this.namesType(own, variable) &&
+            others.some(
+              (type) => type !== undefined && this.namesType(type, variable),
+            ),
+        )
+    );
+  }
+
   private warn(message: string, node?: Node) {
     const parts = [`\x1b[33m\u26a0 ${message}\x1b[0m`];
     const location = node ? nodeLocation(node) : undefined;
@@ -1208,7 +1257,7 @@ export class TypeDeriver {
           // body names type parameters, so the property's instantiated type
           // stands in for it.
           let valueType: Type | undefined;
-          if (declaring && mergesWithSiblings(declaring.parent)) {
+          if (declaring && this.mergesWithSiblings(declaring.parent)) {
             valueType = this.checker.getTypeOfSymbol(prop);
           } else if (propAssingment) {
             valueType = this.typeOfExpression(propAssingment.initializer);

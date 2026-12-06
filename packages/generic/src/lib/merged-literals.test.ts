@@ -352,3 +352,26 @@ void kinds;`,
     JSON.stringify(schema),
   );
 });
+
+test('a body-less generic signature fed two object literals for one type parameter admits both', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `function both<T>(a: T, b: T, pickB: boolean): T;
+function both(a: unknown, b: unknown, pickB: boolean) {
+  return pickB ? b : a;
+}
+app.get('/both', validate(() => ({})), (c) =>
+  c.json(both({ kind: 'a' }, { kind: 'b' }, c.req.query('b') !== undefined)),
+);`,
+    ['/both', '/both?b=1'],
+    `const value = await client.request('GET /both', {});
+const kinds: (typeof value.kind)[] = ['a', 'b'];
+void kinds;`,
+  );
+
+  assert.deepEqual(responses, [{ kind: 'a' }, { kind: 'b' }]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});
