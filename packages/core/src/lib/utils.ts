@@ -109,15 +109,15 @@ export function exclude<T>(list: T[], exclude: T[]): T[] {
 }
 
 /**
- * Sorts an object's keys alphabetically to ensure deterministic output.
- * Creates a new object with keys in alphabetical order.
+ * Sorts an object's keys in code-point order, which no locale changes, so
+ * the same input gives the same output on every machine.
  *
  * @example
  * sortObjectKeys({ z: 1, a: 2, m: 3 }) // { a: 2, m: 3, z: 1 }
  */
 export function sortObjectKeys<V>(obj: Record<string, V>): Record<string, V> {
   const sorted: Record<string, V> = {};
-  const keys = Object.keys(obj).sort((a, b) => a.localeCompare(b));
+  const keys = Object.keys(obj).toSorted();
   for (const key of keys) {
     sorted[key] = obj[key];
   }
@@ -125,11 +125,11 @@ export function sortObjectKeys<V>(obj: Record<string, V>): Record<string, V> {
 }
 
 /**
- * Sorts a string array alphabetically to ensure deterministic output.
+ * Sorts a string array in code-point order, which no locale changes.
  *
  * @example
  * sortArray(['z', 'a', 'm']) // ['a', 'm', 'z']
  */
 export function sortArray(arr: string[]): string[] {
-  return arr.toSorted((a, b) => a.localeCompare(b));
+  return arr.toSorted();
 }
