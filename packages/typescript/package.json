@@ -41,9 +41,9 @@
   "devDependencies": {
     "@sdk-it/runtime": "0.51.10",
     "@sdk-it/testing": "*",
-    "@zukhruf/fs": "^0.8.375",
-    "@zukhruf/parameterized-test": "^0.8.375",
-    "@zukhruf/process": "^0.8.375",
+    "@zukhruf/fs": "^0.8.376",
+    "@zukhruf/parameterized-test": "^0.8.376",
+    "@zukhruf/process": "^0.8.376",
     "vscode-jsonrpc": "^10.0.1"
   }
 }
