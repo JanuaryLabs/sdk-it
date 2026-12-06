@@ -127,6 +127,17 @@ export function skipParentheses(node: Expression): Expression {
   return expression;
 }
 
+/** The symbol `node` names, through an import alias to the declaration it imports. */
+export function referencedSymbol(
+  node: Node,
+  checker: Checker,
+): TsSymbol | undefined {
+  const symbol = checker.getSymbolAtLocation(node);
+  return symbol && symbol.flags & SymbolFlags.Alias
+    ? checker.getAliasedSymbol(symbol)
+    : symbol;
+}
+
 /** A literal value, serialized as a literal type of it serializes. */
 function serializeLiteral(value: string | number) {
   return {

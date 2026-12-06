@@ -515,6 +515,44 @@ test('a status read from a table annotated with a union of statuses fails analyz
   });
 });
 
+test("the fix for a status table imported from another module names the table's annotation as that module writes it", async () => {
+  await using workspace = await analysisWorkspace('error-handler-status-', {
+    'statuses.ts': `export type RefusalCode = 'patient_not_found' | 'already_booked';
+export const refusalStatus: Record<RefusalCode, 400 | 404> = { patient_not_found: 404, already_booked: 400 };
+`,
+    'route.ts': `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+import { type RefusalCode, refusalStatus } from './statuses.ts';
+export const app = new Hono();
+class Refusal extends Error {
+  constructor(readonly code: RefusalCode) {
+    super(code);
+  }
+}
+/** @openapi book */
+app.post('/bookings', validate(() => ({})), (c) => {
+  throw new Refusal(Math.random() > 0.5 ? 'already_booked' : 'patient_not_found');
+});
+app.onError((error, c) => {
+  if (error instanceof Refusal) {
+    return c.json({ code: error.code }, refusalStatus[error.code]);
+  }
+  return c.json({ error: 'internal' }, 500);
+});
+`,
+  });
+  using project = openAnalysisProject(workspace.tsconfig);
+
+  await assert.rejects(analyze(project, { responseAnalyzer }), (error) => {
+    assert.ok(Error.isError(error));
+    assert.match(
+      error.message,
+      /Declare refusalStatus as const satisfies Record<RefusalCode, 400 \| 404>/,
+    );
+    return true;
+  });
+});
+
 test('a status read from a table declared as const documents each code at its own status', async () => {
   const document = await documented(
     refusals(

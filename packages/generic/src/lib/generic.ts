@@ -55,7 +55,6 @@ import {
 } from '@typescript/native/ast/is';
 import {
   type Checker,
-  SymbolFlags,
   type Symbol as TsSymbol,
   formatDiagnostics,
 } from '@typescript/native/sync';
@@ -87,6 +86,7 @@ import {
   TypeDeriver,
   UnresolvedTypeError,
   nodeLocation,
+  referencedSymbol,
 } from '@sdk-it/core/deriver.js';
 import {
   type AnalysisProgram,
@@ -123,10 +123,7 @@ function resolvedSymbol(
   const location = isPropertyAccessExpression(expression)
     ? expression.name
     : expression;
-  const symbol = typeChecker.getSymbolAtLocation(location);
-  return symbol && symbol.flags & SymbolFlags.Alias
-    ? typeChecker.getAliasedSymbol(symbol)
-    : symbol;
+  return referencedSymbol(location, typeChecker);
 }
 
 /**
@@ -402,12 +399,9 @@ function returnTokens(node: Node, typeChecker: Checker, value = false) {
 
     let symbol: TsSymbol | undefined;
     if (isIdentifier(callExpression.expression)) {
-      symbol = typeChecker.getSymbolAtLocation(callExpression.expression);
+      symbol = referencedSymbol(callExpression.expression, typeChecker);
     } else if (isPropertyAccessExpression(callExpression.expression)) {
-      symbol = typeChecker.getSymbolAtLocation(callExpression.expression.name);
-    }
-    if (symbol && symbol.flags & SymbolFlags.Alias) {
-      symbol = typeChecker.getAliasedSymbol(symbol);
+      symbol = referencedSymbol(callExpression.expression.name, typeChecker);
     }
 
     // Only source the program reads has a body to follow: a package that

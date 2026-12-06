@@ -13,7 +13,11 @@ import {
 } from '@typescript/native/sync';
 
 import type { FunctionWithBody } from '@sdk-it/core';
-import { nodeLocation, skipParentheses } from '@sdk-it/core/deriver.js';
+import {
+  nodeLocation,
+  referencedSymbol,
+  skipParentheses,
+} from '@sdk-it/core/deriver.js';
 import {
   type ThrownBinding,
   type ThrownValue,
@@ -134,7 +138,7 @@ export class StatusResolver {
       return `${table.getText()} has no status for the key ${JSON.stringify(key)}.`;
     }
     const declaration = isIdentifier(table)
-      ? this.#checker.getSymbolAtLocation(table)?.valueDeclaration?.resolve()
+      ? referencedSymbol(table, this.#checker)?.valueDeclaration?.resolve()
       : undefined;
     const declared =
       declaration && isVariableDeclaration(declaration) && declaration.type
