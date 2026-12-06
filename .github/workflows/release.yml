@@ -49,8 +49,8 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_ACCESS_TOKEN }}
 
-      # The preVersionCommand of the release block in nx.json builds the
-      # tag:npm:public packages.
+      # The preVersionCommand of @zukhruf/nx/release.json, which nx.json
+      # extends, builds the tag:npm:public packages.
       - name: Version the pushed commit
         id: version
         uses: JanuaryLabs/zukhruf/.github/actions/nx-release-version@main
