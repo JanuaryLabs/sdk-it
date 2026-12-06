@@ -1,4 +1,5 @@
 import { isErrno } from '@zukhruf/fs';
+import { type ParseError, parse, printParseErrorCode } from 'jsonc-parser';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 
@@ -123,17 +124,28 @@ async function projectOf(
   return undefined;
 }
 
+/** Reads an Nx configuration file as Nx's own parseJson does: comments and trailing commas are allowed. */
 async function readJson(
   path: string,
 ): Promise<Record<string, unknown> | undefined> {
-  let value: unknown;
+  let text: string;
   try {
-    value = JSON.parse(await readFile(path, 'utf8'));
+    text = await readFile(path, 'utf8');
   } catch (error) {
     if (isErrno(error, 'ENOENT')) {
       return undefined;
     }
     throw error;
+  }
+  const errors: ParseError[] = [];
+  const value: unknown = parse(text, errors, { allowTrailingComma: true });
+  const [error] = errors;
+  if (error) {
+    const line = text.slice(0, error.offset).split('\n').length;
+    const column = error.offset - text.lastIndexOf('\n', error.offset - 1);
+    throw new SyntaxError(
+      `${printParseErrorCode(error.error)} in ${path} at ${line}:${column}`,
+    );
   }
   return isRecord(value) ? value : {};
 }
