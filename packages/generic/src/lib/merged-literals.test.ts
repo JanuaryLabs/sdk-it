@@ -375,3 +375,32 @@ void kinds;`,
     JSON.stringify(schema),
   );
 });
+
+test('an inferred union of object literals documents each variant with its own fields only', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `function attempt(b: boolean) {
+  return b ? { kind: 'b', b: 'x' } : { kind: 'a', a: 1 };
+}
+app.get('/variants', validate(() => ({})), (c) =>
+  c.json(attempt(c.req.query('b') !== undefined)),
+);`,
+    ['/variants', '/variants?b=1'],
+    `const value = await client.request('GET /variants', {});
+if (value.kind === 'a') {
+  const a: number = value.a;
+  // @ts-expect-error the a variant has no b.
+  void value.b;
+  void a;
+}`,
+  );
+
+  assert.deepEqual(responses, [
+    { kind: 'a', a: 1 },
+    { kind: 'b', b: 'x' },
+  ]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});
