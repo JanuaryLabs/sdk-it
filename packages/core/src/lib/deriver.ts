@@ -964,7 +964,13 @@ export class TypeDeriver {
     binding: ThrownBinding | undefined,
   ): { type: Type } | { serialized: unknown } {
     if (!binding?.readsError(initializer)) {
-      return { type: this.typeOfExpression(initializer) };
+      const value = skipParentheses(initializer);
+      const call = isCallExpression(value)
+        ? this.serializeUnionReceiverCall(value)
+        : undefined;
+      return call === undefined
+        ? { type: this.typeOfExpression(initializer) }
+        : { serialized: call };
     }
     const expression = skipParentheses(initializer);
     const local = binding.localConst(expression);

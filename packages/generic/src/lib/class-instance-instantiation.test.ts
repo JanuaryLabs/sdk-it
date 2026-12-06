@@ -465,6 +465,49 @@ void [notes, basis, actual];
 });
 
 describe('a method called on a union receiver whose result depends on the call', () => {
+  test("a method called on a union of classes inside an object literal gives every member's result", async () => {
+    await using workspace = await analysisWorkspace('class-instance-', {
+      'route.ts': `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+
+class Found<Level extends string> {
+  readonly kind = 'found';
+  readonly level: Level;
+  constructor(level: Level) {
+    this.level = level;
+  }
+  toJSON() {
+    return { kind: this.kind, level: this.level };
+  }
+}
+
+class Missing {
+  readonly kind = 'missing';
+  toJSON() {
+    return { kind: this.kind };
+  }
+}
+
+declare function read(): Found<'A' | 'B'> | Missing;
+
+export const app = new Hono();
+
+/** @openapi getReading */
+app.get('/reading', validate(() => ({})), (c) => {
+  return c.json({ reading: read().toJSON() });
+});
+`,
+    });
+    const { body, resolve } = await analyzeBody(workspace, '/reading');
+
+    const reading = resolve(body.properties.reading);
+    const members = (reading.anyOf ?? [reading]).map(resolve);
+    assert.deepStrictEqual(
+      members.map((member: any) => member.properties.kind.enum).toSorted(),
+      [['found'], ['missing']],
+    );
+  });
+
   test('an overloaded method gives the overload the call picks', async () => {
     await using workspace = await analysisWorkspace('class-instance-', {
       'route.ts': `import { Hono } from 'hono';
