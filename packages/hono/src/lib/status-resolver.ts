@@ -8,13 +8,16 @@ import {
 } from '@typescript/native/ast/is';
 import {
   type Checker,
-  SymbolFlags,
   type Type,
   TypeFormatFlags,
 } from '@typescript/native/sync';
 
 import type { FunctionWithBody } from '@sdk-it/core';
-import { nodeLocation, skipParentheses } from '@sdk-it/core/deriver.js';
+import {
+  nodeLocation,
+  referencedSymbol,
+  skipParentheses,
+} from '@sdk-it/core/deriver.js';
 import {
   type ThrownBinding,
   type ThrownValue,
@@ -134,13 +137,9 @@ export class StatusResolver {
     ) {
       return `${table.getText()} has no status for the key ${JSON.stringify(key)}.`;
     }
-    let symbol = isIdentifier(table)
-      ? this.#checker.getSymbolAtLocation(table)
+    const declaration = isIdentifier(table)
+      ? referencedSymbol(table, this.#checker)?.valueDeclaration?.resolve()
       : undefined;
-    if (symbol && symbol.flags & SymbolFlags.Alias) {
-      symbol = this.#checker.getAliasedSymbol(symbol);
-    }
-    const declaration = symbol?.valueDeclaration?.resolve();
     const declared =
       declaration && isVariableDeclaration(declaration) && declaration.type
         ? declaration.type.getText()

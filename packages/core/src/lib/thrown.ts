@@ -24,12 +24,11 @@ import {
 } from '@typescript/native/ast/is';
 import {
   type Checker,
-  SymbolFlags,
   type Symbol as TsSymbol,
   type Type,
 } from '@typescript/native/sync';
 
-import { skipParentheses } from './deriver.js';
+import { referencedSymbol, skipParentheses } from './deriver.js';
 
 /**
  * What a member read gives: a type, or a literal value that a library's run
@@ -205,10 +204,7 @@ class Narrowing {
   }
 
   #inChain(name: Expression): boolean | undefined {
-    let symbol = this.#checker.getSymbolAtLocation(name);
-    if (symbol && symbol.flags & SymbolFlags.Alias) {
-      symbol = this.#checker.getAliasedSymbol(symbol);
-    }
+    const symbol = referencedSymbol(name, this.#checker);
     if (!symbol) {
       return undefined;
     }
