@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { atomicWrite } from '@zukhruf/fs';
 import { join, resolve } from 'node:path';
 
 import { generate } from '@sdk-it/typescript';
@@ -26,5 +26,5 @@ export async function writeProjectClient(
     readme: false,
   });
   await compileGeneratedPackage(output, packageName);
-  await writeFile(join(output, '.project-hash'), hash);
+  await atomicWrite(join(output, '.project-hash'), hash, { clock: globalThis });
 }

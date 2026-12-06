@@ -3,7 +3,8 @@ import {
   DiagnosticCategory,
   formatDiagnosticsWithColorAndContext,
 } from '@typescript/native/sync';
-import { readFile, writeFile } from 'node:fs/promises';
+import { atomicWrite } from '@zukhruf/fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 interface GeneratedPackageManifest {
@@ -64,7 +65,9 @@ async function synchronizeGeneratedManifest(
     await readFile(manifestPath, 'utf8'),
   );
   const manifest = generatedPackageManifest(packageName, existing);
-  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  await atomicWrite(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, {
+    clock: globalThis,
+  });
 }
 
 export function generatedPackageManifest(

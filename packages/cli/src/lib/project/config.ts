@@ -1,3 +1,4 @@
+import { atomicWrite, isErrno } from '@zukhruf/fs';
 import { access, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -182,7 +183,9 @@ export default defineConfig({
   }
   if (existingManifest !== generatedManifestSource) {
     await mkdir(output, { recursive: true });
-    await writeFile(manifestPath, generatedManifestSource);
+    await atomicWrite(manifestPath, generatedManifestSource, {
+      clock: globalThis,
+    });
   }
 }
 
@@ -272,7 +275,7 @@ async function validateTsconfig(path: string): Promise<void> {
   try {
     if ((await stat(path)).isFile()) return;
   } catch (error) {
-    if (!(Error.isError(error) && 'code' in error && error.code === 'ENOENT')) {
+    if (!isErrno(error, 'ENOENT')) {
       throw error;
     }
   }
@@ -302,7 +305,7 @@ async function readOptionalFile(path: string): Promise<string | undefined> {
   try {
     return await readFile(path, 'utf8');
   } catch (error) {
-    if (Error.isError(error) && 'code' in error && error.code === 'ENOENT') {
+    if (isErrno(error, 'ENOENT')) {
       return undefined;
     }
     throw error;

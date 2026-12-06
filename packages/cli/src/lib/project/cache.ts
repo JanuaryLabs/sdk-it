@@ -1,4 +1,5 @@
 import { version as compilerVersion } from '@typescript/native';
+import { isErrno } from '@zukhruf/fs';
 import { hash } from 'node:crypto';
 import { access, readFile, readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -86,7 +87,7 @@ async function readOptionalFile(path: string): Promise<string | undefined> {
   try {
     return await readFile(path, 'utf8');
   } catch (error) {
-    if (Error.isError(error) && 'code' in error && error.code === 'ENOENT') {
+    if (isErrno(error, 'ENOENT')) {
       return undefined;
     }
     throw error;
