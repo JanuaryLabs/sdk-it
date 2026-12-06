@@ -8,6 +8,7 @@ import {
   NodeFlags,
   type PropertyAccessExpression,
   type PropertyAssignment,
+  SyntaxKind,
   getJSDocTags,
   getTextOfJSDocComment,
 } from '@typescript/native/ast';
@@ -16,6 +17,7 @@ import {
   isArrowFunction,
   isAsExpression,
   isAwaitExpression,
+  isBinaryExpression,
   isBlock,
   isCallExpression as isCall,
   isConditionalExpression,
@@ -94,7 +96,12 @@ import {
 } from '@sdk-it/core/program.js';
 
 import { AgainstBindings } from './against-bindings.ts';
-import { ErrorHandler, throwSite } from './error-handler.ts';
+import {
+  ErrorHandler,
+  caughtError,
+  throwSite,
+  thrownType,
+} from './error-handler.ts';
 
 export interface MiddlewareSecurityRule {
   middleware: {
@@ -423,6 +430,77 @@ function returnTokens(node: Node, typeChecker: Checker, value = false) {
     }
   };
 
+  /**
+   * Adds a token for each error a throw can throw: through parentheses, type
+   * assertions and const bindings, and each operand of ??, || and a
+   * conditional, since any of them may be the thrown value.
+   */
+  const visitThrown = (thrown: Expression, visited: Set<Node>): void => {
+    let expression = thrown;
+    while (true) {
+      if (
+        isParenthesizedExpression(expression) ||
+        isAsExpression(expression) ||
+        isTypeAssertion(expression) ||
+        isSatisfiesExpression(expression) ||
+        isNonNullExpression(expression)
+      ) {
+        expression = expression.expression;
+        continue;
+      }
+      if (!isIdentifier(expression) && !isPropertyAccessExpression(expression))
+        break;
+      // Structural property types can point at another object's declaration.
+      // Only module namespace imports guarantee the referenced export binding.
+      if (
+        isPropertyAccessExpression(expression) &&
+        !typeChecker
+          .getSymbolAtLocation(expression.expression)
+          ?.declarations.some(isNamespaceImport.Handle)
+      )
+        break;
+      const declaration = resolvedSymbol(
+        expression,
+        typeChecker,
+      )?.valueDeclaration?.resolve();
+      if (
+        !declaration ||
+        visited.has(declaration) ||
+        !isVariableDeclaration(declaration) ||
+        !isVariableDeclarationList(declaration.parent) ||
+        !(declaration.parent.flags & NodeFlags.Const) ||
+        !declaration.initializer
+      )
+        break;
+      visited.add(declaration);
+      expression = declaration.initializer;
+    }
+    if (
+      isBinaryExpression(expression) &&
+      (expression.operatorToken.kind === SyntaxKind.QuestionQuestionToken ||
+        expression.operatorToken.kind === SyntaxKind.BarBarToken)
+    ) {
+      visitThrown(expression.left, visited);
+      visitThrown(expression.right, visited);
+    } else if (isConditionalExpression(expression)) {
+      visitThrown(expression.whenTrue, visited);
+      visitThrown(expression.whenFalse, visited);
+    } else if (isNewExpression(expression)) {
+      tokens.push({
+        token: `throw.new.${expression.expression.getText()}`,
+        node: expression,
+      });
+    } else if (isCall(expression)) {
+      // A factory call (e.g. an error catalog entry) is keyed by the type it returns.
+      const thrown = thrownType(expression, typeChecker).getSymbol()?.name;
+      if (thrown) {
+        tokens.push({ token: `throw.call.${thrown}`, node: expression });
+      }
+    } else if (caughtError(expression, typeChecker)) {
+      tokens.push({ token: 'throw.caught', node: expression });
+    }
+  };
+
   const visitor = (node: Node, depth: number, returned: boolean): void => {
     // Skip if we've exceeded max depth
     if (depth > maxDepth) {
@@ -430,63 +508,7 @@ function returnTokens(node: Node, typeChecker: Checker, value = false) {
     }
 
     if (isThrowStatement(node)) {
-      let expression = node.expression;
-      const visited = new Set<Node>();
-      while (true) {
-        if (
-          isParenthesizedExpression(expression) ||
-          isAsExpression(expression) ||
-          isTypeAssertion(expression) ||
-          isSatisfiesExpression(expression) ||
-          isNonNullExpression(expression)
-        ) {
-          expression = expression.expression;
-          continue;
-        }
-        if (
-          !isIdentifier(expression) &&
-          !isPropertyAccessExpression(expression)
-        )
-          break;
-        // Structural property types can point at another object's declaration.
-        // Only module namespace imports guarantee the referenced export binding.
-        if (
-          isPropertyAccessExpression(expression) &&
-          !typeChecker
-            .getSymbolAtLocation(expression.expression)
-            ?.declarations.some(isNamespaceImport.Handle)
-        )
-          break;
-        const declaration = resolvedSymbol(
-          expression,
-          typeChecker,
-        )?.valueDeclaration?.resolve();
-        if (
-          !declaration ||
-          visited.has(declaration) ||
-          !isVariableDeclaration(declaration) ||
-          !isVariableDeclarationList(declaration.parent) ||
-          !(declaration.parent.flags & NodeFlags.Const) ||
-          !declaration.initializer
-        )
-          break;
-        visited.add(declaration);
-        expression = declaration.initializer;
-      }
-      if (isNewExpression(expression)) {
-        tokens.push({
-          token: `throw.new.${expression.expression.getText()}`,
-          node: expression,
-        });
-      } else if (isCall(expression)) {
-        // A factory call (e.g. an error catalog entry) is keyed by the type it returns.
-        const thrown = typeChecker
-          .getTypeAtLocation(expression)
-          .getSymbol()?.name;
-        if (thrown) {
-          tokens.push({ token: `throw.call.${thrown}`, node: expression });
-        }
-      }
+      visitThrown(node.expression, new Set<Node>());
     }
 
     if (isReturnStatement(node) && node.expression) {
@@ -1258,12 +1280,9 @@ function unresolvedReferences(program: AnalysisProgram) {
 
 export type Serialized = ReturnType<typeof analyze>;
 
-/** Whether a token is an error the function throws: a construction or a call, such as an error catalog entry. */
-function isThrownToken(
-  token: string,
-  node: Node,
-): node is NewExpression | CallExpression {
-  return token.startsWith('throw.') && (isNewExpression(node) || isCall(node));
+/** Whether a token is an error the function throws: a construction, a call (such as an error catalog entry) or a caught error it passes on. */
+function isThrownToken(token: string, node: Node): node is Expression {
+  return token.startsWith('throw.') && isExpression(node);
 }
 
 function enclosingFunction(node: Node): FunctionWithBody | undefined {

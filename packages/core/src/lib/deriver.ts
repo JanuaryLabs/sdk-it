@@ -706,12 +706,18 @@ export class TypeDeriver {
             valueType = this.typeOfShorthand(shorthand);
           }
           if (valueType && !this.mentionsTypeVariable(valueType)) {
-            serializedProps[prop.name] = this.serializeValue(
+            const value = this.serializeValue(
               valueType,
               propAssingment && this.isConstAsserted(propAssingment.initializer)
                 ? 'none'
                 : widening,
             );
+            // Only the symbol knows that a property comes from a conditional
+            // spread (...(cond && { p })); its value's type never holds undefined.
+            serializedProps[prop.name] =
+              prop.flags & SymbolFlags.Optional
+                ? { ...value, optional: true }
+                : value;
           } else {
             const propType = this.checker.getTypeOfSymbol(prop);
             serializedProps[prop.name] = this.serializeType(propType);
@@ -761,7 +767,7 @@ export class TypeDeriver {
     };
   }
 
-  private serializeValue(type: Type, widening: LiteralWidening): unknown {
+  private serializeValue(type: Type, widening: LiteralWidening): any {
     return this.serialize(
       type,
       widening === 'values' && type.isLiteralType() ? 'all' : widening,

@@ -197,6 +197,11 @@ export const sharedConfig = [
       ],
     },
   },
+  {
+    // Ezz 2026-12-04: exempt for now; @sdk-it/core is to be named for its concept and split (zukhruf #7248).
+    files: ['packages/core/package.json'],
+    rules: { 'manifest/no-grab-bag-package': 'off' },
+  },
 ];
 
 export default [

@@ -225,6 +225,20 @@ test("an app that names its backend's project in implicitDependencies has no Nx 
   assert.equal(result.exitCode, 0, result.stdout + result.stderr);
 });
 
+test('nx.json and project.json are read as Nx reads them, with comments and trailing commas', async (t) => {
+  await using workspace = await workspaceDirectory('derived-nx-jsonc-');
+  await writeWorkspace(workspace.path, usesBooks);
+  await writeNxWorkspace(workspace.path, {
+    'nx.json': '{\n  // the lint target runs alone\n  "parallel": 3,\n}\n',
+    'web/project.json':
+      '{\n  /* the client reads the backend */\n  "implicitDependencies": ["backend"],\n}\n',
+  });
+
+  const result = await tsc(t.signal, join(workspace.path, 'web'));
+
+  assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+});
+
 test("an app that depends on its backend's package has no Nx edge diagnostic", async (t) => {
   await using workspace = await workspaceDirectory('derived-nx-package-');
   await writeWorkspace(workspace.path, usesBooks);
