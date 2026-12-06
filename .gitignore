@@ -59,3 +59,6 @@ combined.txt
 .sst
 .tasks.json
 packages/apiref/app/_generated/
+
+# The junit report of @zukhruf/nx/test, written into each project root.
+test-results.xml

@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "extends": "@zukhruf/nx/release.json",
   "namedInputs": {
     "default": ["{projectRoot}/**/*", "sharedGlobals"],
     "production": [
@@ -32,7 +33,9 @@
           "watchDepsName": "watch-deps"
         }
       }
-    }
+    },
+    "@zukhruf/nx/format",
+    "@zukhruf/nx/test"
   ],
   "workspaceLayout": {
     "libsDir": "packages"
@@ -76,34 +79,12 @@
           "transitive": true
         }
       ]
-    }
-  },
-  "release": {
-    "projects": ["tag:npm:public"],
-    "conventionalCommits": {
-      "types": {
-        "refactor": {
-          "semverBump": "patch"
-        }
-      }
     },
-    "changelog": {
-      "workspaceChangelog": {
-        "file": false
-      }
+    "typecheck": {
+      "dependsOn": ["lint", "format:check", "..."]
     },
-    "version": {
-      "preVersionCommand": "nx run-many -t build --projects=tag:npm:public",
-      "conventionalCommits": true,
-      "preserveMatchingDependencyRanges": false,
-      "git": {
-        "commit": true,
-        "tag": true,
-        "push": true
-      }
-    },
-    "releaseTag": {
-      "pattern": "release/{version}"
+    "test": {
+      "dependsOn": ["...", "build"]
     }
   },
   "sync": {

@@ -11,14 +11,6 @@
       "options": {
         "bundle": false
       }
-    },
-    "test": {
-      "executor": "nx:run-commands",
-      "dependsOn": ["build"],
-      "options": {
-        "command": "node --test --test-timeout=300000",
-        "cwd": "{projectRoot}"
-      }
     }
   }
 }
