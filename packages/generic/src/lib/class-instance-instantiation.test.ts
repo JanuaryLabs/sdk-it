@@ -71,6 +71,53 @@ const enumOf = (schema: any): unknown[] =>
   (schema.enum ?? schema.anyOf?.flatMap(enumOf) ?? []).toSorted();
 
 describe('a class result serialised through its toJSON', () => {
+  test('a class instance documents what JSON.stringify writes: its toJSON result when it has one, else its own, inherited and parameter-property fields', async () => {
+    await using workspace = await analysisWorkspace('class-instance-', {
+      'route.ts': `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+
+class Base {
+  id = 'b1';
+}
+
+class Child extends Base {
+  name = 'n';
+  constructor(readonly age: number) {
+    super();
+  }
+  get label() {
+    return this.name;
+  }
+}
+
+class Wire {
+  secret = 's';
+  toJSON() {
+    return { shown: true };
+  }
+}
+
+export const app = new Hono();
+
+/** @openapi getChild */
+app.get('/child', validate(() => ({})), (c) => c.json(new Child(3)));
+
+/** @openapi getWire */
+app.get('/wire', validate(() => ({})), (c) => c.json(new Wire()));
+`,
+    });
+    const documented = async (path: string) => {
+      const { body } = await analyzeBody(workspace, path);
+      return Object.keys(body.properties).toSorted();
+    };
+
+    // JSON.stringify(new Child(3)) is {"id":"b1","name":"n","age":3}: the
+    // inherited field and the parameter property are own enumerable
+    // properties, and the getter lives on the prototype.
+    assert.deepStrictEqual(await documented('/child'), ['age', 'id', 'name']);
+    assert.deepStrictEqual(await documented('/wire'), ['shown']);
+  });
+
   test("a generic class's toJSON gives each field its type argument, the default one included", async () => {
     await using workspace = await analysisWorkspace('class-instance-', {
       'route.ts': `import { Hono } from 'hono';

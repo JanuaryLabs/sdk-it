@@ -1169,22 +1169,32 @@ export class TypeDeriver {
         return this.#mapped(mappedClass);
       }
 
+      // An instance is what JSON.stringify writes: what its toJSON returns,
+      // else its own enumerable fields, inherited ones and parameter
+      // properties included; an accessor lives on the prototype, and a
+      // #private field is no property.
+      const instance = this.checker.getTypeAtLocation(node);
+      const toJSON = this.checker.getPropertyOfType(instance, 'toJSON');
+      const [serializer, ...overloads] = toJSON
+        ? this.checker.getTypeOfSymbol(toJSON).getCallSignatures()
+        : [];
+      if (serializer && overloads.length === 0) {
+        return this.serializeType(
+          this.checker.getReturnTypeOfSignature(serializer),
+        );
+      }
       if (!this.collector[node.name.text]) {
         this.collector[node.name.text] = {};
         const members: Record<string, unknown> = {};
-        // A computed field name has no symbol of its own; the instance type
-        // has the property under the name the checker gives it.
-        const instance = this.checker.getTypeAtLocation(node);
-        for (const member of node.members.filter(isPropertyDeclaration)) {
-          const key = this.propertyKey(member.name);
-          if (key === undefined) {
+        for (const symbol of this.checker.getPropertiesOfType(instance)) {
+          if (
+            symbol.flags & SymbolFlags.Accessor ||
+            symbol.name.startsWith('#') ||
+            !this.writesMember(symbol)
+          ) {
             continue;
           }
-          const symbol = this.checker.getPropertyOfType(instance, key);
-          if (!symbol || !this.writesMember(symbol)) {
-            continue;
-          }
-          members[key] = this.serializeType(
+          members[symbol.name] = this.serializeType(
             this.checker.getTypeOfSymbol(symbol),
           );
         }
