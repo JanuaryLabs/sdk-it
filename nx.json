@@ -68,7 +68,14 @@
       },
       "cache": true,
       "dependsOn": ["^build", "build-types"],
-      "inputs": ["production", "^production"]
+      "inputs": [
+        "production",
+        "^production",
+        {
+          "dependentTasksOutputFiles": "**/*",
+          "transitive": true
+        }
+      ]
     }
   },
   "release": {
