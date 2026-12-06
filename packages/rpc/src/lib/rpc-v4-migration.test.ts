@@ -1,6 +1,5 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
@@ -16,14 +15,10 @@ import {
 } from '@sdk-it/runtime';
 
 async function specFile(spec: object) {
-  await using pending = new AsyncDisposableStack();
-  const directory = pending.use(
-    await new TemporaryFiles().directory('rpc-v4-test-'),
-  );
-  const specPath = join(directory.path, 'spec.json');
-  await writeFile(specPath, JSON.stringify(spec));
-  pending.move();
-  return { ...directory, specPath };
+  const directory = await new TemporaryFiles().directory('rpc-v4-test-', {
+    files: { 'spec.json': JSON.stringify(spec) },
+  });
+  return { ...directory, specPath: join(directory.path, 'spec.json') };
 }
 
 const okSpec = {

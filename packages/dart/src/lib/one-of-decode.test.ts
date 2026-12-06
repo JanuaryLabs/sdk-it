@@ -1,7 +1,7 @@
 import { TemporaryFiles } from '@zukhruf/fs';
+import { Command, StartError } from '@zukhruf/process';
 import { DockerTestbed } from '@zukhruf/testing/docker';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { test } from 'node:test';
@@ -9,7 +9,18 @@ import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
 import { generate } from '@sdk-it/dart';
 
-const localDart = spawnSync('dart', ['--version']).status === 0;
+const localDart = await new Command('dart', ['--version'], {
+  env: process.env,
+  clock: globalThis,
+})
+  .run()
+  .then(
+    (end) => end.exitCode === 0,
+    (error: unknown) => {
+      if (error instanceof StartError) return false;
+      throw error;
+    },
+  );
 
 /**
  * Runs `script` with the Dart SDK in `directory`: the local SDK, or the
@@ -17,13 +28,13 @@ const localDart = spawnSync('dart', ['--version']).status === 0;
  * be on another machine, such as an ssh:// context, so the directory is copied
  * into the container, never bind-mounted.
  */
-async function dart(directory: string, script: string) {
+async function dart(directory: string, script: string, signal: AbortSignal) {
   if (localDart) {
-    const run = spawnSync('sh', ['-c', script], {
+    return await new Command('sh', ['-c', script], {
       cwd: directory,
-      encoding: 'utf8',
-    });
-    return { exitCode: run.status, stdout: run.stdout, stderr: run.stderr };
+      env: process.env,
+      clock: globalThis,
+    }).run({ signal });
   }
   const testbed = new DockerTestbed({ environment: process.env });
   await using container = await testbed.start({
@@ -91,7 +102,7 @@ const spec: OpenAPIObject = {
   },
 };
 
-void test('a generated Dart SDK analyzes without errors and decodes every variant of a oneOf: string literals, a uri, a number, plain text and a list', async () => {
+void test('a generated Dart SDK analyzes without errors and decodes every variant of a oneOf: string literals, a uri, a number, plain text and a list', async (t) => {
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-dart-one-of-',
   );
@@ -119,6 +130,7 @@ void main() {
   const run = await dart(
     workspace.path,
     'dart pub get >/dev/null && dart analyze --no-fatal-warnings lib && dart run main.dart',
+    t.signal,
   );
 
   assert.equal(run.exitCode, 0, `${run.stdout}\n${run.stderr}`);

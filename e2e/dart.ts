@@ -1,19 +1,22 @@
-import { Command, ExitError } from '@zukhruf/process';
+import { Command, ExitError, StartError } from '@zukhruf/process';
 import { DockerTestbed } from '@zukhruf/testing/docker';
-import { execSync } from 'child_process';
 import { rmSync } from 'fs';
 import { readFile, readdir, writeFile } from 'fs/promises';
 import { styleText } from 'node:util';
 import { join, relative, resolve, sep } from 'path';
 
-const localDart = (() => {
-  try {
-    execSync('dart --version', { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
+const localDart = await new Command('dart', ['--version'], {
+  env: process.env,
+  clock: globalThis,
+})
+  .run()
+  .then(
+    (end) => end.exitCode === 0,
+    (error: unknown) => {
+      if (error instanceof StartError) return false;
+      throw error;
+    },
+  );
 
 /**
  * Runs `script` (Dart SDK commands for sh) in `directory`: with the local SDK,

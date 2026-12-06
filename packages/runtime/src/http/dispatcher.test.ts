@@ -1,17 +1,12 @@
+import { untilAborted } from '@zukhruf/async';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { Dispatcher, Ok, type RequestConfig, fetchType } from '@sdk-it/runtime';
 
 /** A custom fetch that settles only when the request it received is aborted. */
-function untilAborted(request: Request) {
-  return new Promise<Response>((_, reject) => {
-    request.signal.addEventListener(
-      'abort',
-      () => reject(request.signal.reason),
-      { once: true },
-    );
-  });
+function sentUntilAborted(request: Request) {
+  return untilAborted(new Promise<Response>(() => {}), request.signal);
 }
 
 describe('Dispatcher', () => {
@@ -20,7 +15,7 @@ describe('Dispatcher', () => {
     { timeout: 2_000 },
     async () => {
       const controller = new AbortController();
-      const dispatcher = new Dispatcher([], untilAborted);
+      const dispatcher = new Dispatcher([], sentUntilAborted);
       const config: RequestConfig = {
         url: new URL('https://example.com/users'),
         init: { method: 'GET', headers: new Headers() },
@@ -38,7 +33,7 @@ describe('Dispatcher', () => {
     { timeout: 2_000 },
     async () => {
       const controller = new AbortController();
-      const dispatcher = new Dispatcher([], untilAborted);
+      const dispatcher = new Dispatcher([], sentUntilAborted);
       const config: RequestConfig = {
         url: new URL('https://example.com/users'),
         init: {

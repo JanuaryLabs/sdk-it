@@ -1,7 +1,6 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { type JSONSchema7, asSchema } from 'ai';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
@@ -18,14 +17,10 @@ async function advertisedSchema(inputSchema: Parameters<typeof asSchema>[0]) {
 }
 
 async function writeSpec(spec: object) {
-  await using pending = new AsyncDisposableStack();
-  const directory = pending.use(
-    await new TemporaryFiles().directory('rpc-test-'),
-  );
-  const specPath = join(directory.path, 'spec.json');
-  await writeFile(specPath, JSON.stringify(spec));
-  pending.move();
-  return { ...directory, specPath };
+  const directory = await new TemporaryFiles().directory('rpc-test-', {
+    files: { 'spec.json': JSON.stringify(spec) },
+  });
+  return { ...directory, specPath: join(directory.path, 'spec.json') };
 }
 
 function makeSpec(

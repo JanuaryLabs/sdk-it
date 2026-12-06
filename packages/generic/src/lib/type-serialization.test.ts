@@ -1,7 +1,6 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { SchemaObject } from 'openapi3-ts/oas31';
 
@@ -14,25 +13,27 @@ async function analyzeWorkspace(
 ) {
   await using dir = await new TemporaryFiles().directory(
     'sdk-it-type-serialization-',
-  );
-  await writeFile(
-    join(dir.path, 'tsconfig.json'),
-    JSON.stringify({
-      compilerOptions: {
-        target: 'ES2022',
-        module: 'ESNext',
-        moduleResolution: 'bundler',
-        strict: true,
-        skipLibCheck: true,
+    {
+      files: {
+        'tsconfig.json': JSON.stringify({
+          compilerOptions: {
+            target: 'ES2022',
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            strict: true,
+            skipLibCheck: true,
+          },
+          include: ['src/**/*'],
+        }),
+        ...Object.fromEntries(
+          Object.entries(files).map(([file, content]) => [
+            `src/${file}`,
+            content,
+          ]),
+        ),
       },
-      include: ['src/**/*'],
-    }),
+    },
   );
-  for (const [file, content] of Object.entries(files)) {
-    const path = join(dir.path, 'src', file);
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, content);
-  }
   using project = openAnalysisProject(join(dir.path, 'tsconfig.json'));
   const { paths, components } = await analyze(project, {
     responseAnalyzer,

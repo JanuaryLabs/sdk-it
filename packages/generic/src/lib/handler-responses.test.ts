@@ -1,17 +1,15 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, test } from '@zukhruf/parameterized-test';
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { mkdir, symlink } from 'node:fs/promises';
 import { findPackageJSON } from 'node:module';
 import { dirname, join } from 'node:path';
-import { promisify } from 'node:util';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
 
-const execFileAsync = promisify(execFile);
 const compiler = findPackageJSON('@typescript/native', import.meta.url);
 assert.ok(compiler, '@typescript/native resolves from this test');
 const tsc = join(dirname(compiler), 'bin/tsc');
@@ -441,6 +439,7 @@ export {};
  * package through its source.
  */
 async function analyzeWithReference(
+  signal: AbortSignal,
   app: string,
   library: string,
   through: 'directory' | 'symlink' = 'directory',
@@ -492,11 +491,12 @@ async function analyzeWithReference(
     'dir',
   );
   // The app imports the built declarations, as after the monorepo's build.
-  await execFileAsync(process.execPath, [
-    tsc,
-    '--build',
-    join(dir.path, 'packages/runs'),
-  ]);
+  const build = await new Command(
+    process.execPath,
+    [tsc, '--build', join(dir.path, 'packages/runs')],
+    { env: process.env, clock: globalThis },
+  ).run({ signal });
+  assert.equal(build.exitCode, 0, build.output);
   let root = dir.path;
   if (through === 'symlink') {
     root = join(links.path, 'workspace');
@@ -526,8 +526,9 @@ export async function toSql(input: string) {
 }
 `;
 
-  test('a package helper the handler awaits for a value adds no text/plain response', async () => {
+  test('a package helper the handler awaits for a value adds no text/plain response', async (t) => {
     const paths = await analyzeWithReference(
+      t.signal,
       `${routing}
 import { toSql } from '@ws/runs';
 app.post('/sql-agent', validate(() => ({})), async (c: Ctx) => {
@@ -543,8 +544,9 @@ app.post('/sql-agent', validate(() => ({})), async (c: Ctx) => {
     });
   });
 
-  test('a throw in a package helper is documented when the workspace is opened through a symlink', async () => {
+  test('a throw in a package helper is documented when the workspace is opened through a symlink', async (t) => {
     const paths = await analyzeWithReference(
+      t.signal,
       `${routing}
 import { ensureRun } from '@ws/runs';
 app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
@@ -562,8 +564,9 @@ app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
     });
   });
 
-  test('a throw in a package helper the handler calls is documented', async () => {
+  test('a throw in a package helper the handler calls is documented', async (t) => {
     const paths = await analyzeWithReference(
+      t.signal,
       `${routing}
 import { ensureRun } from '@ws/runs';
 app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
@@ -580,8 +583,9 @@ app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
     });
   });
 
-  test('a returned package helper call documents its text/plain response', async () => {
+  test('a returned package helper call documents its text/plain response', async (t) => {
     const paths = await analyzeWithReference(
+      t.signal,
       `${routing}
 import { summarizeRun } from '@ws/runs';
 app.post('/runs/:id/summary', validate(() => ({})), async (c: Ctx) => {
