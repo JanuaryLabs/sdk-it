@@ -6,7 +6,7 @@ Audited and implemented on 2026-10-16. The accepted changes use the installed `@
 
 Three GPT-6.1 Sol agents at xhigh inspected testing, filesystem/async, and coordination independently. The lead inspected ESLint/UI, checked the installed runtime and public npm metadata, implemented the accepted removals, and independently ran their verification.
 
-Upstream is JanuaryLabs/zukhruf, locally checked out at `/Users/ezzabuzaid/Desktop/experiments/mutex`. The final source snapshot was `8aa4c65`. Public npm reported 0.3.20 for the nine non-UI packages; `@zukhruf/shadcn` returned 404. Single-flight fixes after `release/0.3.20` are present locally and must not be attributed to that release.
+Upstream is JanuaryLabs/zukhruf, locally checked out at `/Users/ezzabuzaid/Desktop/experiments/zukhruf` (named `mutex` until 2026-12-06). The final source snapshot was `8aa4c65`. Public npm reported 0.3.20 for the nine non-UI packages; `@zukhruf/shadcn` returned 404. Single-flight fixes after `release/0.3.20` are present locally and must not be attributed to that release.
 
 Zukhruf is a collection of independently usable packages. Its architecture separates base primitives, coordination, domain packages, tools, and UI. It does not require adopting the whole library. The source export condition `@zukhruf/source` is for a linked source checkout; ordinary installed packages should use their compiled exports.
 
