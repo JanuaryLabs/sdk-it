@@ -99,37 +99,33 @@ test('a build bundles the SDK of an imported OpenAPI document', async () => {
   assert.deepEqual(await getPet('p1'), { name: 'Rex', path: '/pets/p1' });
 });
 
-test(
-  'the dev server reloads the module when the imported document changes',
-  { timeout: 30_000 },
-  async (t) => {
-    await using before = await petServer('Rex');
-    await using after = await petServer('Fido');
-    await using app = await workspaceDirectory('vite-imports-');
-    const document = join(app.path, 'store.openapi.yaml');
-    await writeFile(document, storeDocument(before.origin));
-    await writeFile(join(app.path, 'main.ts'), main);
-    await using server = await devServer(app.path);
-    const first = await server.ssrLoadModule('/main.ts');
-    assert.deepEqual(await first.getPet('p1'), {
-      name: 'Rex',
-      path: '/pets/p1',
-    });
+test('the dev server reloads the module when the imported document changes', async (t) => {
+  await using before = await petServer('Rex');
+  await using after = await petServer('Fido');
+  await using app = await workspaceDirectory('vite-imports-');
+  const document = join(app.path, 'store.openapi.yaml');
+  await writeFile(document, storeDocument(before.origin));
+  await writeFile(join(app.path, 'main.ts'), main);
+  await using server = await devServer(app.path);
+  const first = await server.ssrLoadModule('/main.ts');
+  assert.deepEqual(await first.getPet('p1'), {
+    name: 'Rex',
+    path: '/pets/p1',
+  });
 
-    await writeFile(document, storeDocument(after.origin));
+  await writeFile(document, storeDocument(after.origin));
 
-    await waitFor(
-      async () => {
-        const { getPet } = await server.ssrLoadModule('/main.ts');
-        assert.deepEqual(await getPet('p1'), {
-          name: 'Fido',
-          path: '/pets/p1',
-        });
-      },
-      { signal: t.signal },
-    );
-  },
-);
+  await waitFor(
+    async () => {
+      const { getPet } = await server.ssrLoadModule('/main.ts');
+      assert.deepEqual(await getPet('p1'), {
+        name: 'Fido',
+        path: '/pets/p1',
+      });
+    },
+    { signal: t.signal },
+  );
+});
 
 test('a document whose $ref does not resolve fails the import with the $ref and its line', async () => {
   await using app = await workspaceDirectory('vite-imports-');
@@ -156,44 +152,40 @@ test('a document whose $ref does not resolve fails the import with the $ref and 
   });
 });
 
-test(
-  'the dev server reloads the module when a file outside its root that the document references changes',
-  { timeout: 30_000 },
-  async (t) => {
-    await using pets = await petServer('Rex');
-    await using app = await workspaceDirectory('vite-imports-');
-    const web = join(app.path, 'web');
-    const parameters = join(app.path, 'shared', 'parameters.yaml');
-    await mkdir(dirname(parameters), { recursive: true });
-    await mkdir(web);
-    const petId = (pattern: string) =>
-      `petId: { name: petId, in: path, required: true, schema: { type: string, pattern: '${pattern}' } }\n`;
-    await writeFile(parameters, petId('^p'));
-    await writeFile(
-      join(web, 'store.openapi.yaml'),
-      storeDocument(pets.origin).replace(
-        '        - { name: petId, in: path, required: true, schema: { type: string } }',
-        "        - $ref: '../shared/parameters.yaml#/petId'",
-      ),
-    );
-    await writeFile(join(web, 'main.ts'), main);
-    await using server = await devServer(web);
-    const { getPet } = await server.ssrLoadModule('/main.ts');
-    await assert.rejects(getPet('x1'));
+test('the dev server reloads the module when a file outside its root that the document references changes', async (t) => {
+  await using pets = await petServer('Rex');
+  await using app = await workspaceDirectory('vite-imports-');
+  const web = join(app.path, 'web');
+  const parameters = join(app.path, 'shared', 'parameters.yaml');
+  await mkdir(dirname(parameters), { recursive: true });
+  await mkdir(web);
+  const petId = (pattern: string) =>
+    `petId: { name: petId, in: path, required: true, schema: { type: string, pattern: '${pattern}' } }\n`;
+  await writeFile(parameters, petId('^p'));
+  await writeFile(
+    join(web, 'store.openapi.yaml'),
+    storeDocument(pets.origin).replace(
+      '        - { name: petId, in: path, required: true, schema: { type: string } }',
+      "        - $ref: '../shared/parameters.yaml#/petId'",
+    ),
+  );
+  await writeFile(join(web, 'main.ts'), main);
+  await using server = await devServer(web);
+  const { getPet } = await server.ssrLoadModule('/main.ts');
+  await assert.rejects(getPet('x1'));
 
-    await waitFor(
-      async () => {
-        // Vite starts watching a file added through addWatchFile after load
-        // returns, and a write before the watcher is running is lost, so each
-        // attempt writes again.
-        await writeFile(parameters, petId('^x'));
-        const { getPet } = await server.ssrLoadModule('/main.ts');
-        assert.deepEqual(await getPet('x1'), { name: 'Rex', path: '/pets/x1' });
-      },
-      { signal: t.signal },
-    );
-  },
-);
+  await waitFor(
+    async () => {
+      // Vite starts watching a file added through addWatchFile after load
+      // returns, and a write before the watcher is running is lost, so each
+      // attempt writes again.
+      await writeFile(parameters, petId('^x'));
+      const { getPet } = await server.ssrLoadModule('/main.ts');
+      assert.deepEqual(await getPet('x1'), { name: 'Rex', path: '/pets/x1' });
+    },
+    { signal: t.signal },
+  );
+});
 
 test('a JSON document imported with the .openapi extension runs its SDK', async () => {
   await using pets = await petServer('Rex');
