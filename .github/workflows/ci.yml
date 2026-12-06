@@ -21,6 +21,11 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    # On a push to main, the read-write token of the shared Nx cache, which only
+    # main may use. deployment: false reads its secret without a deployment record.
+    environment:
+      name: ${{ github.event_name == 'push' && 'nx-cache' || '' }}
+      deployment: false
     env:
       CI: true
       # The apiref build reads its spec from this file.
@@ -40,6 +45,9 @@ jobs:
 
       - name: Set up the workspace
         uses: JanuaryLabs/zukhruf/.github/actions/setup-workspace@main
+        with:
+          nx-cache-server: ${{ vars.NX_SELF_HOSTED_REMOTE_CACHE_SERVER }}
+          nx-cache-token: ${{ secrets.NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN }}
 
       # The release tags each push, also one that CI has not checked yet, so a
       # release tag is no base: the base is the last green run only.
