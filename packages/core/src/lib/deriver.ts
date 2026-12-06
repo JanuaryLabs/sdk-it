@@ -1740,7 +1740,12 @@ export class TypeDeriver {
     if (isObjectLiteralExpression(node)) {
       return this.serializeObjectLiteral(node);
     }
-    if (isPropertyAccessExpression(node) || isPropertyDeclaration(node)) {
+    // A read takes the type its position narrows it to, as a typeof check
+    // does; a declaration has no position to narrow.
+    if (isPropertyAccessExpression(node)) {
+      return this.serializeType(this.checker.getTypeAtLocation(node));
+    }
+    if (isPropertyDeclaration(node)) {
       const symbol = this.checker.getSymbolAtLocation(node.name);
       if (!symbol) {
         this.warn(`No symbol found for ${node.name.getText()}`, node);

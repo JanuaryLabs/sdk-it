@@ -404,3 +404,25 @@ if (value.kind === 'a') {
     JSON.stringify(schema),
   );
 });
+
+test('a conditional branch that reads a narrowed property documents the narrowed type', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `app.get('/note', validate(() => ({})), (c) => {
+  const m: Record<string, unknown> = c.req.query('n') === undefined ? {} : { note: 'hi' };
+  return c.json({ note: typeof m.note === 'string' ? m.note : null });
+});`,
+    ['/note', '/note?n=1'],
+    `const value = await client.request('GET /note', {});
+const note: string | null = value.note;
+// @ts-expect-error a note is never a number.
+const wrong: number = value.note;
+void [note, wrong];`,
+  );
+
+  assert.deepEqual(responses, [{ note: null }, { note: 'hi' }]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});
