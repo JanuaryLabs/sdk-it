@@ -262,3 +262,27 @@ void kinds;`,
     JSON.stringify(schema),
   );
 });
+
+test('a map callback that returns one object literal keeps its literal', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `app.get('/rows', validate(() => ({})), (c) =>
+  c.json([1, 2].map((id) => ({ type: 'patient', id }))),
+);`,
+    ['/rows'],
+    `const value = await client.request('GET /rows', {});
+const types: 'patient'[] = value.map((row) => row.type);
+void types;`,
+  );
+
+  assert.deepEqual(responses, [
+    [
+      { type: 'patient', id: 1 },
+      { type: 'patient', id: 2 },
+    ],
+  ]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});

@@ -12,6 +12,7 @@ import {
 } from '@typescript/native/ast';
 import {
   isArrayLiteralExpression,
+  isArrowFunction,
   isAsExpression,
   isAwaitExpression,
   isBinaryExpression,
@@ -22,6 +23,7 @@ import {
   isComputedPropertyName,
   isConditionalExpression,
   isExpression,
+  isFunctionExpression,
   isFunctionLikeDeclaration,
   isIdentifier,
   isNewExpression,
@@ -382,6 +384,74 @@ export class TypeDeriver {
   }
 
   /**
+   * Whether `type` names `variable`, read as {@link mentionsTypeVariable}
+   * reads a type, and through an anonymous type's call signatures.
+   */
+  private namesType(
+    type: Type,
+    variable: Type,
+    seen = new Set<number>(),
+  ): boolean {
+    if (type.id === variable.id) {
+      return true;
+    }
+    if (seen.has(type.id)) {
+      return false;
+    }
+    seen.add(type.id);
+    if (type.isUnionType() || type.isIntersectionType()) {
+      return type
+        .getTypes()
+        .some((member) => this.namesType(member, variable, seen));
+    }
+    if (!type.isObjectType()) {
+      return false;
+    }
+    const typeArguments = [
+      ...(type.getAliasTypeArguments() ?? []),
+      ...(type.isTypeReference() ? this.checker.getTypeArguments(type) : []),
+    ];
+    if (typeArguments.length > 0) {
+      return typeArguments.some((argument) =>
+        this.namesType(argument, variable, seen),
+      );
+    }
+    if ((type.objectFlags & ObjectFlags.Anonymous) === 0) {
+      return false;
+    }
+    return (
+      this.checker
+        .getPropertiesOfType(type)
+        .some((property) =>
+          this.namesType(
+            this.checker.getTypeOfSymbol(property),
+            variable,
+            seen,
+          ),
+        ) ||
+      type
+        .getCallSignatures()
+        .some(
+          (signature) =>
+            this.namesType(
+              this.checker.getReturnTypeOfSignature(signature),
+              variable,
+              seen,
+            ) ||
+            signature
+              .getParameters()
+              .some((parameter) =>
+                this.namesType(
+                  this.checker.getTypeOfSymbol(parameter),
+                  variable,
+                  seen,
+                ),
+              ),
+        )
+    );
+  }
+
+  /**
    * Whether `expression` is a const assertion's list of values (`['a', 'b'] as
    * const`), directly or through const bindings. Such a list's literals
    * collapse to their base types; a declared tuple of literals
@@ -497,7 +567,8 @@ export class TypeDeriver {
     if (isCallExpression(value)) {
       return (
         this.serializeUnionReceiverCall(value) ??
-        this.serializeReturnedValues(value)
+        this.serializeReturnedValues(value) ??
+        this.serializeCallbackReturns(value)
       );
     }
     return isIdentifier(value)
@@ -590,6 +661,92 @@ export class TypeDeriver {
     } finally {
       this.#following.delete(declaration);
     }
+  }
+
+  /**
+   * What a call returns when its signature returns its own type parameter,
+   * or an array of it, that only a callback's return infers, as Array's map
+   * does: each value the callback returns, serialized on its own. A type
+   * parameter that another parameter names can be inferred from more than
+   * one candidate, and an object literal that spreads a value cannot split a
+   * spread union as the checker does, so for either the call's type stands.
+   */
+  private serializeCallbackReturns(call: CallExpression): unknown {
+    const target = this.checker.getResolvedSignature(call).getTarget();
+    if (!target) {
+      return undefined;
+    }
+    const returned = this.checker.getReturnTypeOfSignature(target);
+    const element =
+      returned.isTypeReference() && this.checker.isArrayLikeType(returned)
+        ? this.checker.getTypeArguments(returned)[0]
+        : returned;
+    if (
+      !element ||
+      !target.getTypeParameters().some(({ id }) => id === element.id)
+    ) {
+      return undefined;
+    }
+    const holders = target
+      .getParameters()
+      .map((parameter, index) => ({
+        index,
+        type: this.checker.getTypeOfSymbol(parameter),
+      }))
+      .filter(({ type }) => this.namesType(type, element));
+    const [holder] = holders;
+    if (!holder || holders.length !== 1) {
+      return undefined;
+    }
+    const [signature, ...others] = holder.type.getCallSignatures();
+    const argument = call.arguments[holder.index];
+    const body = argument && skipParentheses(argument);
+    if (
+      !signature ||
+      others.length > 0 ||
+      this.checker.getReturnTypeOfSignature(signature).id !== element.id ||
+      signature
+        .getParameters()
+        .some((parameter) =>
+          this.namesType(this.checker.getTypeOfSymbol(parameter), element),
+        ) ||
+      !body ||
+      !(isArrowFunction(body) || isFunctionExpression(body)) ||
+      body.asteriskToken ||
+      body.modifiers?.some(
+        (modifier) => modifier.kind === SyntaxKind.AsyncKeyword,
+      )
+    ) {
+      return undefined;
+    }
+    const expressions = returnedExpressions(body.body);
+    if (
+      !expressions ||
+      expressions.some((expression) => {
+        const value = skipParentheses(expression);
+        return (
+          isObjectLiteralExpression(value) &&
+          value.properties.some(
+            (property) => property.kind === SyntaxKind.SpreadAssignment,
+          )
+        );
+      })
+    ) {
+      return undefined;
+    }
+    const values = expressions.map((expression) =>
+      this.serializeNode(expression),
+    );
+    const value =
+      values.length === 1 ? values[0] : serializeUnion(values, false);
+    return element.id === returned.id
+      ? value
+      : {
+          [deriveSymbol]: true,
+          kind: 'array',
+          optional: false,
+          [$types]: [value],
+        };
   }
 
   private warn(message: string, node?: Node) {
