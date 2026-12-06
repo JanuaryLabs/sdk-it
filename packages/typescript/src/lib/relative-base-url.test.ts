@@ -1,5 +1,5 @@
 import { test } from '@zukhruf/parameterized-test';
-import { build, stop } from 'esbuild';
+import { build } from 'esbuild';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -35,51 +35,47 @@ type CreateItems = (settings: unknown) => {
 
 const loadClient = async (globals: Record<string, unknown>) => {
   await using workspace = await workspaceDirectory('relative-base-url-');
-  try {
-    await generate(spec, {
-      output: workspace.path,
-      name: 'Items',
-      packageName: '@acme/sdk',
-      readme: false,
-      mode: 'full',
-    });
-    const outfile = join(workspace.path, 'bundle.cjs');
-    await build({
-      entryPoints: [join(workspace.path, 'src/index.ts')],
-      outfile,
-      bundle: true,
-      format: 'cjs',
-      platform: 'node',
-      logLevel: 'silent',
-    });
-    const moduleShim: { exports: { createItems?: CreateItems } } = {
-      exports: {},
-    };
-    const context = createContext({
-      module: moduleShim,
-      exports: moduleShim.exports,
-      require: createRequire(import.meta.url),
-      console,
-      TextEncoder,
-      TextDecoder,
-      URL,
-      URLSearchParams,
-      Request,
-      Response,
-      Headers,
-      FormData,
-      Blob,
-      AbortController,
-      AbortSignal,
-      ...globals,
-    });
-    runInContext(await readFile(outfile, 'utf8'), context);
-    const { createItems } = moduleShim.exports;
-    assert.ok(createItems);
-    return createItems;
-  } finally {
-    await stop();
-  }
+  await generate(spec, {
+    output: workspace.path,
+    name: 'Items',
+    packageName: '@acme/sdk',
+    readme: false,
+    mode: 'full',
+  });
+  const outfile = join(workspace.path, 'bundle.cjs');
+  await build({
+    entryPoints: [join(workspace.path, 'src/index.ts')],
+    outfile,
+    bundle: true,
+    format: 'cjs',
+    platform: 'node',
+    logLevel: 'silent',
+  });
+  const moduleShim: { exports: { createItems?: CreateItems } } = {
+    exports: {},
+  };
+  const context = createContext({
+    module: moduleShim,
+    exports: moduleShim.exports,
+    require: createRequire(import.meta.url),
+    console,
+    TextEncoder,
+    TextDecoder,
+    URL,
+    URLSearchParams,
+    Request,
+    Response,
+    Headers,
+    FormData,
+    Blob,
+    AbortController,
+    AbortSignal,
+    ...globals,
+  });
+  runInContext(await readFile(outfile, 'utf8'), context);
+  const { createItems } = moduleShim.exports;
+  assert.ok(createItems);
+  return createItems;
 };
 
 const recordingFetch = () => {
