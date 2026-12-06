@@ -1,9 +1,9 @@
+import { ErrGroup } from '@zukhruf/async';
 import { isErrno } from '@zukhruf/fs';
 import { readFile, unlink } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { debuglog } from 'node:util';
-import pLimit from 'p-limit';
 
 import {
   type Writer,
@@ -69,23 +69,21 @@ export async function cleanFiles(
       ),
     ),
   ];
-  const limit = pLimit(availableParallelism());
-
-  await Promise.all(
-    filesToDelete.map((file) =>
-      limit(async () => {
-        const filePath = join(output, file);
-        try {
-          await unlink(filePath);
-          log(`Deleted file: ${filePath}`);
-        } catch (error: unknown) {
-          if (isErrno(error, 'ENOENT')) {
-            log(`File already deleted or doesn't exist: ${filePath}`);
-          } else {
-            throw error;
-          }
+  await ErrGroup.map(
+    filesToDelete,
+    { limit: availableParallelism(), signal: undefined },
+    async (file) => {
+      const filePath = join(output, file);
+      try {
+        await unlink(filePath);
+        log(`Deleted file: ${filePath}`);
+      } catch (error: unknown) {
+        if (isErrno(error, 'ENOENT')) {
+          log(`File already deleted or doesn't exist: ${filePath}`);
+        } else {
+          throw error;
         }
-      }),
-    ),
+      }
+    },
   );
 }
