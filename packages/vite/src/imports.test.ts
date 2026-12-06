@@ -230,7 +230,7 @@ test('a JSON document imported with the .openapi extension runs its SDK', async 
   assert.deepEqual(await getPet('p1'), { name: 'Rex', path: '/pets/p1' });
 });
 
-test('a cold dev server pre-bundles the packages that the SDK of an imported document imports, and logs nothing', async () => {
+test("a cold dev server pre-bundles the packages that the SDK of an imported document imports, and logs nothing but Vite's scan progress", async () => {
   await using app = await workspaceDirectory('vite-imports-');
   await writeFile(
     join(app.path, 'store.openapi.yaml'),
