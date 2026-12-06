@@ -5,6 +5,8 @@ import { generate } from '@sdk-it/python';
 import { loadSpec, toIR } from '@sdk-it/spec';
 
 import {
+  formatterArgument,
+  formatterOf,
   outputOption,
   runFormatter,
   shellEnv,
@@ -18,9 +20,9 @@ export default new Command('python')
   .addOption(outputOption.makeOptionMandatory(true))
   .requiredOption('-n, --name <name>', 'Name of the generated client')
   .option('-v, --verbose', 'Verbose output', false)
-  .option('--formatter <formatter>', 'Formatter to use for the generated code')
-  .action(async (options: PythonOptions) => {
-    await runPython(options);
+  .addArgument(formatterArgument)
+  .action(async (formatter: string[], options: PythonOptions) => {
+    await runPython({ ...options, formatter: formatterOf(formatter) });
   });
 
 async function runPython(options: PythonOptions) {

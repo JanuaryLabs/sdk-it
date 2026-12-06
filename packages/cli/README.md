@@ -66,7 +66,7 @@ npx @sdk-it/cli@latest generate typescript [options]
 | `--package-name`           | npm name of the generated package, in `package.json` and the README | Required  |
 | `--mode`, `-m`             | `minimal` source files or a `full` standalone project               | `minimal` |
 | `--useTsExtension [value]` | Include `.ts` in generated imports                                  | `true`    |
-| `--formatter <command>`    | Command used to format the generated source directory               |           |
+| `-- <command> [args...]`   | Formatter run on the output, which it finds in `SDK_IT_OUTPUT`      |           |
 | `--no-default-formatter`   | Skip the default Prettier formatter                                 |           |
 | `--readme false`           | Skip the generated API README                                       |           |
 | `--pagination <config>`    | Configure pagination, such as `false` or `guess=false`              | `true`    |
@@ -77,7 +77,8 @@ npx @sdk-it/cli@latest generate typescript [options]
 writes source files under `<output>/src`, adds `package.json` and `tsconfig.json`,
 and installs its runtime dependencies unless `--no-install` is passed.
 
-For a custom formatter, include the generated path explicitly:
+For a custom formatter, give its command and arguments after `--`, word for
+word (nothing is split or quoted). It finds the output in `SDK_IT_OUTPUT`:
 
 ```bash
 npx @sdk-it/cli@latest generate typescript \
@@ -85,7 +86,7 @@ npx @sdk-it/cli@latest generate typescript \
   --output ./src/generated/api \
   --name MyApi \
   --package-name @acme/my-api \
-  --formatter "prettier ./src/generated/api --write"
+  -- prettier ./src/generated/api --write
 ```
 
 ## Remote specification example

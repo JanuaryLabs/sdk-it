@@ -1,5 +1,7 @@
-import { Option } from 'commander';
+import { Argument, Option } from 'commander';
 import { execFileSync } from 'node:child_process';
+
+import type { Formatter } from './types.ts';
 
 export const specOption = new Option(
   '-s, --spec <spec>',
@@ -9,6 +11,11 @@ export const specOption = new Option(
 export const outputOption = new Option(
   '-o, --output <output>',
   'Output directory for the generated SDK',
+);
+
+export const formatterArgument = new Argument(
+  '[formatter...]',
+  'The formatter and its arguments, after --; it finds the generated code in SDK_IT_OUTPUT',
 );
 
 /**
@@ -21,17 +28,23 @@ export function shellEnv(name: string): string {
     : `$${name}`; // POSIX shells
 }
 
+/** The formatter that the words after `--` give, or none when no word follows it. */
+export function formatterOf(words: readonly string[]): Formatter | undefined {
+  const [command, ...args] = words;
+  return command === undefined ? undefined : [command, ...args];
+}
+
 /**
- * Runs the `--formatter` command on the generated output, which it finds in
- * SDK_IT_OUTPUT. Generation waits for it and fails when it fails; its stderr
- * is part of the error.
+ * Runs the formatter on the generated output, which it finds in SDK_IT_OUTPUT.
+ * Generation waits for it and fails when it fails; its stderr is part of the
+ * error.
  */
 export function runFormatter(
-  formatter: string,
+  formatter: Formatter,
   output: string,
   env: NodeJS.ProcessEnv,
 ) {
-  const [command, ...args] = formatter.split(' ');
+  const [command, ...args] = formatter;
   execFileSync(command, args, {
     env: { ...env, SDK_IT_OUTPUT: output },
     stdio: ['ignore', 'ignore', 'pipe'],

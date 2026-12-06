@@ -2,8 +2,8 @@ import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
-import { delimiter, join } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import manifest from '@sdk-it/cli/package.json' with { type: 'json' };
@@ -63,7 +63,9 @@ void test.each(
         );
         const spec = join(workspace.path, 'openapi.json');
         const output = join(workspace.path, 'client');
-        const formatter = join(workspace.path, 'formatter.mjs');
+        // A space in the path: the formatter is an argv, never a string to split.
+        const formatter = join(workspace.path, 'my formatter', 'formatter.mjs');
+        await mkdir(dirname(formatter));
         await writeFile(
           spec,
           JSON.stringify({
@@ -126,10 +128,10 @@ writeFileSync('installed.txt', readFileSync('src/formatted.txt', 'utf8'));
             '--output',
             output,
             ...generator.options,
-            '--formatter',
-            exitCode === 'missing'
-              ? join(workspace.path, 'missing-formatter')
-              : `${process.execPath} ${formatter}`,
+            '--',
+            ...(exitCode === 'missing'
+              ? [join(workspace.path, 'missing-formatter')]
+              : [process.execPath, formatter]),
           ],
           {
             cwd: workspace.path,

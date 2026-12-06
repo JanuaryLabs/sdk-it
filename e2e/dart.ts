@@ -186,11 +186,11 @@ for (const { spec, name, flags } of specs) {
     sdkOutput,
     '--name',
     name,
+    ...(flags ?? []),
     // The CLI runs `dart format` on this machine by default, which may have
     // no Dart SDK; the SDK run below formats the code where the SDK is.
-    '--formatter',
+    '--',
     'true',
-    ...(flags ?? []),
   ];
 
   // Generate SDK

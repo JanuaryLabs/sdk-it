@@ -12,6 +12,8 @@ import { loadSpec } from '@sdk-it/spec';
 import { generate } from '@sdk-it/typescript';
 
 import {
+  formatterArgument,
+  formatterOf,
   outputOption,
   parseDotConfig,
   parsePagination,
@@ -42,7 +44,6 @@ export default new Command('typescript')
   )
   .requiredOption('-n, --name <name>', 'Name of the generated client')
   .requiredOption('--package-name <name>', 'npm name of the generated package')
-  .option('--formatter <formatter>', 'Formatter to use for the generated code')
   .option(
     '--install',
     'Install dependencies using npm (only in full mode)',
@@ -70,8 +71,12 @@ export default new Command('typescript')
       .hideHelp(true)
       .makeOptionMandatory(false),
   )
-  .action(async (options: Options) => {
-    await runTypescript(options, process.env.NPM_TOKEN);
+  .addArgument(formatterArgument)
+  .action(async (formatter: string[], options: Options) => {
+    await runTypescript(
+      { ...options, formatter: formatterOf(formatter) },
+      process.env.NPM_TOKEN,
+    );
   });
 
 async function runTypescript(options: Options, npmToken: string | undefined) {

@@ -1,5 +1,8 @@
 import type { PaginationConfig } from '@sdk-it/spec';
 
+/** A formatter command and its arguments, as the words after `--` give them. */
+export type Formatter = readonly [command: string, ...args: string[]];
+
 /**
  * Base interface for all generator options
  */
@@ -17,7 +20,7 @@ export interface BaseGeneratorOptions {
 export interface TypeScriptOptions extends BaseGeneratorOptions {
   packageName: string;
   useTsExtension?: boolean;
-  formatter?: string;
+  formatter?: Formatter;
   install?: boolean;
   defaultFormatter?: boolean;
   readme?: boolean;
@@ -29,13 +32,13 @@ export interface TypeScriptOptions extends BaseGeneratorOptions {
  * Python generator options
  */
 export interface PythonOptions extends BaseGeneratorOptions {
-  formatter?: string;
+  formatter?: Formatter;
 }
 
 /**
  * Dart generator options
  */
 export interface DartOptions extends BaseGeneratorOptions {
-  formatter?: string;
+  formatter?: Formatter;
   pagination?: PaginationConfig | false;
 }

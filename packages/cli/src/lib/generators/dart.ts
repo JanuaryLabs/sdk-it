@@ -5,6 +5,8 @@ import { generate } from '@sdk-it/dart';
 import { loadSpec } from '@sdk-it/spec';
 
 import {
+  formatterArgument,
+  formatterOf,
   outputOption,
   parseDotConfig,
   parsePagination,
@@ -29,9 +31,9 @@ export default new Command('dart')
     'true',
   )
   .option('-v, --verbose', 'Verbose output', false)
-  .option('--formatter <formatter>', 'Formatter to use for the generated code')
-  .action(async (options: Options) => {
-    await runDart(options);
+  .addArgument(formatterArgument)
+  .action(async (formatter: string[], options: Options) => {
+    await runDart({ ...options, formatter: formatterOf(formatter) });
   });
 
 async function runDart(options: Options) {

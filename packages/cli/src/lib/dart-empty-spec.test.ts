@@ -55,8 +55,9 @@ await writeFile(join(process.env.SDK_IT_OUTPUT, 'formatted.txt'), client);
         spec,
         '--output',
         output,
-        '--formatter',
-        `${process.execPath} ${formatter}`,
+        '--',
+        process.execPath,
+        formatter,
       ],
       { cwd: workspace.path, env: process.env, clock: globalThis },
     ).run({ signal: t.signal });
