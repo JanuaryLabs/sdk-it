@@ -33,6 +33,7 @@ import { clientName, refuseTakenNames } from './client-name.ts';
 import backend, {
   clientDeclarations,
   clientDeclaredNames,
+  clientRequestTypeExports,
   clientRuntimeExports,
   clientRuntimeTypeExports,
 } from './client.ts';
@@ -131,7 +132,10 @@ export async function renderModule(
     client: clientDeclarations(client, moduleReferences, '__routes'),
     clientNames: clientDeclaredNames(name),
     runtimeExports: clientRuntimeExports,
-    runtimeTypeExports: clientRuntimeTypeExports(client),
+    runtimeTypeExports: [
+      ...clientRequestTypeExports,
+      ...clientRuntimeTypeExports(client),
+    ],
   });
   return {
     text,

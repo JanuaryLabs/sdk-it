@@ -69,6 +69,12 @@ export function clientDeclaredNames(name: string) {
 /** The runtime functions the SDK root exports from the client module. */
 export const clientRuntimeExports = ['prepare', 'request'];
 
+/**
+ * The client types the SDK root exports, so code that returns request()'s
+ * promise from another package can name its type in emitted declarations.
+ */
+export const clientRequestTypeExports = ['RequestPromise'];
+
 /** The runtime types the SDK root exports when the spec names security schemes. */
 export function clientRuntimeTypeExports(spec: ClientSpec) {
   return credentialSchemas(spec).length > 0 ? securityTypeExports : [];
@@ -123,6 +129,7 @@ export const clientFileBindings = [
   ...[...aliased].map((name) => `__${name}`),
   ...credentialSchemaNames,
   ...clientRuntimeExports,
+  ...clientRequestTypeExports,
 ];
 const clientFileReferences: References = {
   ...fileReferences('outputs'),
@@ -149,6 +156,7 @@ ${typeExports.map((type) => `  ${type},`).join('\n')}
       : ''
   }
 export { ${clientRuntimeExports.join(', ')} } from './http/${makeImport('client')}';
+export type { ${clientRequestTypeExports.join(', ')} } from './http/${makeImport('client')}';
 
 ${clientDeclarations(spec, clientFileReferences, '__schemas')}`;
 };

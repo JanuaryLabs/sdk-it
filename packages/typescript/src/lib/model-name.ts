@@ -1,7 +1,7 @@
 import { pascalcase } from '@sdk-it/core';
 import { sanitizeTag } from '@sdk-it/spec';
 
-import { clientExports } from './client.ts';
+import { clientExports, clientRequestTypeExports } from './client.ts';
 import { runtimeRootExports } from './root-exports.ts';
 import { securityTypeExports } from './security.ts';
 
@@ -15,6 +15,7 @@ export function createModelNamer(clientName: string): ModelNamer {
   const reserved = new Set([
     ...runtimeRootExports.map(({ name }) => name),
     ...securityTypeExports,
+    ...clientRequestTypeExports,
     ...clientExports(clientName),
   ]);
   const owners = new Map<string, string>();
