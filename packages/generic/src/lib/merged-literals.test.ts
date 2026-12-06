@@ -286,3 +286,49 @@ void types;`,
     JSON.stringify(schema),
   );
 });
+
+test('a type parameter inferred from a union argument documents every member literal', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `class A { toJSON() { return { kind: 'a' }; } }
+class B { toJSON() { return { kind: 'b' }; } }
+function pick<Json>(result: { toJSON(): Json }): Json {
+  return result.toJSON();
+}
+app.get('/pick', validate(() => ({})), (c) => {
+  const reading: A | B = c.req.query('b') === undefined ? new A() : new B();
+  return c.json(pick(reading));
+});`,
+    ['/pick', '/pick?b=1'],
+    `const value = await client.request('GET /pick', {});
+const kinds: (typeof value.kind)[] = ['a', 'b'];
+void kinds;`,
+  );
+
+  assert.deepEqual(responses, [{ kind: 'a' }, { kind: 'b' }]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});
+
+test('a type parameter inferred from one non-union argument keeps its literal', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `class A { toJSON() { return { kind: 'a' }; } }
+function pick<Json>(result: { toJSON(): Json }): Json {
+  return result.toJSON();
+}
+app.get('/single', validate(() => ({})), (c) => c.json(pick(new A())));`,
+    ['/single'],
+    `const value = await client.request('GET /single', {});
+const kind: 'a' = value.kind;
+void kind;`,
+  );
+
+  assert.deepEqual(responses, [{ kind: 'a' }]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});

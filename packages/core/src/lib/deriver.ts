@@ -237,6 +237,14 @@ export class TypeDeriver {
   private readonly instantiationNames = new Map<number, string>();
   /** The functions whose returns are being read, so a recursive call is read by its type. */
   readonly #following = new Set<Node>();
+  /**
+   * The argument each parameter of a followed generic function is bound to,
+   * by the parameter's symbol id, with whether the caller read only flows.
+   */
+  readonly #arguments = new Map<
+    number,
+    { argument: Expression; strict: boolean }
+  >();
   /** The ids of the members the global Error declares (name, message, stack, cause). */
   readonly #errorMembers: ReadonlySet<number>;
   /** `types`: a TypeScript type name and the JSON Schema written in its place, added onto the defaults. */
@@ -514,8 +522,11 @@ export class TypeDeriver {
     if (!isPropertyAccessExpression(node.expression)) {
       return undefined;
     }
-    const receiver = this.checker.getTypeAtLocation(node.expression.expression);
-    if (!receiver.isUnionType()) {
+    const receiver = this.checker.getTypeAtLocation(
+      this.binding(node.expression.expression)?.argument ??
+        node.expression.expression,
+    );
+    if (!receiver.isUnionType() || this.mentionsTypeVariable(receiver)) {
       return undefined;
     }
     let optional = false;
@@ -551,29 +562,53 @@ export class TypeDeriver {
    * returns, a method on a union receiver, or the initializer of a const it
    * names. TypeScript merges object literals that widen to one type, so
    * only the expressions keep each literal. Undefined when no flow is
-   * followed, and the expression's type stands.
+   * followed, and the expression's type stands. `strict` holds in a
+   * followed generic body, where every nested value must be a flow too,
+   * since anything else is typed by unbound type parameters; a parameter
+   * bound to the call's argument reads that argument.
    */
-  private flowValue(expression: Expression): unknown {
+  private flowValue(expression: Expression, strict: boolean): unknown {
     const value = skipParentheses(expression);
     if (isConditionalExpression(value)) {
-      return serializeUnion(
-        [
-          this.serializeNode(value.whenTrue),
-          this.serializeNode(value.whenFalse),
-        ],
-        false,
+      const branches = [value.whenTrue, value.whenFalse].map((branch) =>
+        strict ? this.flowValue(branch, true) : this.serializeNode(branch),
       );
+      return branches.includes(undefined)
+        ? undefined
+        : serializeUnion(branches, false);
     }
     if (isCallExpression(value)) {
       return (
         this.serializeUnionReceiverCall(value) ??
-        this.serializeReturnedValues(value) ??
-        this.serializeCallbackReturns(value)
+        this.serializeReturnedValues(value, strict) ??
+        this.serializeCallbackReturns(value, strict)
       );
     }
-    return isIdentifier(value)
-      ? this.flowOfBinding(this.checker.getSymbolAtLocation(value), value)
+    if (!isIdentifier(value)) {
+      return undefined;
+    }
+    const binding = this.binding(value);
+    if (!binding) {
+      return this.flowOfBinding(
+        this.checker.getSymbolAtLocation(value),
+        value,
+        strict,
+      );
+    }
+    return binding.strict
+      ? this.flowValue(binding.argument, true)
+      : this.serializeNode(binding.argument);
+  }
+
+  /** The argument that `expression`, a parameter of a followed generic function, is bound to. */
+  private binding(
+    expression: Expression,
+  ): { argument: Expression; strict: boolean } | undefined {
+    const value = skipParentheses(expression);
+    const symbol = isIdentifier(value)
+      ? this.checker.getSymbolAtLocation(value)
       : undefined;
+    return symbol && this.#arguments.get(symbol.id);
   }
 
   /**
@@ -581,7 +616,11 @@ export class TypeDeriver {
    * `location`: undefined for a binding with a declared type, or one the code
    * narrowed at `location`, whose type stands.
    */
-  private flowOfBinding(symbol: TsSymbol | undefined, location: Node): unknown {
+  private flowOfBinding(
+    symbol: TsSymbol | undefined,
+    location: Node,
+    strict: boolean,
+  ): unknown {
     const declaration = declarationOf(symbol);
     if (
       !declaration ||
@@ -595,19 +634,24 @@ export class TypeDeriver {
     ) {
       return undefined;
     }
-    return this.flowValue(declaration.initializer);
+    return this.flowValue(declaration.initializer, strict);
   }
 
   /**
    * What a call to a function of the program returns: each value its body
    * returns, serialized on its own. TypeScript merges returned object
    * literals that widen to one type, so the call's type can hold one
-   * return's literals for all of them. A function with a declared return
-   * type, a return type that names a type variable (its own or its
-   * class's), an async or generator body, a return of nothing or a
-   * recursive call is read by its type.
+   * return's literals for all of them. A generic function (its return type
+   * names a type variable, its own or its class's) is followed only through
+   * flows, with each parameter bound to the call's argument, since anything
+   * else in its body is typed by unbound type parameters. A function with a
+   * declared return type that names no type variable, an async or generator
+   * body, a return of nothing or a recursive call is read by its type.
    */
-  private serializeReturnedValues(call: CallExpression): unknown {
+  private serializeReturnedValues(
+    call: CallExpression,
+    strict: boolean,
+  ): unknown {
     const callee = isPropertyAccessExpression(call.expression)
       ? call.expression.name
       : call.expression;
@@ -625,18 +669,20 @@ export class TypeDeriver {
       !declaration ||
       !isFunctionLikeDeclaration(declaration) ||
       !declaration.body ||
-      declaration.type ||
       declaration.asteriskToken ||
       declaration.modifiers?.some(
         (modifier) => modifier.kind === SyntaxKind.AsyncKeyword,
       ) ||
-      this.#following.has(declaration) ||
-      this.mentionsTypeVariable(
-        this.checker.getReturnTypeOfSignature(
-          this.checker.getSignatureFromDeclaration(declaration),
-        ),
-      )
+      this.#following.has(declaration)
     ) {
+      return undefined;
+    }
+    const generic = this.mentionsTypeVariable(
+      this.checker.getReturnTypeOfSignature(
+        this.checker.getSignatureFromDeclaration(declaration),
+      ),
+    );
+    if (declaration.type && !generic) {
       return undefined;
     }
     const called = this.checker.getTypeAtLocation(call);
@@ -652,14 +698,35 @@ export class TypeDeriver {
     if (!returned) {
       return undefined;
     }
+    const bound: number[] = [];
+    if (generic) {
+      for (const [index, parameter] of declaration.parameters.entries()) {
+        const argument = call.arguments[index];
+        const symbol = isIdentifier(parameter.name)
+          ? this.checker.getSymbolAtLocation(parameter.name)
+          : undefined;
+        if (symbol && argument && !parameter.dotDotDotToken) {
+          this.#arguments.set(symbol.id, { argument, strict });
+          bound.push(symbol.id);
+        }
+      }
+    }
     this.#following.add(declaration);
     try {
       const values = returned.map((expression) =>
-        this.serializeNode(expression),
+        generic
+          ? this.flowValue(expression, true)
+          : this.serializeNode(expression),
       );
+      if (values.includes(undefined)) {
+        return undefined;
+      }
       return values.length === 1 ? values[0] : serializeUnion(values, false);
     } finally {
       this.#following.delete(declaration);
+      for (const id of bound) {
+        this.#arguments.delete(id);
+      }
     }
   }
 
@@ -671,7 +738,10 @@ export class TypeDeriver {
    * one candidate, and an object literal that spreads a value cannot split a
    * spread union as the checker does, so for either the call's type stands.
    */
-  private serializeCallbackReturns(call: CallExpression): unknown {
+  private serializeCallbackReturns(
+    call: CallExpression,
+    strict: boolean,
+  ): unknown {
     const target = this.checker.getResolvedSignature(call).getTarget();
     if (!target) {
       return undefined;
@@ -735,8 +805,13 @@ export class TypeDeriver {
       return undefined;
     }
     const values = expressions.map((expression) =>
-      this.serializeNode(expression),
+      strict
+        ? this.flowValue(expression, true)
+        : this.serializeNode(expression),
     );
+    if (values.includes(undefined)) {
+      return undefined;
+    }
     const value =
       values.length === 1 ? values[0] : serializeUnion(values, false);
     return element.id === returned.id
@@ -1331,7 +1406,7 @@ export class TypeDeriver {
           serialized: this.serialize(this.typeOfExpression(value), 'all'),
         };
       }
-      const flowed = this.flowValue(value);
+      const flowed = this.flowValue(value, false);
       return flowed === undefined
         ? { type: this.typeOfExpression(initializer) }
         : { serialized: flowed };
@@ -1463,6 +1538,7 @@ export class TypeDeriver {
           const flowed = this.flowOfBinding(
             this.checker.getShorthandAssignmentValueSymbol(prop),
             prop.name,
+            false,
           );
           const type = this.typeOfShorthand(prop);
           if (flowed !== undefined) {
@@ -1528,7 +1604,7 @@ export class TypeDeriver {
     if (isExpression(node) && this.listsConstExpression(node)) {
       return this.serialize(this.typeOfExpression(node), 'all');
     }
-    const flowed = isExpression(node) ? this.flowValue(node) : undefined;
+    const flowed = isExpression(node) ? this.flowValue(node, false) : undefined;
     if (flowed !== undefined) {
       return flowed;
     }
