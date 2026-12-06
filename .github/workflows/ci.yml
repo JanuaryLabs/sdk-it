@@ -7,8 +7,8 @@ on:
     branches: [main]
 
 # A new push to a pull request replaces its run. On main every commit keeps its
-# own run, even when it is run again: release.yml releases a commit only after
-# CI passes for it.
+# own run, even when it is run again. CI only reports: release.yml releases
+# each push to main without waiting for it (zukhruf's root ADR 0007).
 concurrency:
   group: ${{ github.workflow }}-${{ case(github.event_name == 'pull_request', github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
