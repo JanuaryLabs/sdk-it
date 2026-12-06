@@ -6,8 +6,8 @@ import {
 import { API, SymbolFlags } from '@typescript/native/sync';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { registerHooks } from 'node:module';
 import { join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -1001,7 +1001,7 @@ export { uploaded, downloaded, logs, listen, events };
   assert.deepEqual(await ticks.next(), { done: false, value: '/events' });
 });
 
-void test('renderModule writes nothing and reads nothing outside the repository', async () => {
+void test('renderModule writes nothing and reads nothing outside the repository', async (t) => {
   const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
   // The code it loads is the repository and the install its node_modules
   // links to, which can live elsewhere: a pre-push snapshot links each
@@ -1017,7 +1017,7 @@ void test('renderModule writes nothing and reads nothing outside the repository'
     process.stdout.write(String(text.includes('export function createPets(')));
   `;
 
-  const result = spawnSync(
+  const result = await new Command(
     process.execPath,
     [
       '--permission',
@@ -1027,9 +1027,9 @@ void test('renderModule writes nothing and reads nothing outside the repository'
       '--eval',
       script,
     ],
-    { cwd: workingFolder.path, encoding: 'utf8' },
-  );
+    { cwd: workingFolder.path, env: process.env, clock: globalThis },
+  ).run({ signal: t.signal });
 
-  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(result.stdout, 'true');
 });

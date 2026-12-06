@@ -1,7 +1,7 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,7 @@ void test.each([false, true], (verbose) =>
   test.each(
     ['success', 'failure', 'cannot-start', 'disabled'] as const,
     (outcome) =>
-      test(`TypeScript default formatter ${outcome}, verbose=${verbose}`, async () => {
+      test(`TypeScript default formatter ${outcome}, verbose=${verbose}`, async (t) => {
         await using workspace = await new TemporaryFiles().directory(
           'sdk-it-default-formatter-',
         );
@@ -64,7 +64,7 @@ writeFileSync('installed.txt', existsSync('src/formatted.txt') ? readFileSync('s
           { mode: 0o755 },
         );
 
-        const result = spawnSync(
+        const result = await new Command(
           process.execPath,
           [
             fileURLToPath(
@@ -93,14 +93,13 @@ writeFileSync('installed.txt', existsSync('src/formatted.txt') ? readFileSync('s
           {
             cwd: workspace.path,
             env: { ...process.env, PATH: workspace.path },
-            encoding: 'utf8',
+            clock: globalThis,
           },
-        );
+        ).run({ signal: t.signal });
 
-        assert.equal(result.error, undefined);
-        assert.equal(result.signal, null);
+        assert.equal(result.signal, undefined);
         if (outcome === 'success' || outcome === 'disabled') {
-          assert.equal(result.status, 0, result.stderr);
+          assert.equal(result.exitCode, 0, result.stderr);
           assert.equal(
             await readFile(join(output, 'installed.txt'), 'utf8'),
             outcome === 'success' ? 'formatted' : 'unformatted',
@@ -122,7 +121,7 @@ writeFileSync('installed.txt', existsSync('src/formatted.txt') ? readFileSync('s
           }
         } else {
           assert.notEqual(
-            result.status,
+            result.exitCode,
             0,
             'formatter errors must fail generation',
           );

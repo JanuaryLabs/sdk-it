@@ -1,6 +1,6 @@
+import { Command } from '@zukhruf/process';
 import { notInstalled } from '@zukhruf/testing/preload';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { findPackageJSON } from 'node:module';
 import { test } from 'node:test';
@@ -26,8 +26,8 @@ test('@sdk-it/hono/runtime does not require compiler dependencies', async () => 
   assert.equal(core.peerDependenciesMeta['openapi3-ts'].optional, true);
 });
 
-test('@sdk-it/hono/runtime and @sdk-it/core load without the TypeScript compiler', () => {
-  const result = spawnSync(
+test('@sdk-it/hono/runtime and @sdk-it/core load without the TypeScript compiler', async (t) => {
+  const result = await new Command(
     process.execPath,
     [
       '--import',
@@ -36,8 +36,8 @@ test('@sdk-it/hono/runtime and @sdk-it/core load without the TypeScript compiler
       '-e',
       "await import('@sdk-it/hono/runtime'); await import('@sdk-it/core');",
     ],
-    { encoding: 'utf8' },
-  );
+    { env: process.env, clock: globalThis },
+  ).run({ signal: t.signal });
 
-  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
 });

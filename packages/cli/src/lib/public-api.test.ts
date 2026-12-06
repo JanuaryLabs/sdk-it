@@ -1,7 +1,6 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -340,21 +339,18 @@ app.get(
   return project;
 }
 
-test('importing @sdk-it/cli does not run the command-line interface', () => {
-  const result = spawnSync(
+test('importing @sdk-it/cli does not run the command-line interface', async (t) => {
+  const result = await new Command(
     process.execPath,
     [
       '--input-type=module',
       '--eval',
       `import('@sdk-it/cli').then(({ defineConfig, generateProject }) => console.log(JSON.stringify({ defineConfig: typeof defineConfig, generateProject: typeof generateProject })))`,
     ],
-    {
-      cwd: process.cwd(),
-      encoding: 'utf8',
-    },
-  );
+    { cwd: process.cwd(), env: process.env, clock: globalThis },
+  ).run({ signal: t.signal });
 
-  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(
     result.stdout.trim(),
     '{"defineConfig":"function","generateProject":"function"}',
@@ -375,7 +371,7 @@ test('generateProject creates a client from a Hono TypeScript project', async ()
   assert.match(endpoint, /"GET \/books"/);
 });
 
-test('generated project client is directly importable by Node.js', async () => {
+test('generated project client is directly importable by Node.js', async (t) => {
   await using project = await createHonoWorkspace();
   await using consumer = await new TemporaryFiles().directory(
     'sdk-it-client-consumer-',
@@ -411,17 +407,17 @@ test('generated project client is directly importable by Node.js', async () => {
     join(consumer.path, 'node_modules', '@acme', 'books-client'),
   );
 
-  const result = spawnSync(
+  const result = await new Command(
     process.execPath,
     [
       '--input-type=module',
       '--eval',
       `import('@acme/books-client').then(({ createBooks }) => console.log(typeof createBooks))`,
     ],
-    { cwd: consumer.path, encoding: 'utf8' },
-  );
+    { cwd: consumer.path, env: process.env, clock: globalThis },
+  ).run({ signal: t.signal });
 
-  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(result.stdout.trim(), 'function');
 });
 
@@ -613,7 +609,7 @@ export default defineConfig({
   assert.equal(manifest.exports['.'].import, './dist/index.js');
 });
 
-test('sdk-it init --name --project initializes a nested backend client workspace', async () => {
+test('sdk-it init --name --project initializes a nested backend client workspace', async (t) => {
   await using monorepo = await workspaceDirectory('sdk-it-monorepo-');
   const workspace = monorepo.path;
   const project = join(workspace, 'apps', 'api');
@@ -668,10 +664,13 @@ app.get(
     ),
   );
   writeFileSync(join(workspace, '.gitignore'), '.sdk-it/\n');
-  assert.equal(
-    spawnSync('git', ['init', '--quiet'], { cwd: workspace }).status,
-    0,
-  );
+  const git = (...args: string[]) =>
+    new Command('git', args, {
+      cwd: workspace,
+      env: process.env,
+      clock: globalThis,
+    }).run({ signal: t.signal });
+  assert.equal((await git('init', '--quiet')).exitCode, 0);
 
   const result = await runCli(
     workspace,
@@ -748,21 +747,13 @@ apps/api/.sdk-it/*
   assert.equal(existsSync(join(workspace, 'sdk-it.config.ts')), false);
   writeFileSync(join(project, '.sdk-it', 'generated.ts'), 'generated');
   assert.equal(
-    spawnSync(
-      'git',
-      ['check-ignore', '--quiet', 'apps/api/.sdk-it/generated.ts'],
-      {
-        cwd: workspace,
-      },
-    ).status,
+    (await git('check-ignore', '--quiet', 'apps/api/.sdk-it/generated.ts'))
+      .exitCode,
     0,
   );
   assert.equal(
-    spawnSync(
-      'git',
-      ['check-ignore', '--quiet', 'apps/api/.sdk-it/package.json'],
-      { cwd: workspace },
-    ).status,
+    (await git('check-ignore', '--quiet', 'apps/api/.sdk-it/package.json'))
+      .exitCode,
     1,
   );
 

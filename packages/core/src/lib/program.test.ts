@@ -1,12 +1,11 @@
 import { API } from '@typescript/native/sync';
 import { TemporaryFiles } from '@zukhruf/fs';
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, symlink } from 'node:fs/promises';
 import { findPackageJSON } from 'node:module';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
-import { promisify } from 'node:util';
 
 import {
   openAnalysisProject,
@@ -14,37 +13,29 @@ import {
   sourceFiles,
 } from '@sdk-it/core/program.js';
 
-const execFileAsync = promisify(execFile);
 const compiler = findPackageJSON('@typescript/native', import.meta.url);
 assert.ok(compiler, '@typescript/native resolves from this test');
 const tsc = join(dirname(compiler), 'bin/tsc');
 
-async function writeProject(files: Record<string, string>) {
-  await using pending = new AsyncDisposableStack();
-  const workspace = pending.use(
-    await new TemporaryFiles().directory('sdk-it-program-test-'),
-  );
-  for (const [file, content] of Object.entries(files)) {
-    await mkdir(dirname(join(workspace.path, file)), { recursive: true });
-    await writeFile(join(workspace.path, file), content);
-  }
-  pending.move();
-  return workspace;
-}
-
 describe('preEmitDiagnostics', () => {
   test('reports every diagnostic exactly once', async () => {
-    await using workspace = await writeProject({
-      'tsconfig.json': JSON.stringify({
-        compilerOptions: {
-          strict: true,
-          emitDeclarationOnly: true,
-          notAnOption: true,
+    await using workspace = await new TemporaryFiles().directory(
+      'sdk-it-program-test-',
+      {
+        files: {
+          'tsconfig.json': JSON.stringify({
+            compilerOptions: {
+              strict: true,
+              emitDeclarationOnly: true,
+              notAnOption: true,
+            },
+            include: ['src'],
+          }),
+          'src/index.ts':
+            'let target = { a: 1 };\ndelete target;\nexport {};\n',
         },
-        include: ['src'],
-      }),
-      'src/index.ts': 'let target = { a: 1 };\ndelete target;\nexport {};\n',
-    });
+      },
+    );
     const dir = workspace.path;
     using api = new API();
     const parsed = api.parseConfigFile(join(dir, 'tsconfig.json'));
@@ -60,12 +51,17 @@ describe('preEmitDiagnostics', () => {
 
 describe('openAnalysisProject', () => {
   test('rejects a tsconfig that does not parse and names it', async () => {
-    await using workspace = await writeProject({
-      'tsconfig.json': JSON.stringify({
-        compilerOptions: { notAnOption: true },
-      }),
-      'index.ts': 'export {};\n',
-    });
+    await using workspace = await new TemporaryFiles().directory(
+      'sdk-it-program-test-',
+      {
+        files: {
+          'tsconfig.json': JSON.stringify({
+            compilerOptions: { notAnOption: true },
+          }),
+          'index.ts': 'export {};\n',
+        },
+      },
+    );
     const dir = workspace.path;
     assert.throws(
       () => openAnalysisProject(join(dir, 'tsconfig.json')),
@@ -78,31 +74,36 @@ describe('openAnalysisProject', () => {
   });
 
   test('resolves packages through their @sdk-it/source export condition', async () => {
-    await using workspace = await writeProject({
-      'tsconfig.json': JSON.stringify({
-        compilerOptions: {
-          module: 'esnext',
-          moduleResolution: 'bundler',
-          strict: true,
+    await using workspace = await new TemporaryFiles().directory(
+      'sdk-it-program-test-',
+      {
+        files: {
+          'tsconfig.json': JSON.stringify({
+            compilerOptions: {
+              module: 'esnext',
+              moduleResolution: 'bundler',
+              strict: true,
+            },
+            include: ['src'],
+          }),
+          'src/main.ts':
+            "import { fromSource } from 'lib';\nexport { fromSource };\n",
+          'node_modules/lib/package.json': JSON.stringify({
+            name: 'lib',
+            exports: {
+              '.': {
+                '@sdk-it/source': './src/index.ts',
+                types: './dist/index.d.ts',
+                default: './dist/index.js',
+              },
+            },
+          }),
+          'node_modules/lib/src/index.ts': 'export const fromSource = 1;\n',
+          'node_modules/lib/dist/index.d.ts':
+            'export declare const fromDeclarations: number;\n',
         },
-        include: ['src'],
-      }),
-      'src/main.ts':
-        "import { fromSource } from 'lib';\nexport { fromSource };\n",
-      'node_modules/lib/package.json': JSON.stringify({
-        name: 'lib',
-        exports: {
-          '.': {
-            '@sdk-it/source': './src/index.ts',
-            types: './dist/index.d.ts',
-            default: './dist/index.js',
-          },
-        },
-      }),
-      'node_modules/lib/src/index.ts': 'export const fromSource = 1;\n',
-      'node_modules/lib/dist/index.d.ts':
-        'export declare const fromDeclarations: number;\n',
-    });
+      },
+    );
     const dir = workspace.path;
     using project = openAnalysisProject(join(dir, 'tsconfig.json'));
 
@@ -114,39 +115,46 @@ describe('openAnalysisProject', () => {
     );
   });
 
-  test('reads a referenced package as source when the tsconfig path goes through a symlink', async () => {
+  test('reads a referenced package as source when the tsconfig path goes through a symlink', async (t) => {
     const compilerOptions = {
       module: 'esnext',
       moduleResolution: 'bundler',
       strict: true,
       skipLibCheck: true,
     };
-    await using workspace = await writeProject({
-      'tsconfig.json': JSON.stringify({
-        compilerOptions,
-        include: ['src'],
-        references: [{ path: './packages/runs' }],
-      }),
-      'src/main.ts': "import { ensureRun } from '@ws/runs';\nensureRun();\n",
-      'packages/runs/package.json': JSON.stringify({
-        name: '@ws/runs',
-        type: 'module',
-        exports: {
-          '.': { types: './dist/index.d.ts', default: './dist/index.js' },
+    await using workspace = await new TemporaryFiles().directory(
+      'sdk-it-program-test-',
+      {
+        files: {
+          'tsconfig.json': JSON.stringify({
+            compilerOptions,
+            include: ['src'],
+            references: [{ path: './packages/runs' }],
+          }),
+          'src/main.ts':
+            "import { ensureRun } from '@ws/runs';\nensureRun();\n",
+          'packages/runs/package.json': JSON.stringify({
+            name: '@ws/runs',
+            type: 'module',
+            exports: {
+              '.': { types: './dist/index.d.ts', default: './dist/index.js' },
+            },
+          }),
+          'packages/runs/tsconfig.json': JSON.stringify({
+            compilerOptions: {
+              ...compilerOptions,
+              composite: true,
+              declaration: true,
+              rootDir: 'src',
+              outDir: 'dist',
+            },
+            include: ['src'],
+          }),
+          'packages/runs/src/index.ts':
+            'export function ensureRun(): void {}\n',
         },
-      }),
-      'packages/runs/tsconfig.json': JSON.stringify({
-        compilerOptions: {
-          ...compilerOptions,
-          composite: true,
-          declaration: true,
-          rootDir: 'src',
-          outDir: 'dist',
-        },
-        include: ['src'],
-      }),
-      'packages/runs/src/index.ts': 'export function ensureRun(): void {}\n',
-    });
+      },
+    );
     const dir = workspace.path;
     await using links = await new TemporaryFiles().directory(
       'sdk-it-program-link-',
@@ -158,11 +166,12 @@ describe('openAnalysisProject', () => {
       'dir',
     );
     // The app imports the built declarations, as after the monorepo's build.
-    await execFileAsync(process.execPath, [
-      tsc,
-      '--build',
-      join(dir, 'packages/runs'),
-    ]);
+    const build = await new Command(
+      process.execPath,
+      [tsc, '--build', join(dir, 'packages/runs')],
+      { env: process.env, clock: globalThis },
+    ).run({ signal: t.signal });
+    assert.equal(build.exitCode, 0, build.output);
     const link = join(links.path, 'workspace');
     await symlink(dir, link, 'dir');
 
@@ -194,12 +203,17 @@ describe('openAnalysisProject', () => {
   });
 
   test('names the tsconfig as the caller passed it when it does not parse', async () => {
-    await using workspace = await writeProject({
-      'tsconfig.json': JSON.stringify({
-        compilerOptions: { notAnOption: true },
-      }),
-      'index.ts': 'export {};\n',
-    });
+    await using workspace = await new TemporaryFiles().directory(
+      'sdk-it-program-test-',
+      {
+        files: {
+          'tsconfig.json': JSON.stringify({
+            compilerOptions: { notAnOption: true },
+          }),
+          'index.ts': 'export {};\n',
+        },
+      },
+    );
     const dir = workspace.path;
     await using links = await new TemporaryFiles().directory(
       'sdk-it-program-link-',
@@ -217,14 +231,19 @@ describe('openAnalysisProject', () => {
 
 describe('sourceFiles', () => {
   test('yields the program source files without declaration files', async () => {
-    await using workspace = await writeProject({
-      'tsconfig.json': JSON.stringify({
-        compilerOptions: { strict: true },
-        include: ['src'],
-      }),
-      'src/routes.ts': 'export const routes = 1;\n',
-      'src/env.d.ts': 'declare const ENV: string;\n',
-    });
+    await using workspace = await new TemporaryFiles().directory(
+      'sdk-it-program-test-',
+      {
+        files: {
+          'tsconfig.json': JSON.stringify({
+            compilerOptions: { strict: true },
+            include: ['src'],
+          }),
+          'src/routes.ts': 'export const routes = 1;\n',
+          'src/env.d.ts': 'declare const ENV: string;\n',
+        },
+      },
+    );
     const dir = workspace.path;
     using project = openAnalysisProject(join(dir, 'tsconfig.json'));
 

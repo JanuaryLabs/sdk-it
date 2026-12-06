@@ -53,6 +53,7 @@
     }
   },
   "devDependencies": {
-    "@zukhruf/parameterized-test": "^0.8.375"
+    "@zukhruf/parameterized-test": "^0.8.375",
+    "@zukhruf/process": "^0.8.375"
   }
 }

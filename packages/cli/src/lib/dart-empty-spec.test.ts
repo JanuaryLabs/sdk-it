@@ -1,7 +1,7 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import manifest from '@sdk-it/cli/package.json' with { type: 'json' };
 
 void test.each(['new', 'nested', 'existing'] as const, (directory) =>
-  test(`Dart CLI generates and formats an empty SDK with ${directory} output directory`, async () => {
+  test(`Dart CLI generates and formats an empty SDK with ${directory} output directory`, async (t) => {
     await using workspace = await new TemporaryFiles().directory(
       'sdk-it-cli-dart-empty-',
     );
@@ -38,7 +38,7 @@ await writeFile(join(process.env.SDK_IT_OUTPUT, 'formatted.txt'), client);
 `,
     );
 
-    const result = spawnSync(
+    const result = await new Command(
       process.execPath,
       [
         fileURLToPath(
@@ -58,12 +58,11 @@ await writeFile(join(process.env.SDK_IT_OUTPUT, 'formatted.txt'), client);
         '--formatter',
         `${process.execPath} ${formatter}`,
       ],
-      { cwd: workspace.path, encoding: 'utf8', timeout: 30_000 },
-    );
+      { cwd: workspace.path, env: process.env, clock: globalThis },
+    ).run({ signal: t.signal });
 
-    assert.equal(result.error, undefined);
-    assert.equal(result.signal, null);
-    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.signal, undefined);
+    assert.equal(result.exitCode, 0, result.stderr);
     assert.match(
       await readFile(join(output, 'lib', 'formatted.txt'), 'utf8'),
       /class Empty/,

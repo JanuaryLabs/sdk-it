@@ -1,7 +1,7 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -93,7 +93,7 @@ function sourceFiles(dir: string) {
   );
 }
 
-test('render reads and writes nothing outside the code it loads', async () => {
+test('render reads and writes nothing outside the code it loads', async (t) => {
   // The code it loads is the repository and the install its node_modules
   // links to, which can live elsewhere: a pre-push snapshot links each
   // package to the repository's own install.
@@ -112,7 +112,7 @@ test('render reads and writes nothing outside the code it loads', async () => {
     process.stdout.write(String(Object.keys(files).length));
   `;
 
-  const result = spawnSync(
+  const result = await new Command(
     process.execPath,
     [
       '--permission',
@@ -122,10 +122,10 @@ test('render reads and writes nothing outside the code it loads', async () => {
       '--eval',
       script,
     ],
-    { cwd: workingFolder.path, encoding: 'utf8' },
-  );
+    { cwd: workingFolder.path, env: process.env, clock: globalThis },
+  ).run({ signal: t.signal });
 
-  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(Number(result.stdout) > 0, result.stdout);
 });
 

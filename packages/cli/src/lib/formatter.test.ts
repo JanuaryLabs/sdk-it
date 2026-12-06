@@ -1,7 +1,7 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,7 +57,7 @@ void test.each(
   ] as const,
   (generator) =>
     test.each([0, 7, 'missing'] as const, (exitCode) =>
-      test(`${generator.name} CLI handles custom formatter result ${exitCode}`, async () => {
+      test(`${generator.name} CLI handles custom formatter result ${exitCode}`, async (t) => {
         await using workspace = await new TemporaryFiles().directory(
           'sdk-it-formatter-',
         );
@@ -108,7 +108,7 @@ writeFileSync('installed.txt', readFileSync('src/formatted.txt', 'utf8'));
           { mode: 0o755 },
         );
 
-        const result = spawnSync(
+        const result = await new Command(
           process.execPath,
           [
             fileURLToPath(
@@ -137,14 +137,13 @@ writeFileSync('installed.txt', readFileSync('src/formatted.txt', 'utf8'));
               ...process.env,
               PATH: `${workspace.path}${delimiter}${process.env.PATH}`,
             },
-            encoding: 'utf8',
+            clock: globalThis,
           },
-        );
+        ).run({ signal: t.signal });
 
-        assert.equal(result.error, undefined);
-        assert.equal(result.signal, null);
+        assert.equal(result.signal, undefined);
         if (exitCode === 0) {
-          assert.equal(result.status, 0, result.stderr);
+          assert.equal(result.exitCode, 0, result.stderr);
           assert.equal(
             await readFile(
               join(output, generator.formattedDirectory, 'formatted.txt'),
@@ -159,7 +158,7 @@ writeFileSync('installed.txt', readFileSync('src/formatted.txt', 'utf8'));
             );
         } else {
           assert.notEqual(
-            result.status,
+            result.exitCode,
             0,
             'formatter failure must fail generation',
           );
