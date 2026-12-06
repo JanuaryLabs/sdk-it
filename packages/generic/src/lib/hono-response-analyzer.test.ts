@@ -1057,12 +1057,9 @@ app.get('/user', validate(() => ({})), async (c) => {
         '415',
       ]);
       const { schema } = responses['200'].content['application/json'];
-      assert.ok(schema.allOf, 'Should have allOf');
-      assert.equal(schema.allOf.length, 2);
-      const allRequired = schema.allOf.flatMap(
-        (part: { required?: string[] }) => part.required ?? [],
-      );
-      assert.deepStrictEqual(allRequired.toSorted(), [
+      assert.equal(schema.allOf, undefined);
+      assert.equal(schema.additionalProperties, false);
+      assert.deepStrictEqual(schema.required.toSorted(), [
         'createdAt',
         'id',
         'phoneNumber',

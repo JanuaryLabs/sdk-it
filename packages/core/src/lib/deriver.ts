@@ -285,6 +285,27 @@ export class TypeDeriver {
   }
 
   /**
+   * Whether `type` intersects plain object types only, which TypeScript
+   * reads as one object with every member's properties: an allOf of closed
+   * objects would admit no value. A class instance (its JSON is what toJSON
+   * gives), a function or a primitive brand (string & { __brand }) keeps the
+   * intersection.
+   */
+  private intersectsObjects(type: Type): boolean {
+    return (
+      type.isIntersectionType() &&
+      type
+        .getTypes()
+        .every(
+          (member) =>
+            member.isObjectType() &&
+            (member.objectFlags & ObjectFlags.Class) === 0 &&
+            member.getCallSignatures().length === 0,
+        )
+    );
+  }
+
+  /**
    * A function or class value: JSON.stringify drops it as a member and writes
    * nothing for it alone. An optional one (`fn?: () => void`) is a union with
    * undefined and is dropped the same way.
@@ -1124,7 +1145,7 @@ export class TypeDeriver {
         [$types]: ['null'],
       };
     }
-    if (type.isIntersectionType()) {
+    if (type.isIntersectionType() && !this.intersectsObjects(type)) {
       let optional: boolean | undefined;
       const types: any[] = [];
       for (const intersectionType of type.getTypes()) {
@@ -1226,7 +1247,7 @@ export class TypeDeriver {
         [$types]: [`#/components/schemas/${name}`],
       };
     }
-    if (type.flags & TypeFlags.Object) {
+    if (type.flags & TypeFlags.Object || this.intersectsObjects(type)) {
       const mappedObject = symbol ? this.#types[symbol.name] : undefined;
       if (mappedObject) {
         return this.#mapped(mappedObject);
