@@ -1,21 +1,26 @@
 import type {
-  CallExpression,
   Expression,
-  NewExpression,
   Node,
   ParameterDeclaration,
   Statement,
 } from '@typescript/native/ast';
 import {
   isBlock,
+  isCallExpression,
+  isCatchClause,
   isConditionalExpression,
   isIdentifier,
   isIfStatement,
   isNewExpression,
   isReturnStatement,
   isThrowStatement,
+  isVariableDeclaration,
 } from '@typescript/native/ast/is';
-import type { Checker } from '@typescript/native/sync';
+import type {
+  Checker,
+  Symbol as TsSymbol,
+  Type,
+} from '@typescript/native/sync';
 
 import type {
   FunctionWithBody,
@@ -27,6 +32,7 @@ import {
   type ThrowSite,
   ThrownBinding,
   type ThrownErrorReader,
+  type ThrownMembers,
   classChain,
 } from '@sdk-it/core/thrown.js';
 
@@ -49,23 +55,56 @@ export type Respond = (
   node: Node,
 ) => ResponseItem[];
 
+/** The `catch (error)` binding that `thrown` reads, if it reads one. */
+export function caughtError(
+  thrown: Expression,
+  checker: Checker,
+): TsSymbol | undefined {
+  if (!isIdentifier(thrown)) {
+    return undefined;
+  }
+  const symbol = checker.getSymbolAtLocation(thrown);
+  const declaration = symbol?.valueDeclaration?.resolve();
+  return declaration &&
+    isVariableDeclaration(declaration) &&
+    isCatchClause(declaration.parent)
+    ? symbol
+    : undefined;
+}
+
+/**
+ * The type of the error a throw throws: a caught error's declared type, since
+ * it was thrown elsewhere and a narrowing says nothing of its origin, else the
+ * thrown expression's type without null and undefined, which `a ?? b` and
+ * `a || b` pass over.
+ */
+export function thrownType(thrown: Expression, checker: Checker): Type {
+  const caught = caughtError(thrown, checker);
+  return caught
+    ? checker.getTypeOfSymbol(caught)
+    : checker.getNonNullableType(checker.getTypeAtLocation(thrown));
+}
+
 /**
  * The error a route throws, with the members its construction gives it
  * (ConstructorMembers, over the analyzer's readers), or no members when
  * nothing reads it.
  */
 export function throwSite(
-  thrown: NewExpression | CallExpression,
+  thrown: Expression,
   checker: Checker,
   readers: readonly ThrownErrorReader[],
 ): ThrowSite {
-  const type = checker.getTypeAtLocation(thrown);
+  const type = thrownType(thrown, checker);
   const chain = classChain(type, checker);
   const [errorClass] = chain;
   const constructed = new ConstructorMembers(readers);
-  const members = isNewExpression(thrown)
-    ? errorClass && constructed.construct(thrown, errorClass, checker)
-    : constructed.call(thrown, checker);
+  let members: ThrownMembers | undefined;
+  if (isNewExpression(thrown)) {
+    members = errorClass && constructed.construct(thrown, errorClass, checker);
+  } else if (isCallExpression(thrown)) {
+    members = constructed.call(thrown, checker);
+  }
   return { thrown, type, chain, members: members ?? new Map() };
 }
 

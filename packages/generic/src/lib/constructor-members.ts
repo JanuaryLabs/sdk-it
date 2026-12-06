@@ -16,6 +16,7 @@ import {
   isBlock,
   isClassDeclaration,
   isClassExpression,
+  isConditionalExpression,
   isConstructorDeclaration,
   isExpressionStatement,
   isFunctionDeclaration,
@@ -36,6 +37,7 @@ import {
   type Checker,
   SymbolFlags,
   type Symbol as TsSymbol,
+  TypeFlags,
 } from '@typescript/native/sync';
 
 import { skipParentheses } from '@sdk-it/core/deriver.js';
@@ -152,11 +154,23 @@ class ConstructionReading {
     ) {
       return undefined;
     }
-    const values = isBlock(declaration.body)
-      ? returnedValues(declaration.body)
-      : [declaration.body];
-    const [value] = values;
-    const construction = value && skipParentheses(value);
+    // A returned undefined or null is never the thrown error, so a helper
+    // such as `refusalOf(error) ?? error`'s, which returns undefined when it
+    // has no refusal, still returns one construction.
+    const values = (
+      isBlock(declaration.body)
+        ? returnedValues(declaration.body)
+        : [declaration.body]
+    )
+      .flatMap(conditionalBranches)
+      .filter(
+        (value) =>
+          !(
+            this.#checker.getTypeAtLocation(value).flags &
+            (TypeFlags.Undefined | TypeFlags.Null)
+          ),
+      );
+    const [construction] = values;
     if (
       values.length !== 1 ||
       !construction ||
@@ -472,6 +486,17 @@ function hasModifier(
   kinds: ReadonlySet<SyntaxKind>,
 ): boolean {
   return modifiers?.some(({ kind }) => kinds.has(kind)) ?? false;
+}
+
+/** The values `expression` can give: each branch of a conditional, through parentheses. */
+function conditionalBranches(expression: Expression): Expression[] {
+  const value = skipParentheses(expression);
+  return isConditionalExpression(value)
+    ? [
+        ...conditionalBranches(value.whenTrue),
+        ...conditionalBranches(value.whenFalse),
+      ]
+    : [value];
 }
 
 /** The values a function body returns, leaving out those of the functions nested in it. */

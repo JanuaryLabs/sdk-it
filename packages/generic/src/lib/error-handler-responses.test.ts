@@ -1288,6 +1288,115 @@ app.get('/booking', validate(() => ({})), () => {
 
 void test.each(
   [
+    ['a ?? b', 'refusalOf(error) ?? error'],
+    ['a || b', 'refusalOf(error) || error'],
+    ['a conditional', 'refusalOf(error) ? refusalOf(error)! : error'],
+  ],
+  ([form, thrown]) =>
+    test(`a throw of ${form} documents each operand: the HTTPException a call returns at its status`, async () => {
+      const { sent, responses } = await sentAndDocumented(
+        `import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { validate } from '@sdk-it/hono/runtime';
+export const app = new Hono();
+function refusalOf(error: unknown): HTTPException | undefined {
+  return new HTTPException(409, { message: 'Already booked', cause: error });
+}
+/** @openapi getBooking */
+app.get('/booking', validate(() => ({})), () => {
+  try {
+    throw new RangeError('duplicate key');
+  } catch (error) {
+    throw ${thrown};
+  }
+});
+`,
+        '/booking',
+      );
+
+      assert.deepStrictEqual(sent, {
+        status: 409,
+        mediaType: 'text/plain',
+        body: 'Already booked',
+      });
+      assert.deepStrictEqual(responses['409']?.content, {
+        'text/plain': { schema: { type: 'string', enum: ['Already booked'] } },
+      });
+    }),
+);
+
+test("a caught error that a throw passes on documents what the app sends for an error of its type: Hono's default 500 for unknown", async () => {
+  const { sent, responses } = await sentAndDocumented(
+    `import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { validate } from '@sdk-it/hono/runtime';
+export const app = new Hono();
+function refusalOf(error: unknown): HTTPException | undefined {
+  return error instanceof RangeError
+    ? new HTTPException(409, { message: 'Already booked' })
+    : undefined;
+}
+/** @openapi getBooking */
+app.get('/booking', validate(() => ({})), (c) => {
+  try {
+    return c.json(JSON.parse('{'));
+  } catch (error) {
+    throw refusalOf(error) ?? error;
+  }
+});
+`,
+    '/booking',
+  );
+
+  assert.deepStrictEqual(sent, {
+    status: 500,
+    mediaType: 'text/plain',
+    body: 'Internal Server Error',
+  });
+  assert.deepStrictEqual(responses['500']?.content, {
+    'text/plain': {
+      schema: { type: 'string', enum: ['Internal Server Error'] },
+    },
+  });
+  assert.ok(responses['409'], 'the refusal is documented beside it');
+});
+
+test("a thrown call to a helper that returns undefined or one construction documents that construction at its status, as Meddit's refusalOf does", async () => {
+  const { sent, responses } = await sentAndDocumented(
+    `import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { validate } from '@sdk-it/hono/runtime';
+export const app = new Hono();
+function refusalOf(error: unknown): HTTPException | undefined {
+  if (!(error instanceof RangeError)) return undefined;
+  return error.message !== 'duplicate key'
+    ? undefined
+    : new HTTPException(409, { message: 'Already booked', cause: error });
+}
+/** @openapi getBooking */
+app.get('/booking', validate(() => ({})), () => {
+  try {
+    throw new RangeError('duplicate key');
+  } catch (error) {
+    throw refusalOf(error) ?? error;
+  }
+});
+`,
+    '/booking',
+  );
+
+  assert.deepStrictEqual(sent, {
+    status: 409,
+    mediaType: 'text/plain',
+    body: 'Already booked',
+  });
+  assert.deepStrictEqual(responses['409']?.content, {
+    'text/plain': { schema: { type: 'string', enum: ['Already booked'] } },
+  });
+});
+
+void test.each(
+  [
     [
       'with no constructor of its own',
       'class Conflict extends HTTPException {}',
