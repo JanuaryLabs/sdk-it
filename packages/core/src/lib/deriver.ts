@@ -153,6 +153,59 @@ function returnedExpressions(body: Node): Expression[] | undefined {
   return bare || returned.length === 0 ? undefined : returned;
 }
 
+/**
+ * Whether TypeScript can merge the object literal `literal` with a sibling
+ * into one type: as an element of an array literal, a branch of a
+ * conditional, an operand of ??, || or &&, or one of several values its
+ * function returns. Its initializers then hold one sibling's values, not the
+ * type's.
+ */
+function mergesWithSiblings(literal: Node): boolean {
+  let node = literal;
+  let parent = node.parent;
+  while (
+    parent &&
+    (isParenthesizedExpression(parent) ||
+      isSatisfiesExpression(parent) ||
+      (isPropertyAssignment(parent) && parent.initializer === node) ||
+      (isObjectLiteralExpression(parent) && isPropertyAssignment(node)) ||
+      ((isAsExpression(parent) || isTypeAssertion(parent)) &&
+        !isConstTypeReference(parent.type)))
+  ) {
+    node = parent;
+    parent = node.parent;
+  }
+  if (!parent) {
+    return false;
+  }
+  if (isArrayLiteralExpression(parent)) {
+    return true;
+  }
+  if (isConditionalExpression(parent)) {
+    return parent.whenTrue === node || parent.whenFalse === node;
+  }
+  if (isBinaryExpression(parent)) {
+    return [
+      SyntaxKind.QuestionQuestionToken,
+      SyntaxKind.BarBarToken,
+      SyntaxKind.AmpersandAmpersandToken,
+    ].includes(parent.operatorToken.kind);
+  }
+  if (!isReturnStatement(parent)) {
+    return false;
+  }
+  let scope: Node | undefined = parent.parent;
+  while (scope && !isFunctionLikeDeclaration(scope)) {
+    scope = scope.parent;
+  }
+  return (
+    scope !== undefined &&
+    isFunctionLikeDeclaration(scope) &&
+    scope.body !== undefined &&
+    (returnedExpressions(scope.body)?.length ?? 0) > 1
+  );
+}
+
 /** `node` without the parentheses around it. */
 export function skipParentheses(node: Expression): Expression {
   let expression = node;
@@ -1141,17 +1194,23 @@ export class TypeDeriver {
           // describes it.
           const declarations =
             prop.checkFlags & CheckFlags.Mapped ? [] : prop.declarations;
+          // A sibling object literal TypeScript merged into this type holds
+          // other values, so a literal that does not stand alone gives only
+          // its syntax (as const) and the property's own type stands.
           const propAssingment = declarations
             .find(isPropertyAssignment.Handle)
             ?.resolve();
           const shorthand = declarations
             .find(isShorthandPropertyAssignment.Handle)
             ?.resolve();
+          const declaring = propAssingment ?? shorthand;
           // A value's own type keeps its literals. One written in a generic
           // body names type parameters, so the property's instantiated type
           // stands in for it.
           let valueType: Type | undefined;
-          if (propAssingment) {
+          if (declaring && mergesWithSiblings(declaring.parent)) {
+            valueType = this.checker.getTypeOfSymbol(prop);
+          } else if (propAssingment) {
             valueType = this.typeOfExpression(propAssingment.initializer);
           } else if (shorthand) {
             valueType = this.typeOfShorthand(shorthand);

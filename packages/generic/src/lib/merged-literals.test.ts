@@ -332,3 +332,23 @@ void kind;`,
     JSON.stringify(schema),
   );
 });
+
+test('an element of an array of two object literals admits both values', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `const list = [{ kind: 'a' }, { kind: 'b' }];
+app.get('/element', validate(() => ({})), (c) =>
+  c.json(list[c.req.query('b') === undefined ? 0 : 1]),
+);`,
+    ['/element', '/element?b=1'],
+    `const value = await client.request('GET /element', {});
+const kinds: (typeof value.kind)[] = ['a', 'b'];
+void kinds;`,
+  );
+
+  assert.deepEqual(responses, [{ kind: 'a' }, { kind: 'b' }]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});
