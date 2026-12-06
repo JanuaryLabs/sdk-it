@@ -4,6 +4,7 @@ import {
   type Node,
   NodeFlags,
   type ObjectLiteralExpression,
+  type PropertyName,
   type SatisfiesExpression,
   type ShorthandPropertyAssignment,
   SyntaxKind,
@@ -16,6 +17,7 @@ import {
   isBinaryExpression,
   isCallExpression,
   isClassDeclaration,
+  isComputedPropertyName,
   isConditionalExpression,
   isExpression,
   isIdentifier,
@@ -249,6 +251,21 @@ export class TypeDeriver {
    */
   private keyedBySymbol(property: TsSymbol): boolean {
     return property.escapedName.startsWith('__@');
+  }
+
+  /**
+   * The key JSON.stringify writes for a property name: a computed key's
+   * string or number literal, and none for a symbol or a key the checker
+   * cannot name.
+   */
+  private propertyKey(name: PropertyName): string | undefined {
+    if (!isComputedPropertyName(name)) {
+      return name.getText();
+    }
+    const type = this.checker.getTypeAtLocation(name.expression);
+    return type.isStringLiteralType() || type.isNumberLiteralType()
+      ? String(type.value)
+      : undefined;
   }
 
   /**
@@ -1061,10 +1078,10 @@ export class TypeDeriver {
     };
     for (const prop of node.properties) {
       if (isPropertyAssignment(prop)) {
-        assign(
-          prop.name.getText(),
-          this.propertyValue(prop.initializer, binding),
-        );
+        const key = this.propertyKey(prop.name);
+        if (key !== undefined) {
+          assign(key, this.propertyValue(prop.initializer, binding));
+        }
       } else if (isShorthandPropertyAssignment(prop)) {
         const local = binding?.localConst(prop);
         if (local) {
@@ -1149,12 +1166,21 @@ export class TypeDeriver {
       if (!this.collector[node.name.text]) {
         this.collector[node.name.text] = {};
         const members: Record<string, unknown> = {};
+        // A computed field name has no symbol of its own; the instance type
+        // has the property under the name the checker gives it.
+        const instance = this.checker.getTypeAtLocation(node);
         for (const member of node.members.filter(isPropertyDeclaration)) {
-          const symbol = this.checker.getSymbolAtLocation(member.name);
-          if (symbol && !this.writesMember(symbol)) {
+          const key = this.propertyKey(member.name);
+          if (key === undefined) {
             continue;
           }
-          members[member.name!.getText()] = this.serializeNode(member);
+          const symbol = this.checker.getPropertyOfType(instance, key);
+          if (!symbol || !this.writesMember(symbol)) {
+            continue;
+          }
+          members[key] = this.serializeType(
+            this.checker.getTypeOfSymbol(symbol),
+          );
         }
         this.collector[node.name.text] = sortObjectKeys(members);
       }

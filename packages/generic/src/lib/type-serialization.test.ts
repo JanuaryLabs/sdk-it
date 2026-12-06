@@ -795,6 +795,52 @@ export {};
     );
   });
 
+  test('a computed key documents the name the checker gives it, and a symbol key documents nothing, in an object literal and a class field', async () => {
+    const { paths, components } = await analyzeWorkspace({
+      'index.ts': `
+const app = { get: (..._args: unknown[]) => undefined };
+const output = { json: (value: unknown) => value };
+const validate = (selector: unknown) => selector;
+const key = 'id';
+class Book {
+  [key] = 'b1';
+  title = 'Types';
+}
+app.get('/literal', validate(() => ({})), () => {
+  return output.json({ [Symbol.toStringTag]: 'x', [key]: 1, name: 'n' });
+});
+app.get('/class', validate(() => ({})), () => {
+  return output.json(new Book());
+});
+export {};
+`,
+    });
+
+    assert.deepStrictEqual(
+      JSON.parse(
+        JSON.stringify({ [Symbol.toStringTag]: 'x', id: 1, name: 'n' }),
+      ),
+      { id: 1, name: 'n' },
+      'JSON.stringify writes no symbol key, which the document follows',
+    );
+    assert.deepStrictEqual(
+      paths['/literal'].get.responses,
+      jsonResponse({
+        type: 'object',
+        properties: {
+          id: { type: 'number', enum: [1] },
+          name: { type: 'string', enum: ['n'] },
+        },
+        required: ['id', 'name'],
+        additionalProperties: false,
+      }),
+    );
+    assert.deepStrictEqual(Object.keys(components.schemas.Book.properties), [
+      'id',
+      'title',
+    ]);
+  });
+
   test('an expression the deriver has no branch for, such as !flag, documents the type the checker gives it', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
