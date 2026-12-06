@@ -269,7 +269,12 @@ test('a cold dev server pre-bundles the packages that the SDK of an imported doc
 
   assert.deepEqual(
     {
-      logs,
+      // Vite reports a scan that still runs after one second (a timer in
+      // vite/dist/node/chunks/node.js, "[optimizer] scanning dependencies...");
+      // that line is about the machine's speed, not about the SDK's imports.
+      logs: logs.filter(
+        (message) => message !== '[optimizer] scanning dependencies...',
+      ),
       scanned: Object.keys(optimizer?.metadata.discovered ?? {}).toSorted(),
     },
     { logs: [], scanned: ['fast-content-type-parse', 'zod'] },
