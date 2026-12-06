@@ -53,6 +53,62 @@ function jsonResponse(schema: unknown) {
 }
 
 describe('analyze() serializes declared types', () => {
+  test('a declared tuple of literals keeps its literals, while an as-const list of values collapses to its base type', async () => {
+    const { paths, components } = await analyzeWorkspace({
+      'index.ts': `
+const app = { get: (..._args: unknown[]) => undefined };
+const output = { json: (value: unknown) => value };
+const validate = (selector: unknown) => selector;
+interface Settings {
+  kinds: readonly ['a', 'b'];
+}
+declare function settings(): Settings;
+import { imported } from './statuses.js';
+const statuses = ['x', 'y'] as const;
+function body() {
+  return { statuses };
+}
+app.get('/declared', validate(() => ({})), () => {
+  return output.json(settings());
+});
+app.get('/value', validate(() => ({})), () => {
+  return output.json({ statuses });
+});
+app.get('/returned', validate(() => ({})), () => {
+  return output.json(body());
+});
+app.get('/imported', validate(() => ({})), () => {
+  return output.json({ imported, renamed: imported });
+});
+export {};
+`,
+      'statuses.ts': `export const imported = ['m', 'n'] as const;\n`,
+    });
+    const strings = { type: 'array', items: { type: 'string' } };
+    const property = (path: string, name: string) => {
+      const schema =
+        paths[path].get.responses['200'].content['application/json'].schema;
+      const body = schema.$ref
+        ? components.schemas[schema.$ref.split('/').at(-1)]
+        : schema;
+      return body.properties[name];
+    };
+
+    assert.deepStrictEqual(property('/declared', 'kinds'), {
+      type: 'array',
+      items: {
+        anyOf: [
+          { enum: ['a'], type: 'string' },
+          { enum: ['b'], type: 'string' },
+        ],
+      },
+    });
+    assert.deepStrictEqual(property('/value', 'statuses'), strings);
+    assert.deepStrictEqual(property('/returned', 'statuses'), strings);
+    assert.deepStrictEqual(property('/imported', 'imported'), strings);
+    assert.deepStrictEqual(property('/imported', 'renamed'), strings);
+  });
+
   test('tuple becomes an array of its element union', async () => {
     const { paths, components } = await analyzeWorkspace({
       'index.ts': `

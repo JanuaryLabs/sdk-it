@@ -44,7 +44,6 @@ import {
 import {
   CheckFlags,
   type Checker,
-  ElementFlags,
   IndexKind,
   ObjectFlags,
   SymbolFlags,
@@ -134,7 +133,14 @@ export function referencedSymbol(
   node: Node,
   checker: Checker,
 ): TsSymbol | undefined {
-  const symbol = checker.getSymbolAtLocation(node);
+  return aliasTarget(checker.getSymbolAtLocation(node), checker);
+}
+
+/** `symbol`, through an import alias to the declaration it imports. */
+function aliasTarget(
+  symbol: TsSymbol | undefined,
+  checker: Checker,
+): TsSymbol | undefined {
   return symbol && symbol.flags & SymbolFlags.Alias
     ? checker.getAliasedSymbol(symbol)
     : symbol;
@@ -332,19 +338,52 @@ export class TypeDeriver {
   }
 
   /**
-   * Whether a tuple may be a const assertion's list of values, whose literals
-   * then collapse to their base types. A const assertion lists each element
-   * and has no alias, so a tuple with an alias, a rest or an optional element
-   * is a declared type, and its literals stay, as in NonEmpty<'a' | 'b'>.
+   * Whether `expression` is a const assertion's list of values (`['a', 'b'] as
+   * const`), directly or through const bindings. Such a list's literals
+   * collapse to their base types; a declared tuple of literals
+   * (`readonly ['a', 'b']`) is the same type object, so only the expression
+   * tells them apart.
    */
-  private listsConstValues(type: Type): boolean {
+  private listsConstExpression(
+    node: Expression,
+    seen = new Set<TsSymbol>(),
+  ): boolean {
+    const expression = skipParentheses(node);
+    if (this.isConstAsserted(expression)) {
+      return (
+        (isAsExpression(expression) || isTypeAssertion(expression)) &&
+        isArrayLiteralExpression(skipParentheses(expression.expression))
+      );
+    }
     return (
-      type.isTupleType() &&
-      !type.getAliasSymbol() &&
-      type
-        .getTarget()
-        .elementFlags.every((flags) => (flags & ElementFlags.Required) !== 0)
+      isIdentifier(expression) &&
+      this.bindsConstList(this.checker.getSymbolAtLocation(expression), seen)
     );
+  }
+
+  /**
+   * Whether `binding`, through an import, is a const whose initializer
+   * {@link listsConstExpression lists const values}.
+   */
+  private bindsConstList(
+    binding: TsSymbol | undefined,
+    seen = new Set<TsSymbol>(),
+  ): boolean {
+    const symbol = aliasTarget(binding, this.checker);
+    const declaration = symbol?.valueDeclaration?.resolve();
+    if (
+      !symbol ||
+      seen.has(symbol) ||
+      !declaration ||
+      !isVariableDeclaration(declaration) ||
+      !isVariableDeclarationList(declaration.parent) ||
+      !(declaration.parent.flags & NodeFlags.Const) ||
+      !declaration.initializer
+    ) {
+      return false;
+    }
+    seen.add(symbol);
+    return this.listsConstExpression(declaration.initializer, seen);
   }
 
   /**
@@ -654,7 +693,7 @@ export class TypeDeriver {
         };
       }
       const itemWidening: LiteralWidening =
-        widening === 'all' || this.listsConstValues(type) ? 'all' : 'values';
+        widening === 'all' ? 'all' : 'values';
       return {
         kind: 'array',
         optional: false,
@@ -734,12 +773,23 @@ export class TypeDeriver {
             valueType = this.typeOfShorthand(shorthand);
           }
           if (valueType && !this.mentionsTypeVariable(valueType)) {
-            const value = this.serializeValue(
-              valueType,
-              propAssingment && this.isConstAsserted(propAssingment.initializer)
-                ? 'none'
-                : widening,
-            );
+            let valueWidening = widening;
+            if (
+              propAssingment
+                ? this.listsConstExpression(propAssingment.initializer)
+                : this.bindsConstList(
+                    shorthand &&
+                      this.checker.getShorthandAssignmentValueSymbol(shorthand),
+                  )
+            ) {
+              valueWidening = 'all';
+            } else if (
+              propAssingment &&
+              this.isConstAsserted(propAssingment.initializer)
+            ) {
+              valueWidening = 'none';
+            }
+            const value = this.serializeValue(valueType, valueWidening);
             // Only the symbol knows that a property comes from a conditional
             // spread (...(cond && { p })); its value's type never holds undefined.
             serializedProps[prop.name] =
@@ -875,10 +925,12 @@ export class TypeDeriver {
   }
 
   private typeOfShorthand(node: ShorthandPropertyAssignment): Type | undefined {
-    const symbol = this.checker.getShorthandAssignmentValueSymbol(node);
-    const declaration = (
-      symbol?.valueDeclaration ?? symbol?.declarations[0]
-    )?.resolve();
+    const declaration = declarationOf(
+      aliasTarget(
+        this.checker.getShorthandAssignmentValueSymbol(node),
+        this.checker,
+      ),
+    );
     if (
       !declaration ||
       !isVariableDeclaration(declaration) ||
@@ -965,6 +1017,11 @@ export class TypeDeriver {
   ): { type: Type } | { serialized: unknown } {
     if (!binding?.readsError(initializer)) {
       const value = skipParentheses(initializer);
+      if (this.listsConstExpression(value)) {
+        return {
+          serialized: this.serialize(this.typeOfExpression(value), 'all'),
+        };
+      }
       const call = isCallExpression(value)
         ? this.serializeUnionReceiverCall(value)
         : undefined;
@@ -1098,7 +1155,14 @@ export class TypeDeriver {
         } else {
           const type = this.typeOfShorthand(prop);
           if (type) {
-            assign(prop.name.getText(), { type });
+            assign(
+              prop.name.getText(),
+              this.bindsConstList(
+                this.checker.getShorthandAssignmentValueSymbol(prop),
+              )
+                ? { serialized: this.serialize(type, 'all') }
+                : { type },
+            );
           }
         }
       } else if (prop.kind === SyntaxKind.SpreadAssignment) {
@@ -1148,6 +1212,9 @@ export class TypeDeriver {
   }
 
   private serializeNodeType(node: Node): any {
+    if (isExpression(node) && this.listsConstExpression(node)) {
+      return this.serialize(this.typeOfExpression(node), 'all');
+    }
     if (isObjectLiteralExpression(node)) {
       return this.serializeObjectLiteral(node);
     }
@@ -1212,8 +1279,7 @@ export class TypeDeriver {
         this.warn(`No symbol found for identifier ${node.getText()}`, node);
         return null;
       }
-      const type = this.typeOfExpression(node);
-      return this.serializeType(type);
+      return this.serializeType(this.typeOfExpression(node));
     }
     if (isCallExpression(node)) {
       return (
