@@ -15,11 +15,14 @@ import {
   isAsExpression,
   isAwaitExpression,
   isBinaryExpression,
+  isBlock,
   isCallExpression,
   isClassDeclaration,
+  isClassLikeDeclaration,
   isComputedPropertyName,
   isConditionalExpression,
   isExpression,
+  isFunctionLikeDeclaration,
   isIdentifier,
   isNewExpression,
   isNoSubstitutionTemplateLiteral,
@@ -30,6 +33,7 @@ import {
   isPropertyAccessExpression,
   isPropertyAssignment,
   isPropertyDeclaration,
+  isReturnStatement,
   isSatisfiesExpression,
   isShorthandPropertyAssignment,
   isSpreadElement,
@@ -119,6 +123,34 @@ export function nodeLocation(node: Node): string | undefined {
   }
 }
 
+/**
+ * The expressions a function body returns, or undefined when one of its
+ * returns gives nothing. A nested function or class answers its own caller.
+ */
+function returnedExpressions(body: Node): Expression[] | undefined {
+  if (!isBlock(body)) {
+    return isExpression(body) ? [body] : undefined;
+  }
+  const returned: Expression[] = [];
+  let bare = false;
+  const visit = (node: Node): void => {
+    if (isFunctionLikeDeclaration(node) || isClassLikeDeclaration(node)) {
+      return;
+    }
+    if (isReturnStatement(node)) {
+      if (node.expression) {
+        returned.push(node.expression);
+      } else {
+        bare = true;
+      }
+      return;
+    }
+    node.forEachChild(visit);
+  };
+  body.forEachChild(visit);
+  return bare || returned.length === 0 ? undefined : returned;
+}
+
 /** `node` without the parentheses around it. */
 export function skipParentheses(node: Expression): Expression {
   let expression = node;
@@ -144,6 +176,16 @@ function aliasTarget(
   return symbol && symbol.flags & SymbolFlags.Alias
     ? checker.getAliasedSymbol(symbol)
     : symbol;
+}
+
+/** A union of serialized values. */
+function serializeUnion(types: unknown[], optional: boolean) {
+  return {
+    [deriveSymbol]: true,
+    kind: 'union',
+    optional,
+    [$types]: types,
+  };
 }
 
 /** A literal value, serialized as a literal type of it serializes. */
@@ -191,6 +233,8 @@ export class TypeDeriver {
   private readonly activeAliases = new Map<Type, boolean>();
   /** The component name of each generic interface instantiation, by type id. */
   private readonly instantiationNames = new Map<number, string>();
+  /** The functions whose returns are being read, so a recursive call is read by its type. */
+  readonly #following = new Set<Node>();
   /** The ids of the members the global Error declares (name, message, stack, cause). */
   readonly #errorMembers: ReadonlySet<number>;
   /** `types`: a TypeScript type name and the JSON Schema written in its place, added onto the defaults. */
@@ -425,14 +469,127 @@ export class TypeDeriver {
       const returned = this.checker.getReturnTypeOfSignature(signature);
       returns.set(returned.id, returned);
     }
-    return {
-      [deriveSymbol]: true,
-      kind: 'union',
+    return serializeUnion(
+      [...returns.values()].map((returned) => this.serializeType(returned)),
       optional,
-      [$types]: [...returns.values()].map((returned) =>
-        this.serializeType(returned),
-      ),
-    };
+    );
+  }
+
+  /**
+   * What `expression` serializes to when its value can be followed: each
+   * branch of a conditional, the values a called function of the program
+   * returns, a method on a union receiver, or the initializer of a const it
+   * names. TypeScript merges object literals that widen to one type, so
+   * only the expressions keep each literal. Undefined when no flow is
+   * followed, and the expression's type stands.
+   */
+  private flowValue(expression: Expression): unknown {
+    const value = skipParentheses(expression);
+    if (isConditionalExpression(value)) {
+      return serializeUnion(
+        [
+          this.serializeNode(value.whenTrue),
+          this.serializeNode(value.whenFalse),
+        ],
+        false,
+      );
+    }
+    if (isCallExpression(value)) {
+      return (
+        this.serializeUnionReceiverCall(value) ??
+        this.serializeReturnedValues(value)
+      );
+    }
+    return isIdentifier(value)
+      ? this.flowOfBinding(this.checker.getSymbolAtLocation(value), value)
+      : undefined;
+  }
+
+  /**
+   * The {@link flowValue flow} of the const that `symbol` names, read at
+   * `location`: undefined for a binding with a declared type, or one the code
+   * narrowed at `location`, whose type stands.
+   */
+  private flowOfBinding(symbol: TsSymbol | undefined, location: Node): unknown {
+    const declaration = declarationOf(symbol);
+    if (
+      !declaration ||
+      !isVariableDeclaration(declaration) ||
+      !isVariableDeclarationList(declaration.parent) ||
+      !(declaration.parent.flags & NodeFlags.Const) ||
+      declaration.type ||
+      !declaration.initializer ||
+      this.checker.getTypeAtLocation(location) !==
+        this.checker.getTypeAtLocation(declaration.name)
+    ) {
+      return undefined;
+    }
+    return this.flowValue(declaration.initializer);
+  }
+
+  /**
+   * What a call to a function of the program returns: each value its body
+   * returns, serialized on its own. TypeScript merges returned object
+   * literals that widen to one type, so the call's type can hold one
+   * return's literals for all of them. A function with a declared return
+   * type, a return type that names a type variable (its own or its
+   * class's), an async or generator body, a return of nothing or a
+   * recursive call is read by its type.
+   */
+  private serializeReturnedValues(call: CallExpression): unknown {
+    const callee = isPropertyAccessExpression(call.expression)
+      ? call.expression.name
+      : call.expression;
+    let declaration = declarationOf(referencedSymbol(callee, this.checker));
+    if (
+      declaration &&
+      isVariableDeclaration(declaration) &&
+      isVariableDeclarationList(declaration.parent) &&
+      declaration.parent.flags & NodeFlags.Const &&
+      declaration.initializer
+    ) {
+      declaration = skipParentheses(declaration.initializer);
+    }
+    if (
+      !declaration ||
+      !isFunctionLikeDeclaration(declaration) ||
+      !declaration.body ||
+      declaration.type ||
+      declaration.asteriskToken ||
+      declaration.modifiers?.some(
+        (modifier) => modifier.kind === SyntaxKind.AsyncKeyword,
+      ) ||
+      this.#following.has(declaration) ||
+      this.mentionsTypeVariable(
+        this.checker.getReturnTypeOfSignature(
+          this.checker.getSignatureFromDeclaration(declaration),
+        ),
+      )
+    ) {
+      return undefined;
+    }
+    const called = this.checker.getTypeAtLocation(call);
+    const members = called.isUnionType() ? called.getTypes() : [called];
+    if (
+      members.some(
+        (member) => member.flags & (TypeFlags.Undefined | TypeFlags.Void),
+      )
+    ) {
+      return undefined;
+    }
+    const returned = returnedExpressions(declaration.body);
+    if (!returned) {
+      return undefined;
+    }
+    this.#following.add(declaration);
+    try {
+      const values = returned.map((expression) =>
+        this.serializeNode(expression),
+      );
+      return values.length === 1 ? values[0] : serializeUnion(values, false);
+    } finally {
+      this.#following.delete(declaration);
+    }
   }
 
   private warn(message: string, node?: Node) {
@@ -667,12 +824,7 @@ export class TypeDeriver {
 
         types.push(this.serialize(unionType, widening));
       }
-      return {
-        [deriveSymbol]: true,
-        kind: 'union',
-        optional,
-        [$types]: types,
-      };
+      return serializeUnion(types, optional === true);
     }
     if (this.checker.isArrayLikeType(type)) {
       const elementType = this.checker.getIndexTypeOfType(
@@ -1022,12 +1174,10 @@ export class TypeDeriver {
           serialized: this.serialize(this.typeOfExpression(value), 'all'),
         };
       }
-      const call = isCallExpression(value)
-        ? this.serializeUnionReceiverCall(value)
-        : undefined;
-      return call === undefined
+      const flowed = this.flowValue(value);
+      return flowed === undefined
         ? { type: this.typeOfExpression(initializer) }
-        : { serialized: call };
+        : { serialized: flowed };
     }
     const expression = skipParentheses(initializer);
     const local = binding.localConst(expression);
@@ -1153,8 +1303,14 @@ export class TypeDeriver {
             this.propertyValue(local.initializer, local.binding),
           );
         } else {
+          const flowed = this.flowOfBinding(
+            this.checker.getShorthandAssignmentValueSymbol(prop),
+            prop.name,
+          );
           const type = this.typeOfShorthand(prop);
-          if (type) {
+          if (flowed !== undefined) {
+            assign(prop.name.getText(), { serialized: flowed });
+          } else if (type) {
             assign(
               prop.name.getText(),
               this.bindsConstList(
@@ -1214,6 +1370,10 @@ export class TypeDeriver {
   private serializeNodeType(node: Node): any {
     if (isExpression(node) && this.listsConstExpression(node)) {
       return this.serialize(this.typeOfExpression(node), 'all');
+    }
+    const flowed = isExpression(node) ? this.flowValue(node) : undefined;
+    if (flowed !== undefined) {
+      return flowed;
     }
     if (isObjectLiteralExpression(node)) {
       return this.serializeObjectLiteral(node);
@@ -1282,10 +1442,7 @@ export class TypeDeriver {
       return this.serializeType(this.typeOfExpression(node));
     }
     if (isCallExpression(node)) {
-      return (
-        this.serializeUnionReceiverCall(node) ??
-        this.serializeType(this.checker.getTypeAtLocation(node))
-      );
+      return this.serializeType(this.checker.getTypeAtLocation(node));
     }
     if (
       isAwaitExpression(node) ||
@@ -1332,8 +1489,7 @@ export class TypeDeriver {
       isTemplateExpression(node) ||
       isNoSubstitutionTemplateLiteral(node) ||
       isTaggedTemplateExpression(node) ||
-      isBinaryExpression(node) ||
-      isConditionalExpression(node)
+      isBinaryExpression(node)
     ) {
       return this.serializeType(this.checker.getTypeAtLocation(node));
     }

@@ -616,13 +616,13 @@ export {};
 `,
     });
 
-    // Member order is TypeScript 7's stable type ordering.
+    // Members follow the branches' source order.
     assert.deepStrictEqual(
       paths['/x'].get.responses,
       jsonResponse({
         anyOf: [
-          { enum: ['none'], type: 'string' },
           { enum: [1], type: 'number' },
+          { enum: ['none'], type: 'string' },
         ],
       }),
     );

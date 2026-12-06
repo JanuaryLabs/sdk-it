@@ -1,0 +1,264 @@
+import type { Hono } from 'hono';
+import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { z } from 'zod';
+
+import { openAnalysisProject } from '@sdk-it/core/program.js';
+import { analyze } from '@sdk-it/generic';
+import { responseAnalyzer } from '@sdk-it/hono';
+import { analysisWorkspace, typecheck } from '@sdk-it/testing';
+import { generate } from '@sdk-it/typescript';
+
+async function prove(route: string, urls: string[], consumer: string) {
+  await using dir = await analysisWorkspace('merged-literals-', {
+    'route.ts': `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+export const app = new Hono();
+${route}
+`,
+  });
+  const { app }: { app: Hono } = await import(
+    pathToFileURL(join(dir.path, 'route.ts')).href
+  );
+  const responses = await Promise.all(
+    urls.map(async (url) => (await app.request(url)).json()),
+  );
+  using project = openAnalysisProject(dir.tsconfig);
+  const spec = JSON.parse(
+    JSON.stringify(await analyze(project, { responseAnalyzer })),
+  );
+  const path = new URL(urls[0], 'http://x').pathname;
+  const schema =
+    spec.paths[path].get.responses['200'].content['application/json'].schema;
+  const rejected = responses.filter(
+    (body) => !z.fromJSONSchema(schema).safeParse(body).success,
+  );
+  const output = join(dir.path, 'client');
+  await generate(
+    {
+      openapi: '3.1.0',
+      info: { title: 'Literals', version: '1.0.0' },
+      paths: spec.paths,
+      components: spec.components,
+    },
+    {
+      output,
+      name: 'Literals',
+      packageName: '@acme/sdk',
+      readme: false,
+      mode: 'full',
+    },
+  );
+  const configPath = join(output, 'tsconfig.json');
+  const config = JSON.parse(await readFile(configPath, 'utf8'));
+  config.compilerOptions.strict = true;
+  await writeFile(configPath, JSON.stringify(config));
+  const consumerPath = join(output, 'src', 'consumer.ts');
+  await writeFile(
+    consumerPath,
+    `import { createLiterals } from './index.ts';
+const client = createLiterals({ baseUrl: 'https://example.test' });
+${consumer}
+`,
+  );
+  const { diagnostics } = typecheck(configPath);
+  return { responses, schema, rejected, diagnostics };
+}
+
+test('a conditional of two object literals documents both literals', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `app.get('/inline', validate(() => ({})), (c) =>
+  c.json(c.req.query('b') === undefined ? { kind: 'a' } : { kind: 'b' }),
+);`,
+    ['/inline', '/inline?b=1'],
+    `const value = await client.request('GET /inline', {});
+const kinds: (typeof value.kind)[] = ['a', 'b'];
+void kinds;`,
+  );
+
+  assert.deepEqual(responses, [{ kind: 'a' }, { kind: 'b' }]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});
+
+test('a function returning one of two object literals documents both literals', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `function either(b: boolean) {
+  return b ? { kind: 'b' } : { kind: 'a' };
+}
+app.get('/either', validate(() => ({})), (c) =>
+  c.json(either(c.req.query('b') !== undefined)),
+);`,
+    ['/either', '/either?b=1'],
+    `const value = await client.request('GET /either', {});
+const kinds: (typeof value.kind)[] = ['a', 'b'];
+void kinds;`,
+  );
+
+  assert.deepEqual(responses, [{ kind: 'a' }, { kind: 'b' }]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});
+
+test('a function with two return statements documents both literals', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `function either(b: boolean) {
+  if (b) {
+    return { kind: 'b' };
+  }
+  return { kind: 'a' };
+}
+app.get('/returns', validate(() => ({})), (c) =>
+  c.json(either(c.req.query('b') !== undefined)),
+);`,
+    ['/returns', '/returns?b=1'],
+    `const value = await client.request('GET /returns', {});
+const kinds: (typeof value.kind)[] = ['a', 'b'];
+void kinds;`,
+  );
+
+  assert.deepEqual(responses, [{ kind: 'a' }, { kind: 'b' }]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});
+
+test('a generic property with one candidate keeps its literal, and the generic body keeps its own', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `class A { toJSON() { return { kind: 'a' }; } }
+function ok<T>(data: T) {
+  return { status: 'ok', data };
+}
+app.get('/ok', validate(() => ({})), (c) => c.json(ok(new A().toJSON())));`,
+    ['/ok'],
+    `const value = await client.request('GET /ok', {});
+const status: 'ok' = value.status;
+const kind: 'a' = value.data.kind;
+void [status, kind];`,
+  );
+
+  assert.deepEqual(responses, [{ status: 'ok', data: { kind: 'a' } }]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});
+
+test('a direct method call keeps the literal of the object it returns', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `class A { toJSON() { return { kind: 'a' }; } }
+app.get('/own', validate(() => ({})), (c) => c.json(new A().toJSON()));`,
+    ['/own'],
+    `const value = await client.request('GET /own', {});
+const kind: 'a' = value.kind;
+void kind;`,
+  );
+
+  assert.deepEqual(responses, [{ kind: 'a' }]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});
+
+test('a method called on a union receiver documents exactly each member literal', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `class A { toJSON() { return { kind: 'a' }; } }
+class B { toJSON() { return { kind: 'b' }; } }
+app.get('/union', validate(() => ({})), (c) => {
+  const reading: A | B = c.req.query('b') === undefined ? new A() : new B();
+  return c.json(reading.toJSON());
+});`,
+    ['/union', '/union?b=1'],
+    `const value = await client.request('GET /union', {});
+const kind: 'a' | 'b' = value.kind;
+const kinds: (typeof value.kind)[] = ['a', 'b'];
+void [kind, kinds];`,
+  );
+
+  assert.deepEqual(responses, [{ kind: 'a' }, { kind: 'b' }]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});
+
+test('an array of two object literals admits both values', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `const list = [{ kind: 'a' }, { kind: 'b' }];
+app.get('/list', validate(() => ({})), (c) => c.json(list));`,
+    ['/list'],
+    `const value = await client.request('GET /list', {});
+const kinds: (typeof value)[number]['kind'][] = ['a', 'b'];
+void kinds;`,
+  );
+
+  assert.deepEqual(responses, [[{ kind: 'a' }, { kind: 'b' }]]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});
+
+test('a value bound to a const documents both literals', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `function either(b: boolean) {
+  return b ? { kind: 'b' } : { kind: 'a' };
+}
+app.get('/bound', validate(() => ({})), (c) => {
+  const value = either(c.req.query('b') !== undefined);
+  return c.json(value);
+});`,
+    ['/bound', '/bound?b=1'],
+    `const value = await client.request('GET /bound', {});
+const kinds: (typeof value.kind)[] = ['a', 'b'];
+void kinds;`,
+  );
+
+  assert.deepEqual(responses, [{ kind: 'a' }, { kind: 'b' }]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});
+
+test('a property whose value is a merged call documents both literals', async () => {
+  const { responses, schema, rejected, diagnostics } = await prove(
+    `function either(b: boolean) {
+  return b ? { kind: 'b' } : { kind: 'a' };
+}
+app.get('/property', validate(() => ({})), (c) =>
+  c.json({ result: either(c.req.query('b') !== undefined) }),
+);`,
+    ['/property', '/property?b=1'],
+    `const value = await client.request('GET /property', {});
+const kinds: (typeof value.result.kind)[] = ['a', 'b'];
+void kinds;`,
+  );
+
+  assert.deepEqual(responses, [
+    { result: { kind: 'a' } },
+    { result: { kind: 'b' } },
+  ]);
+  assert.deepEqual(
+    { rejected, diagnostics },
+    { rejected: [], diagnostics: [] },
+    JSON.stringify(schema),
+  );
+});
