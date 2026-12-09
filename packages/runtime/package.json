@@ -36,6 +36,6 @@
   },
   "devDependencies": {
     "@sdk-it/testing": "*",
-    "@zukhruf/async": "^0.8.402"
+    "@zukhruf/async": "^0.8.404"
   }
 }

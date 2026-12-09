@@ -38,9 +38,9 @@
   "devDependencies": {
     "@sdk-it/core": "0.51.10",
     "@sdk-it/testing": "*",
-    "@zukhruf/fs": "^0.8.401",
-    "@zukhruf/parameterized-test": "^0.8.401",
-    "@zukhruf/process": "^0.8.401"
+    "@zukhruf/fs": "^0.8.404",
+    "@zukhruf/parameterized-test": "^0.8.404",
+    "@zukhruf/process": "^0.8.404"
   },
   "peerDependencies": {
     "@sdk-it/cli": "0.51.10",
@@ -56,7 +56,7 @@
     }
   },
   "dependencies": {
-    "@zukhruf/mutex": "^0.8.401",
-    "@zukhruf/async": "^0.8.402"
+    "@zukhruf/mutex": "^0.8.404",
+    "@zukhruf/async": "^0.8.404"
   }
 }
