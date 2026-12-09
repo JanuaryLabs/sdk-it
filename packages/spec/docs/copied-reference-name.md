@@ -2,7 +2,7 @@
 
 When the spec loader brings in a value that a URI reference points to, it registers the value under a name in a components section. Two places derive that name from the reference the same way. They keep one copy each, and do not share it yet.
 
-The reason is the Rule of Three. Code that a second place needs is copied, and it is extracted only when a third place needs it, so the boundary of the shared code comes from three working copies, not from a guess. Until then, a fix in one copy is made in the other copy too, and the commit names both files (backlog #4921).
+The reason is the Rule of Three. Code that a second place needs is copied, and it is extracted only when a third place needs it. The count says when, never the shape: the shared code is designed from the leading tools and the copies are forced onto it. Until then, a fix in one copy is made in the other copy too, and the commit names both files (backlog #4921).
 
 ## The copies
 
@@ -20,4 +20,4 @@ Both take the last segment of the reference's JSON Pointer fragment. Without one
 
 ## When a third place needs it
 
-Derive the shared part from the three copies. The candidate name is likely a method of `Reference` (`src/lib/documents/reference.ts`), with the fallback staying with each caller. Switch every copy to it, delete the copies and this note, and close #4921.
+Design the shared part from the leading tools, and force every copy onto it. The candidate name is likely a method of `Reference` (`src/lib/documents/reference.ts`), with the fallback staying with each caller. Switch every copy to it, delete the copies and this note, and close #4921.
