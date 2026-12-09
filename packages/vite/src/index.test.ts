@@ -23,7 +23,7 @@ function buildWith(plugin: Plugin, root: string) {
     root,
     logLevel: 'silent',
     build: {
-      rollupOptions: { input: join(root, 'main.js') },
+      rolldownOptions: { input: join(root, 'main.js') },
       write: false,
     },
     plugins: [plugin],

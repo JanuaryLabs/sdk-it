@@ -34,9 +34,6 @@ export default defineConfig({
     outDir: './dist',
     emptyOutDir: true,
     reportCompressedSize: true,
-    commonjsOptions: {
-      transformMixedEsModules: true,
-    },
   },
   test: {
     env: { VITE_SPEC: join(import.meta.dirname, 'openapi.ci.json') },

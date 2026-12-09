@@ -116,7 +116,7 @@ function buildWith(plugin: Plugin, root: string) {
     configFile: false,
     root,
     logLevel: 'silent',
-    build: { rollupOptions: { input: join(root, 'main.js') }, write: false },
+    build: { rolldownOptions: { input: join(root, 'main.js') }, write: false },
     plugins: [plugin],
   });
 }

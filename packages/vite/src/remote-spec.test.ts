@@ -40,7 +40,7 @@ test('a build generates the SDK from a spec served over http', async () => {
     root: app,
     logLevel: 'silent',
     build: {
-      rollupOptions: { input: join(app, 'main.js') },
+      rolldownOptions: { input: join(app, 'main.js') },
       write: false,
     },
     plugins: [
