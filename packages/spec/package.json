@@ -37,7 +37,7 @@
   ],
   "dependencies": {
     "@sdk-it/core": "0.51.10",
-    "@zukhruf/async": "^0.8.401",
+    "@zukhruf/async": "^0.8.402",
     "@zukhruf/fs": "^0.8.401",
     "lodash-es": "^4.17.21",
     "micromatch": "4.0.8",

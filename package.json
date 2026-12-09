@@ -23,7 +23,7 @@
     "@types/micromatch": "^4.0.9",
     "@types/node": "^26.6.6",
     "@typescript/native": "npm:typescript@7.1.0-beta",
-    "@zukhruf/async": "^0.8.401",
+    "@zukhruf/async": "^0.8.402",
     "@zukhruf/eslint": "^0.8.401",
     "@zukhruf/git-hooks": "0.8.401",
     "@zukhruf/net": "^0.8.401",

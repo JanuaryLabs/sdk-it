@@ -57,6 +57,6 @@
   },
   "dependencies": {
     "@zukhruf/mutex": "^0.8.401",
-    "@zukhruf/async": "^0.8.401"
+    "@zukhruf/async": "^0.8.402"
   }
 }
