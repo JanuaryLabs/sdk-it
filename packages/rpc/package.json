@@ -40,8 +40,8 @@
   },
   "devDependencies": {
     "@sdk-it/testing": "*",
-    "@zukhruf/fs": "^0.8.630",
-    "@zukhruf/parameterized-test": "^0.8.630",
-    "@zukhruf/process": "^0.8.630"
+    "@zukhruf/fs": "^0.8.634",
+    "@zukhruf/parameterized-test": "^0.8.634",
+    "@zukhruf/process": "^0.8.634"
   }
 }
