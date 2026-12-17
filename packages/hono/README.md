@@ -98,6 +98,53 @@ including defaults, transformations, and optional keys.
 the generated OpenAPI documents the schema as the request body. The analysis
 fails for a validator that reads both the whole body and body fields.
 
+### Migrating to the field builder
+
+Since 0.53.15 a field is a `payload` call, not a `{ select, against }` object:
+
+```typescript
+// Before
+validate((payload) => ({
+  id: { select: payload.params.id, against: z.uuid() },
+  apiKey: { select: payload.headers['x-api-key'], against: z.string() },
+  items: { select: payload.body, against: z.array(z.string()) },
+}));
+
+// After
+validate((payload) => ({
+  id: payload.params('id', z.uuid()),
+  apiKey: payload.headers('x-api-key', z.string()),
+  items: payload.body(z.array(z.string())),
+}));
+```
+
+In an Nx workspace, the `use-field-builder` migration rewrites every field of
+an inline selector in each `.ts`, `.tsx`, `.mts` and `.cts` file that imports
+`validate` or `openapi` from `@sdk-it/hono` or `@sdk-it/hono/runtime`:
+
+```sh
+npx nx migrate @sdk-it/hono@latest
+npm install
+npx nx migrate --run-migrations
+```
+
+`nx migrate` moves every `@sdk-it/*` package to the same version. The
+migration keeps the selector's parameter name, a destructured source's local
+name and the schema's text, and moves a comment of the field object above the
+field. It parses with the TypeScript 7.1 API, `@typescript/native` (`npm:typescript@7.1.1-rc`, which `@sdk-it/generic`,
+`@sdk-it/openapi` and `@sdk-it/cli` install): a workspace that pins an older `@typescript/native` at its root moves it to 7.1 first. Each `{ select, against }` object it cannot rewrite (a
+selector passed by name, a whole `query`, a field object with a third
+property) stays, and its file and line are listed in the next steps that
+`nx migrate` prints.
+
+Outside Nx, rewrite each field by hand: `{ select: payload.<source>.<name>, against: schema }`
+and `{ select: payload.<source>['<name>'], against: schema }` become
+`payload.<source>('<name>', schema)` for `params`, `query`, `queries`,
+`headers` and `body`, and `{ select: payload.body, against: schema }` becomes
+`payload.body(schema)`. A refinement or chained call goes inside the schema
+argument. TypeScript reports each field that is left, because a schema that no
+`payload` method returned is a type error.
+
 ### Validate file uploads
 
 Use `z.instanceof(File)` with `multipart/form-data`:

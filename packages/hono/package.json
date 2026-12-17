@@ -33,8 +33,29 @@
       "default": "./dist/lib/runtime/index.js"
     }
   },
+  "nx-migrations": {
+    "migrations": "./migrations.json",
+    "packageGroup": [
+      "@sdk-it/cli",
+      "@sdk-it/command",
+      "@sdk-it/content-mapper",
+      "@sdk-it/core",
+      "@sdk-it/dart",
+      "@sdk-it/generic",
+      "@sdk-it/nx",
+      "@sdk-it/openapi",
+      "@sdk-it/python",
+      "@sdk-it/readme",
+      "@sdk-it/rpc",
+      "@sdk-it/runtime",
+      "@sdk-it/spec",
+      "@sdk-it/typescript",
+      "@sdk-it/vite"
+    ]
+  },
   "files": [
     "dist",
+    "migrations.json",
     "src/lib/runtime",
     "!**/*.tsbuildinfo",
     "!**/*.test.*"
@@ -45,11 +66,15 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
+    "@nx/devkit": ">=23.0.0",
     "@typescript/native": "npm:typescript@7.1.1-rc",
     "hono": "^5.0.3",
     "openapi3-ts": "^4.6.2"
   },
   "peerDependenciesMeta": {
+    "@nx/devkit": {
+      "optional": true
+    },
     "@typescript/native": {
       "optional": true
     },

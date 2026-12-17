@@ -1,0 +1,9 @@
+{
+  "generators": {
+    "use-field-builder": {
+      "version": "0.53.15",
+      "description": "validate() is a field builder: in each file that imports validate or openapi from @sdk-it/hono, a field { select: payload.<source>.<name>, against: schema } of an inline selector becomes payload.<source>('<name>', schema), and { select: payload.body, against: schema } becomes payload.body(schema). The selector's parameter keeps its name, a destructured source keeps its local name, and a comment of the field object moves above the field. Each { select, against } object it cannot rewrite stays and is listed by file and line in the next steps.",
+      "implementation": "./dist/migrations/update-0-53-15/use-field-builder.js"
+    }
+  }
+}

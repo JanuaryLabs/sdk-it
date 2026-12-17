@@ -9,7 +9,10 @@
       "executor": "@nx/esbuild:esbuild",
       "outputs": ["{options.outputPath}"],
       "options": {
-        "additionalEntryPoints": ["packages/hono/src/lib/runtime/index.ts"],
+        "additionalEntryPoints": [
+          "packages/hono/src/lib/runtime/index.ts",
+          "packages/hono/src/migrations/update-0-53-15/use-field-builder.ts"
+        ],
         "external": ["@sdk-it/core"]
       }
     }
