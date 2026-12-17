@@ -31,15 +31,9 @@ app.post(
   '/upload',
   validate('multipart/form-data', (payload) => ({
     // Validate the 'file' field in the form data
-    file: {
-      select: payload.body.file,
-      against: z.instanceof(File), // Ensure it's a File object
-    },
+    file: payload.body('file', z.instanceof(File)),
     // Validate other non-file form fields if needed
-    description: {
-      select: payload.body.description,
-      against: z.string().optional(),
-    },
+    description: payload.body('description', z.string().optional()),
   })),
   (c) => {
     // Access validated input, including the File object

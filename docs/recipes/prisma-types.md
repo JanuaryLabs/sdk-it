@@ -31,7 +31,7 @@ import { $Enums, Prisma } from '@prisma/client';
 app.post(
   '/patients',
   validate('application/json', (payload) => ({
-    sex: { select: payload.body.sex, against: z.enum($Enums.Sex) },
+    sex: payload.body('sex', z.enum($Enums.Sex)),
   })),
   (c) => c.json({ sex: c.var.input.sex }),
 );

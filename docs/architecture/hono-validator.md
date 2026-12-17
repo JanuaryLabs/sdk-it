@@ -10,6 +10,18 @@ This document records the comparison made on 2026-10-07 and the resulting contra
 It does not imply that existing consumers have migrated or that a new package
 version has been published.
 
+**Status 2026-12-17: the selector is a field builder.** The `{ select, against }`
+entry this document compares is gone, with no compatibility path. Each field is
+`payload.<source>(name, against)` (`params`, `query`, `queries`, `headers`,
+`body`) or `payload.body(against)` for the whole body, and each call returns a
+copy of `against` that carries the value it reads. So `c.var.input` is
+`z.output<z.ZodObject<T>>` of the returned fields, set with no type assertion
+(#3745), and a schema that no `payload` method returned is a type error. The
+`InferIn`/`ValidationTargets` input metadata for Hono's client is deleted
+(#2406). Parsing, content-type checks, error causes and the per-request selector
+below are unchanged; the analyzer in `@sdk-it/generic` reads the call form. Read
+the rest of this document as the 2026-10-07 record.
+
 ## Comparison baseline
 
 The local search found 32 related files: 20 files in primary checkouts and 12
