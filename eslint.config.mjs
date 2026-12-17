@@ -166,12 +166,6 @@ export const sharedConfig = [
     },
   },
   {
-    // validate() builds its input schema from the selector's keys at run time,
-    // so the type of the parsed input is a claim the checker cannot prove (#3745).
-    files: ['packages/hono/src/lib/runtime/validator.ts'],
-    rules: { '@typescript-eslint/consistent-type-assertions': 'off' },
-  },
-  {
     // Ezz 2026-12-04: exempt for now; @sdk-it/core is to be named for its concept and split (zukhruf #7248).
     files: ['packages/core/package.json'],
     rules: { 'manifest/no-grab-bag-package': 'off' },
