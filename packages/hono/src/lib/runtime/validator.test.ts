@@ -93,17 +93,14 @@ function selectionApp(fallback: () => string) {
   app.post(
     '/field',
     validate((payload) => ({
-      name: {
-        select: payload.body.name,
-        against: z.string().default(fallback()),
-      },
+      name: payload.body('name', z.string().default(fallback())),
     })),
     (c) => c.json(c.var.input),
   );
   app.post(
     '/whole',
     validate((payload) => ({
-      body: { select: payload.body, against: z.unknown() },
+      body: payload.body(z.unknown()),
     })),
     (c) => c.json(c.var.input),
   );
@@ -114,15 +111,14 @@ function wholeBodyApp() {
   return new Hono().post(
     '/body',
     validate('application/json', (payload) => ({
-      body: {
-        select: payload.body,
-        against: z.union([
+      body: payload.body(
+        z.union([
           z.strictObject({ name: z.string() }),
           z.array(z.string()),
           z.string(),
           z.null(),
         ]),
-      },
+      ),
     })),
     (c) => c.json(c.var.input.body),
   );
@@ -131,7 +127,7 @@ function wholeBodyApp() {
 describe('hono validator: body validation', () => {
   test('missing required field returns 400 with field error entry', async () => {
     const middleware = validate((payload) => ({
-      name: { select: payload.body.name, against: z.string() },
+      name: payload.body('name', z.string()),
     }));
     const app = buildApp(middleware);
 
@@ -156,7 +152,7 @@ describe('hono validator: body validation', () => {
 
   test('error entries expose exactly message/code/path — the v3 fatal field is gone on zod 4 issues', async () => {
     const middleware = validate((payload) => ({
-      name: { select: payload.body.name, against: z.string() },
+      name: payload.body('name', z.string()),
     }));
     const app = buildApp(middleware);
 
@@ -174,7 +170,7 @@ describe('hono validator: body validation', () => {
 
   test('type mismatch yields invalid_type code', async () => {
     const middleware = validate((payload) => ({
-      age: { select: payload.body.age, against: z.number() },
+      age: payload.body('age', z.number()),
     }));
     const app = buildApp(middleware);
 
@@ -188,10 +184,7 @@ describe('hono validator: body validation', () => {
 
   test('enum violation reports the offending field', async () => {
     const middleware = validate((payload) => ({
-      sort: {
-        select: payload.body.sort,
-        against: z.enum(['asc', 'desc']),
-      },
+      sort: payload.body('sort', z.enum(['asc', 'desc'])),
     }));
     const app = buildApp(middleware);
 
@@ -212,10 +205,7 @@ describe('hono validator: body validation', () => {
 
   test('nested object failure dot-joins the path', async () => {
     const middleware = validate((payload) => ({
-      profile: {
-        select: payload.body.profile,
-        against: z.object({ email: z.string() }),
-      },
+      profile: payload.body('profile', z.object({ email: z.string() })),
     }));
     const app = buildApp(middleware);
 
@@ -229,8 +219,8 @@ describe('hono validator: body validation', () => {
 
   test('multiple field errors surface in fieldErrors map', async () => {
     const middleware = validate((payload) => ({
-      name: { select: payload.body.name, against: z.string() },
-      age: { select: payload.body.age, against: z.number() },
+      name: payload.body('name', z.string()),
+      age: payload.body('age', z.number()),
     }));
     const app = buildApp(middleware);
 
@@ -245,7 +235,7 @@ describe('hono validator: body validation', () => {
 
   test('parse success passes data through and runs handler', async () => {
     const middleware = validate((payload) => ({
-      name: { select: payload.body.name, against: z.string() },
+      name: payload.body('name', z.string()),
     }));
     const app = buildApp(middleware);
 
@@ -343,7 +333,7 @@ describe('hono validator: content-type handling', () => {
 
   test('GET with content-type header is rejected with 415', async () => {
     const middleware = validate((payload) => ({
-      q: { select: payload.query.q, against: z.string() },
+      q: payload.query('q', z.string()),
     }));
     const app = buildApp(middleware);
 
@@ -365,7 +355,7 @@ describe('hono validator: content-type handling', () => {
 
   test('unsupported content-type returns 415 when expected type set', async () => {
     const middleware = validate('application/json', (payload) => ({
-      name: { select: payload.body.name, against: z.string() },
+      name: payload.body('name', z.string()),
     }));
     const app = buildApp(middleware);
 
@@ -388,7 +378,7 @@ describe('hono validator: content-type handling', () => {
 
   test('missing content-type with expected type returns 415', async () => {
     const middleware = validate('application/json', (payload) => ({
-      name: { select: payload.body.name, against: z.string() },
+      name: payload.body('name', z.string()),
     }));
     const app = buildApp(middleware);
 
@@ -404,7 +394,7 @@ describe('hono validator: content-type handling', () => {
 
   test('unknown content-type falls through to empty body validation', async () => {
     const middleware = validate((payload) => ({
-      name: { select: payload.body.name, against: z.string() },
+      name: payload.body('name', z.string()),
     }));
     const app = buildApp(middleware);
 
@@ -467,7 +457,7 @@ describe('hono validator: canonical request handling', () => {
   test('malformed JSON returns a structured 400 without running the handler', async () => {
     const app = buildApp(
       validate((payload) => ({
-        name: { select: payload.body.name, against: z.string() },
+        name: payload.body('name', z.string()),
       })),
     );
     const response = await app.request('/things', {
@@ -489,8 +479,8 @@ describe('hono validator: canonical request handling', () => {
     const app = new Hono().post(
       '/tags',
       validate('application/x-www-form-urlencoded', (payload) => ({
-        tags: { select: payload.body.tag, against: z.array(z.string()) },
-        title: { select: payload.body.title, against: z.string() },
+        tags: payload.body('tag', z.array(z.string())),
+        title: payload.body('title', z.string()),
       })),
       (c) => c.json(c.var.input),
     );
@@ -513,10 +503,7 @@ describe('hono validator: canonical request handling', () => {
     const app = new Hono().post(
       '/upload',
       validate('multipart/form-data', (payload) => ({
-        files: {
-          select: payload.body.files,
-          against: z.array(z.instanceof(File)),
-        },
+        files: payload.body('files', z.array(z.instanceof(File))),
       })),
       (c) => c.json(c.var.input.files.map((file) => file.name)),
     );
@@ -538,20 +525,17 @@ describe('hono validator: canonical request handling', () => {
       validate((payload) => {
         selections++;
         return {
-          id: { select: payload.params.id, against: z.string() },
-          name: { select: payload.query.name, against: z.string() },
-          tags: { select: payload.queries.tag, against: z.array(z.string()) },
-          count: {
-            select: payload.query.count,
-            against: z
+          id: payload.params('id', z.string()),
+          name: payload.query('name', z.string()),
+          tags: payload.queries('tag', z.array(z.string())),
+          count: payload.query(
+            'count',
+            z
               .string()
               .default('2')
               .transform(async (value) => Number(value)),
-          },
-          optional: {
-            select: payload.query.optional,
-            against: z.string().optional(),
-          },
+          ),
+          optional: payload.query('optional', z.string().optional()),
         };
       }),
       (c) => {
@@ -631,10 +615,7 @@ describe('hono validator: canonical request handling', () => {
     const app = new Hono().get(
       '/defaults',
       validate((payload) => ({
-        name: {
-          select: payload.query.name,
-          against: z.string().default(fallback),
-        },
+        name: payload.query('name', z.string().default(fallback)),
       })),
       (c) => c.json(c.var.input),
     );
@@ -676,10 +657,10 @@ describe('hono validator: canonical request handling', () => {
     const app = new Hono().post(
       '/reserved',
       validate((payload) => ({
-        name: {
-          select: payload.body.name,
-          against: z.string().refine(async (name) => name !== 'reserved'),
-        },
+        name: payload.body(
+          'name',
+          z.string().refine(async (name) => name !== 'reserved'),
+        ),
       })),
       (c) => {
         handled = true;
@@ -698,7 +679,7 @@ describe('hono validator: canonical request handling', () => {
   test('a scalar form schema rejects repeated values instead of keeping the last', async () => {
     const app = buildApp(
       validate((payload) => ({
-        name: { select: payload.body.name, against: z.string() },
+        name: payload.body('name', z.string()),
       })),
     );
     const response = await app.request('/things', {
@@ -717,10 +698,7 @@ describe('hono validator: canonical request handling', () => {
     const app = new Hono().post(
       '/tags',
       validate((payload) => ({
-        tags: {
-          select: payload.body['tags[]'],
-          against: z.array(z.string()),
-        },
+        tags: payload.body('tags[]', z.array(z.string())),
       })),
       (c) => c.json(c.var.input),
     );
@@ -737,12 +715,9 @@ describe('hono validator: canonical request handling', () => {
       '/headers',
       consume('application/json'),
       openapi('application/json', (payload) => ({
-        name: { select: payload.body.name, against: z.string() },
-        token: { select: payload.headers['x-token'], against: z.string() },
-        missing: {
-          select: payload.headers['x-missing'],
-          against: z.string().optional(),
-        },
+        name: payload.body('name', z.string()),
+        token: payload.headers('x-token', z.string()),
+        missing: payload.headers('x-missing', z.string().optional()),
       })),
       (c) => c.json(c.var.input),
     );
@@ -797,5 +772,99 @@ describe('hono validator: canonical request handling', () => {
         formErrors: [{ message: 'Batch rejected', code: 'custom', path: '' }],
       },
     });
+  });
+});
+
+describe('hono validator: field builder', () => {
+  test('c.var.input has the parsed output type of each field', async () => {
+    const app = new Hono().post(
+      '/typed/:id',
+      validate('application/json', (payload) => ({
+        id: payload.params('id', z.string()),
+        page: payload.query('page', z.coerce.number()),
+        tags: payload.queries('tag', z.array(z.string())),
+        token: payload.headers('x-token', z.string().optional()),
+        name: payload.body('name', z.string()),
+      })),
+      (c) => {
+        const page: number = c.var.input.page;
+        const tags: string[] = c.var.input.tags;
+        const token: string | undefined = c.var.input.token;
+        // @ts-expect-error page is parsed to a number
+        const text: string = c.var.input.page;
+        // @ts-expect-error input has no field that the selector did not return
+        const missing: unknown = c.var.input.missing;
+        return c.json({
+          id: c.var.input.id,
+          name: c.var.input.name,
+          page,
+          tags,
+          token,
+          text,
+          missing,
+        });
+      },
+    );
+    const response = await app.request('/typed/7?page=3&tag=a&tag=b', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-token': 'secret' },
+      body: JSON.stringify({ name: 'alice' }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      id: '7',
+      name: 'alice',
+      page: 3,
+      tags: ['a', 'b'],
+      token: 'secret',
+      text: 3,
+    });
+  });
+
+  test('a field reads a request value only through payload', () => {
+    // @ts-expect-error a bare schema names no request value
+    const middleware = validate(() => ({ name: z.string() }));
+    assert.equal(typeof middleware, 'function');
+  });
+
+  test('a field has no zod method, so a refinement goes inside its schema', () => {
+    const middleware = validate((payload) => ({
+      // @ts-expect-error a chained schema reads no request value
+      name: payload.query('name', z.string()).describe('A name'),
+      // @ts-expect-error a chained schema reads no request value
+      size: payload.query('size', z.string()).refine((size) => size !== ''),
+      title: payload.query('title', z.string().describe('A title')),
+    }));
+    assert.equal(typeof middleware, 'function');
+  });
+
+  test('a header field reads its header in any case', async () => {
+    const app = new Hono().get(
+      '/token',
+      validate((payload) => ({
+        token: payload.headers('X-Token', z.string()),
+      })),
+      (c) => c.json(c.var.input),
+    );
+    const response = await app.request('/token', {
+      headers: { 'x-token': 'secret' },
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { token: 'secret' });
+  });
+
+  test('one schema shared by two fields reads each field its own value', async () => {
+    const text = z.string();
+    const app = new Hono().get(
+      '/pair',
+      validate((payload) => ({
+        first: payload.query('first', text),
+        second: payload.query('second', text),
+      })),
+      (c) => c.json(c.var.input),
+    );
+    const response = await app.request('/pair?first=a&second=b');
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { first: 'a', second: 'b' });
   });
 });

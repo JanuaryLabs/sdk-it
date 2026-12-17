@@ -23,8 +23,18 @@ The runtime exports work without generating an SDK.
 
 ### Validate requests
 
-Every route included in OpenAPI generation must use `validate`. The middleware
-validates the selected values and exposes the parsed result as `c.var.input`.
+Every route included in OpenAPI generation must use `validate`. The selector
+returns one field per input: `payload.<source>(name, schema)` reads the value
+`name` of `params`, `query`, `queries`, `headers` or `body`, and
+`payload.body(schema)` reads the whole body. Each call returns its schema, so
+`c.var.input` is typed by the schemas alone, as Zod's parsed output of the
+object of fields. A schema that no `payload` method returned is a type error.
+A `payload` call returns no zod methods, so a refinement or any chained call
+goes inside the schema argument: `payload.query('q', z.string().min(1))`, not
+`payload.query('q', z.string()).min(1)`. A header is read by its name in any
+case. The name is a string literal, or a const whose type is one, and the
+methods may be destructured (`({ query, body }) => …`); the OpenAPI analysis
+fails for a field it cannot read, naming the field and the fix.
 
 ```typescript
 import { Hono } from 'hono';
@@ -37,33 +47,18 @@ const app = new Hono();
 app.post(
   '/users/:userId/books',
   validate('application/json', (payload) => ({
-    userId: {
-      select: payload.params.userId,
-      against: z.uuid(),
-    },
-    page: {
-      select: payload.query.page,
-      against: z.coerce.number().int().min(1).default(1),
-    },
-    categories: {
-      select: payload.queries.category,
-      against: z.array(z.string()),
-    },
-    apiKey: {
-      select: payload.headers['x-api-key'],
-      against: z.string().min(32),
-    },
-    title: {
-      select: payload.body.title,
-      against: z.string().min(1),
-    },
-    metadata: {
-      select: payload.body.metadata,
-      against: z.object({
+    userId: payload.params('userId', z.uuid()),
+    page: payload.query('page', z.coerce.number().int().min(1).default(1)),
+    categories: payload.queries('category', z.array(z.string())),
+    apiKey: payload.headers('x-api-key', z.string().min(32)),
+    title: payload.body('title', z.string().min(1)),
+    metadata: payload.body(
+      'metadata',
+      z.object({
         isbn: z.string(),
         publishedYear: z.number().int(),
       }),
-    },
+    ),
   })),
   (c) => {
     const { userId, page, categories, apiKey, title, metadata } = c.var.input;
@@ -77,10 +72,7 @@ validation:
 
 ```typescript
 validate('application/json', (payload) => ({
-  name: {
-    select: payload.body.name,
-    against: z.string(),
-  },
+  name: payload.body('name', z.string()),
 }));
 ```
 
@@ -102,9 +94,9 @@ Selecting a body field from JSON null, an array, or a scalar returns 400 with
 The selector runs once per request. `c.var.input` contains Zod's parsed output,
 including defaults, transformations, and optional keys.
 
-Whole-body selection (`select: payload.body`) works at runtime, including for
-array or nullable schemas. For generated OpenAPI, keep direct field selectors;
-whole-body generation is not supported by the current static analyzer.
+`payload.body(schema)` accepts any JSON value, including arrays and `null`, and
+the generated OpenAPI documents the schema as the request body. The analysis
+fails for a validator that reads both the whole body and body fields.
 
 ### Validate file uploads
 
@@ -114,18 +106,9 @@ Use `z.instanceof(File)` with `multipart/form-data`:
 app.post(
   '/users/:userId/avatar',
   validate('multipart/form-data', (payload) => ({
-    userId: {
-      select: payload.params.userId,
-      against: z.uuid(),
-    },
-    avatar: {
-      select: payload.body.avatar,
-      against: z.instanceof(File),
-    },
-    caption: {
-      select: payload.body.caption,
-      against: z.string().optional(),
-    },
+    userId: payload.params('userId', z.uuid()),
+    avatar: payload.body('avatar', z.instanceof(File)),
+    caption: payload.body('caption', z.string().optional()),
   })),
   (c) => {
     const { userId, avatar, caption } = c.var.input;
@@ -141,7 +124,7 @@ app.post(
 
 Repeated form fields are preserved: a single `files` field is a `File`, while
 multiple `files` fields are a `File[]`. A field named `files[]` always produces
-an array and is selected with `payload.body['files[]']`. The same rule applies
+an array and is read with `payload.body('files[]', schema)`. The same rule applies
 to repeated URL-encoded fields. Use a Zod schema matching the accepted shape.
 
 ### Parse a schema directly
@@ -216,10 +199,7 @@ export const app = new Hono();
 app.get(
   '/books',
   validate((payload) => ({
-    author: {
-      select: payload.query.author,
-      against: z.string(),
-    },
+    author: payload.query('author', z.string()),
   })),
   (c) => {
     const { author } = c.var.input;

@@ -1,5 +1,5 @@
 import { safeParse } from 'fast-content-type-parse';
-import type { MiddlewareHandler, ValidationTargets } from 'hono';
+import type { MiddlewareHandler } from 'hono';
 import { defineMiddleware } from 'hono/handler';
 import { HTTPException } from 'hono/http-exception';
 import z from 'zod';
@@ -10,150 +10,85 @@ type ContentType =
   | 'multipart/form-data'
   | 'text/plain';
 
-// z.ZodType<any> mirrors zod v3's ZodTypeAny: with the default `unknown`
-// output, concrete middlewares stop being assignable to
-// ValidateMiddleware<ValidatorConfig>.
+/** A request source that holds named values; the body is also read whole. */
+type FieldSource = 'body' | 'query' | 'queries' | 'params' | 'headers';
 
-type ValidatorConfig = Record<
-  string,
-  { select: unknown; against: z.ZodType<any> }
->;
+/** Where a field's value comes from: the whole body, or one named value of a source. */
+type Selection =
+  { kind: 'body' } | { kind: 'field'; source: FieldSource; name: string };
 
-type ExtractInput<T extends ValidatorConfig> = z.output<
-  z.ZodObject<{ [K in keyof T]: T[K]['against'] }>
->;
+const selection = Symbol('selection');
 
-type HasUndefined<T> = undefined extends T ? true : false;
-
-type InferTarget<
-  T extends ValidatorConfig,
-  S,
-  Target extends keyof ValidationTargets,
-> = {
-  [K in keyof T as T[K]['select'] extends S ? K : never]: HasUndefined<
-    z.infer<T[K]['against']>
-  > extends true
-    ? z.infer<T[K]['against']> | undefined
-    : z.infer<T[K]['against']> extends ValidationTargets[Target]
-      ? z.infer<T[K]['against']>
-      : z.infer<T[K]['against']>;
+/**
+ * What a `payload` method returns: its schema's parse contract and the request
+ * value it reads, with none of zod's methods. A zod method returns a new schema
+ * that reads no request value, so a refinement or a chained call goes inside
+ * the schema argument.
+ */
+type Selected<S extends z.ZodType> = Pick<S, '_zod' | '~standard'> & {
+  readonly [selection]: Selection;
 };
 
-type InferIn<T extends ValidatorConfig> = (keyof InferTarget<
-  T,
-  QuerySelect | QueriesSelect,
-  'query'
-> extends never
-  ? never
-  : { query: InferTarget<T, QuerySelect | QueriesSelect, 'query'> }) &
-  (keyof InferTarget<T, BodySelect, 'json'> extends never
-    ? never
-    : { json: InferTarget<T, BodySelect, 'json'> }) &
-  (keyof InferTarget<T, ParamsSelect, 'param'> extends never
-    ? never
-    : { param: InferTarget<T, ParamsSelect, 'param'> }) &
-  (keyof InferTarget<T, HeadersSelect, 'header'> extends never
-    ? never
-    : { header: InferTarget<T, HeadersSelect, 'header'> }) &
-  (keyof InferTarget<T, CookieSelect, 'cookie'> extends never
-    ? never
-    : { cookie: InferTarget<T, CookieSelect, 'cookie'> });
+/** Reads the value `name` of one request source and parses it with `against`. */
+type Field = <S extends z.ZodType>(name: string, against: S) => Selected<S>;
 
-// Markers distinguish request sources; `fieldMarkers` builds them at runtime.
-type Select<Target extends string> = {
-  readonly validationTarget: Target;
+/** The request sources a selector reads, one method per source. */
+interface Payload {
+  /** Parses the whole body (`body(against)`) or one of its fields (`body(name, against)`). */
+  body: {
+    <S extends z.ZodType>(against: S): Selected<S>;
+    <S extends z.ZodType>(name: string, against: S): Selected<S>;
+  };
+  query: Field;
+  queries: Field;
+  params: Field;
+  headers: Field;
+}
+
+type Fields = Record<string, Selected<z.ZodType>>;
+type Selector<T extends Fields> = (payload: Payload) => T;
+type ValidateMiddleware<T extends Fields> = MiddlewareHandler<{
+  Variables: { input: z.output<z.ZodObject<T>> };
+}>;
+
+/** A fresh copy of `against` per call, so one schema can serve two fields. */
+function select<S extends z.ZodType>(against: S, read: Selection): Selected<S> {
+  return Object.assign(against.clone(), { [selection]: read });
+}
+
+function field(source: FieldSource): Field {
+  return (name, against) => select(against, { kind: 'field', source, name });
+}
+
+const payload: Payload = {
+  body: <S extends z.ZodType>(
+    ...args: [against: S] | [name: string, against: S]
+  ) =>
+    args.length === 1
+      ? select(args[0], { kind: 'body' })
+      : select(args[1], { kind: 'field', source: 'body', name: args[0] }),
+  query: field('query'),
+  queries: field('queries'),
+  params: field('params'),
+  headers: field('headers'),
 };
-
-type BodySelect = Select<'body'>;
-type QuerySelect = Select<'query'>;
-type QueriesSelect = Select<'queries'>;
-type ParamsSelect = Select<'params'>;
-type HeadersSelect = Select<'headers'>;
-type CookieSelect = Select<'cookie'>;
-
-const fieldSourceNames = [
-  'body',
-  'query',
-  'queries',
-  'params',
-  'headers',
-] as const;
-type FieldSource = (typeof fieldSourceNames)[number];
-type FieldMarker = Select<FieldSource> & { readonly name: string };
-
-/** `payload.<source>.<name>` in a selector reads a marker that names the field, not its value. */
-function fieldMarkers<Target extends FieldSource>(
-  validationTarget: Target,
-): Record<string, Select<Target>> {
-  return new Proxy<Record<string, Select<Target>>>(
-    {},
-    {
-      get: (_target, name) =>
-        typeof name === 'string' ? { validationTarget, name } : undefined,
-    },
-  );
-}
-
-const fieldSources: readonly string[] = fieldSourceNames;
-
-function isFieldMarker(value: unknown): value is FieldMarker {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'validationTarget' in value &&
-    typeof value.validationTarget === 'string' &&
-    fieldSources.includes(value.validationTarget) &&
-    'name' in value &&
-    typeof value.name === 'string'
-  );
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-type SelectorFn<T> = (payload: {
-  body: Record<string, BodySelect>;
-  query: Record<string, QuerySelect>;
-  queries: Record<string, QueriesSelect>;
-  params: Record<string, ParamsSelect>;
-  headers: Record<string, HeadersSelect>;
-}) => T;
-type ValidateMiddleware<T extends ValidatorConfig> = MiddlewareHandler<
-  {
-    Variables: {
-      input: ExtractInput<T>;
-    };
-  },
-  string,
-  { in: InferIn<T> }
->;
-
 /** Validate selected request values and expose Zod's parsed output as `c.var.input`. */
-export function validate<T extends ValidatorConfig>(
-  selector: SelectorFn<T>,
+export function validate<T extends Fields>(
+  selector: Selector<T>,
 ): ValidateMiddleware<T>;
 /** Enforce a content type before validating the selected request values. */
-export function validate<T extends ValidatorConfig>(
-  expectedContentTypeOrSelector: ContentType,
-  selector: SelectorFn<T>,
+export function validate<T extends Fields>(
+  expectedContentType: ContentType,
+  selector: Selector<T>,
 ): ValidateMiddleware<T>;
-export function validate<T extends ValidatorConfig>(
-  expectedContentTypeOrSelector: ContentType | SelectorFn<T>,
-  selector?: SelectorFn<T>,
+export function validate<T extends Fields>(
+  ...args: [selector: Selector<T>] | [ContentType, Selector<T>]
 ): ValidateMiddleware<T> {
-  const expectedContentType =
-    typeof expectedContentTypeOrSelector === 'string'
-      ? expectedContentTypeOrSelector
-      : undefined;
-  const _selector =
-    typeof expectedContentTypeOrSelector === 'function'
-      ? expectedContentTypeOrSelector
-      : selector;
-  if (!_selector) {
-    throw new Error('Selector function is required');
-  }
-
   return defineMiddleware(async (c, next) => {
     const ct = c.req.header('content-type');
     if (c.req.method === 'GET' && ct) {
@@ -165,8 +100,8 @@ export function validate<T extends ValidatorConfig>(
         },
       });
     }
-    if (expectedContentType) {
-      verifyContentType(ct, expectedContentType);
+    if (args.length === 2) {
+      verifyContentType(ct, args[0]);
     }
 
     const contentType = ct ? parseContentType(ct) : null;
@@ -194,28 +129,19 @@ export function validate<T extends ValidatorConfig>(
         body = {};
     }
 
-    const payload = {
-      body: fieldMarkers('body'),
-      query: fieldMarkers('query'),
-      queries: fieldMarkers('queries'),
-      params: fieldMarkers('params'),
-      headers: fieldMarkers('headers'),
-    };
+    // A header is read by its name in any case, as HTTP compares header names.
     const sources: Record<
       Exclude<FieldSource, 'body'>,
-      Record<string, string | string[] | undefined>
+      (name: string) => string | string[] | undefined
     > = {
-      query: c.req.query(),
-      queries: c.req.queries(),
-      params: c.req.param(),
-      headers: c.req.header(),
+      query: (name) => c.req.query(name),
+      queries: (name) => c.req.queries(name),
+      params: (name) => c.req.param(name),
+      headers: (name) => c.req.header(name),
     };
-    const read = (select: unknown) => {
-      if (select === payload.body) return body;
-      if (!isFieldMarker(select)) return select;
-      if (select.validationTarget !== 'body') {
-        return sources[select.validationTarget][select.name];
-      }
+    const read = (from: Selection) => {
+      if (from.kind === 'body') return body;
+      if (from.source !== 'body') return sources[from.source](from.name);
       // Whole-body schemas may accept any JSON value; a field selector requires an object.
       if (!isRecord(body)) {
         throw new HTTPException(400, {
@@ -226,21 +152,18 @@ export function validate<T extends ValidatorConfig>(
           },
         });
       }
-      return body[select.name];
+      return body[from.name];
     };
 
-    const config = _selector(payload);
-    const schema = z.object(
-      Object.fromEntries(
-        Object.entries(config).map(([key, value]) => [key, value.against]),
-      ),
-    );
+    const fields = (args.length === 1 ? args[0] : args[1])(payload);
     const input = Object.fromEntries(
-      Object.entries(config).map(([key, value]) => [key, read(value.select)]),
+      Object.entries(fields).map(([key, against]) => [
+        key,
+        read(against[selection]),
+      ]),
     );
 
-    const parsed = await parse(schema, input);
-    c.set('input', parsed as ExtractInput<T>);
+    c.set('input', await parse(z.object(fields), input));
     await next();
   });
 }
