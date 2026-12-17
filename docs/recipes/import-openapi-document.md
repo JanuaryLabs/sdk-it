@@ -16,7 +16,7 @@ When other packages or repositories import the client, generate a package instea
 
 ```bash
 npm install zod fast-content-type-parse
-npm install --save-dev @sdk-it/content-mapper typescript@7.1.0-beta
+npm install --save-dev @sdk-it/content-mapper typescript@7.1.1-rc
 ```
 
 Content mappers need TypeScript 7.1, which is in beta until 7.1.0 ships. The module holds the client's runtime, which imports `zod` and `fast-content-type-parse`. Add `@sdk-it/vite` when the application uses Vite.
@@ -48,7 +48,7 @@ npx tsc --runExternalCode
 
 In a project that `tsc --build` checks, such as one where Nx infers the `typecheck` target, pass `--runExternalCode` to that command too, and list the document in `include` (for example `"src/**/*.openapi"`): a `composite` project refuses an import of a file it does not list (TS6307). The module type-checks under the DOM lib and under Node's types alone (`lib: ["esnext"]` with `@types/node`).
 
-In the editor, the TypeScript 7.1 language server runs content mappers when its initialization options set `runExternalCode`. VS Code's built-in TypeScript server cannot, so an import of a document is TS2307 there. Install the TypeScript (Native Preview) extension (`TypeScriptTeam.native-preview`), which turns `runExternalCode` on through `js/ts.contentMappers.enabled` (its default), and point it at the workspace's TypeScript 7.1 in `.vscode/settings.json`: `"js/ts.experimental.useTsgo": true` and `"js/ts.tsdk.path": "node_modules/@typescript/native"` (the folder of the TypeScript 7.1 package, here the npm alias `@typescript/native`). Go to definition on the client, a model or an endpoint key lands where the document declares it. A document that does not render is reported in the document itself, at its line and column (see the diagnostics in [`@sdk-it/content-mapper`](../../packages/content-mapper/README.md#diagnostics)).
+In the editor, the TypeScript 7.1 language server runs content mappers when its initialization options set `runExternalCode`, and loads a content mapper only from a `node_modules` folder inside a folder the editor has open: open the folder that holds `node_modules` (in a monorepo, the repository root), or the import is TS2307 and the tsconfig reports TS18124. VS Code's built-in TypeScript server cannot, so an import of a document is TS2307 there. Install the TypeScript (Native Preview) extension (`TypeScriptTeam.native-preview`), which turns `runExternalCode` on through `js/ts.contentMappers.enabled` (its default), and point it at the workspace's TypeScript 7.1 in `.vscode/settings.json`: `"js/ts.experimental.useTsgo": true` and `"js/ts.tsdk.path": "node_modules/@typescript/native"` (the folder of the TypeScript 7.1 package, here the npm alias `@typescript/native`). Go to definition on the client, a model or an endpoint key lands where the document declares it. A document that does not render is reported in the document itself, at its line and column (see the diagnostics in [`@sdk-it/content-mapper`](../../packages/content-mapper/README.md#diagnostics)).
 
 ## Run it with Vite
 
