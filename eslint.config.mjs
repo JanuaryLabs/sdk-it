@@ -172,32 +172,6 @@ export const sharedConfig = [
     rules: { '@typescript-eslint/consistent-type-assertions': 'off' },
   },
   {
-    files: ['**/package.json'],
-    rules: {
-      // Nx's check compares versions with semver, which cannot read the npm
-      // alias spec of TypeScript 7 (`npm:typescript@…`).
-      'manifest/dependency-checks': [
-        'error',
-        {
-          ignoredDependencies: ['@typescript/native'],
-          projects: {
-            // The rule counts @sdk-it/typescript's devDependencies on @sdk-it/testing
-            // and @sdk-it/runtime (whose zod it then requires) as inlined
-            // (zukhruf #3755), and treats the build-time app/routes.tsx as shipped
-            // code (zukhruf #3756).
-            'packages/apiref': {
-              ignoredDependencies: [
-                '@zukhruf/testing',
-                '@react-router/dev',
-                'zod',
-              ],
-            },
-          },
-        },
-      ],
-    },
-  },
-  {
     // Ezz 2026-12-04: exempt for now; @sdk-it/core is to be named for its concept and split (zukhruf #7248).
     files: ['packages/core/package.json'],
     rules: { 'manifest/no-grab-bag-package': 'off' },
