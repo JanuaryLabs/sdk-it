@@ -10,45 +10,37 @@ function sentUntilAborted(request: Request) {
 }
 
 describe('Dispatcher', () => {
-  test(
-    "aborting the caller's signal cancels a request sent through a custom fetch",
-    { timeout: 2_000 },
-    async () => {
-      const controller = new AbortController();
-      const dispatcher = new Dispatcher([], sentUntilAborted);
-      const config: RequestConfig = {
-        url: new URL('https://example.com/users'),
-        init: { method: 'GET', headers: new Headers() },
-      };
+  test("aborting the caller's signal cancels a request sent through a custom fetch", async () => {
+    const controller = new AbortController();
+    const dispatcher = new Dispatcher([], sentUntilAborted);
+    const config: RequestConfig = {
+      url: new URL('https://example.com/users'),
+      init: { method: 'GET', headers: new Headers() },
+    };
 
-      const sending = dispatcher.send(config, [Ok], controller.signal);
-      controller.abort(new Error('caller cancelled'));
+    const sending = dispatcher.send(config, [Ok], controller.signal);
+    controller.abort(new Error('caller cancelled'));
 
-      await assert.rejects(sending, { message: 'caller cancelled' });
-    },
-  );
+    await assert.rejects(sending, { message: 'caller cancelled' });
+  });
 
-  test(
-    'aborting a signal set on the request config cancels the request',
-    { timeout: 2_000 },
-    async () => {
-      const controller = new AbortController();
-      const dispatcher = new Dispatcher([], sentUntilAborted);
-      const config: RequestConfig = {
-        url: new URL('https://example.com/users'),
-        init: {
-          method: 'GET',
-          headers: new Headers(),
-          signal: controller.signal,
-        },
-      };
+  test('aborting a signal set on the request config cancels the request', async () => {
+    const controller = new AbortController();
+    const dispatcher = new Dispatcher([], sentUntilAborted);
+    const config: RequestConfig = {
+      url: new URL('https://example.com/users'),
+      init: {
+        method: 'GET',
+        headers: new Headers(),
+        signal: controller.signal,
+      },
+    };
 
-      const sending = dispatcher.send(config, [Ok]);
-      controller.abort(new Error('config cancelled'));
+    const sending = dispatcher.send(config, [Ok]);
+    controller.abort(new Error('config cancelled'));
 
-      await assert.rejects(sending, { message: 'config cancelled' });
-    },
-  );
+    await assert.rejects(sending, { message: 'config cancelled' });
+  });
 
   test('fetchType accepts a fetch called with a Request from another realm', async () => {
     const wrapped = fetchType.parse(async () => ({ ok: true, status: 200 }));

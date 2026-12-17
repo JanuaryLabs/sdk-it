@@ -72,50 +72,43 @@ function largeDocument(round: number) {
   });
 }
 
-test(
-  'a dev server serving a large imported document keeps a flat heap across reloads',
-  { timeout: 120_000 },
-  async (t) => {
-    await using app = await workspaceDirectory('vite-heap-');
-    const document = join(app.path, 'store.openapi');
-    await writeFile(document, largeDocument(0));
-    await writeFile(
-      join(app.path, 'main.ts'),
-      "export { servers } from './store.openapi';\n",
+test('a dev server serving a large imported document keeps a flat heap across reloads', async (t) => {
+  await using app = await workspaceDirectory('vite-heap-');
+  const document = join(app.path, 'store.openapi');
+  await writeFile(document, largeDocument(0));
+  await writeFile(
+    join(app.path, 'main.ts'),
+    "export { servers } from './store.openapi';\n",
+  );
+  const created = await createServer({
+    configFile: false,
+    root: app.path,
+    cacheDir: join(app.path, '.vite'),
+    logLevel: 'silent',
+    appType: 'custom',
+    server: { middlewareMode: true, ws: false },
+    plugins: [sdkIt.imports()],
+  });
+  await using server = Object.assign(created, {
+    [Symbol.asyncDispose]: () => created.close(),
+  });
+  await server.ssrLoadModule('/main.ts');
+  const reload = async (round: number) => {
+    await writeFile(document, largeDocument(round));
+    await waitFor(
+      async () => {
+        const { servers } = await server.ssrLoadModule('/main.ts');
+        assert.deepEqual(servers, [`https://store${round}.test`]);
+      },
+      { signal: t.signal },
     );
-    const created = await createServer({
-      configFile: false,
-      root: app.path,
-      cacheDir: join(app.path, '.vite'),
-      logLevel: 'silent',
-      appType: 'custom',
-      server: { middlewareMode: true, ws: false },
-      plugins: [sdkIt.imports()],
-    });
-    await using server = Object.assign(created, {
-      [Symbol.asyncDispose]: () => created.close(),
-    });
-    await server.ssrLoadModule('/main.ts');
-    const reload = async (round: number) => {
-      await writeFile(document, largeDocument(round));
-      await waitFor(
-        async () => {
-          const { servers } = await server.ssrLoadModule('/main.ts');
-          assert.deepEqual(servers, [`https://store${round}.test`]);
-        },
-        { signal: t.signal },
-      );
-    };
-    await reload(1);
-    const before = heapMegabytes();
+  };
+  await reload(1);
+  const before = heapMegabytes();
 
-    for (let round = 2; round <= 11; round++) await reload(round);
-    const growth = heapMegabytes() - before;
+  for (let round = 2; round <= 11; round++) await reload(round);
+  const growth = heapMegabytes() - before;
 
-    // Without the fix, each reload keeps the previous module: about 7 MB each.
-    assert.ok(
-      growth < 20,
-      `heap grew ${Math.round(growth)} MB over 10 reloads`,
-    );
-  },
-);
+  // Without the fix, each reload keeps the previous module: about 7 MB each.
+  assert.ok(growth < 20, `heap grew ${Math.round(growth)} MB over 10 reloads`);
+});

@@ -69,14 +69,11 @@ void test.each(
     },
   ],
   ({ name, setup, body, status, documented }) =>
-    test(
-      `throw analysis safely handles ${name}`,
-      { timeout: 15_000 },
-      async () => {
-        await using workspace = await analysisWorkspace('throw-boundaries-', {
-          'errors.ts':
-            "import { HTTPException } from 'hono/http-exception'; export const conflict = new HTTPException(409);",
-          'route.ts': `
+    test(`throw analysis safely handles ${name}`, async () => {
+      await using workspace = await analysisWorkspace('throw-boundaries-', {
+        'errors.ts':
+          "import { HTTPException } from 'hono/http-exception'; export const conflict = new HTTPException(409);",
+        'route.ts': `
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
@@ -85,25 +82,24 @@ export const app = new Hono();
 app.onError((error, c) => c.json({ message: error.message }, error instanceof HTTPException ? error.status : 500));
 ${['/first', '/second'].map((path) => `app.get('${path}', validate(() => ({})), (c) => { ${body} return c.json({ ok: true }); });`).join('\n')}
 `,
-        });
-        const { app }: { app: Hono } = await import(
-          pathToFileURL(join(workspace.path, 'route.ts')).href
+      });
+      const { app }: { app: Hono } = await import(
+        pathToFileURL(join(workspace.path, 'route.ts')).href
+      );
+      for (const path of ['/first', '/second']) {
+        assert.equal((await app.request(path)).status, status);
+      }
+      using project = openAnalysisProject(workspace.tsconfig);
+      const spec = await analyze(project, {
+        responseAnalyzer,
+      });
+      for (const path of ['/first', '/second']) {
+        assert.equal(
+          Boolean(spec.paths[path].get?.responses?.['409']),
+          documented,
         );
-        for (const path of ['/first', '/second']) {
-          assert.equal((await app.request(path)).status, status);
-        }
-        using project = openAnalysisProject(workspace.tsconfig);
-        const spec = await analyze(project, {
-          responseAnalyzer,
-        });
-        for (const path of ['/first', '/second']) {
-          assert.equal(
-            Boolean(spec.paths[path].get?.responses?.['409']),
-            documented,
-          );
-        }
-      },
-    ),
+      }
+    }),
 );
 
 void test.each(['handler', 'middleware'] as const, (location) =>

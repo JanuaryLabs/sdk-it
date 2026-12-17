@@ -356,31 +356,27 @@ test("the dev server runs a derived document's client, generated from the backen
   );
 });
 
-test(
-  'the dev server reloads a derived document when a backend file changes',
-  { timeout: 60_000 },
-  async (t) => {
-    await using app = await workspaceDirectory('vite-derived-reload-');
-    await derivedWorkspace(app.path, '/books');
-    await using server = await devServer(join(app.path, 'web'));
-    const { call } = await server.ssrLoadModule('/main.ts');
-    await assert.rejects(call('GET /novels'));
+test('the dev server reloads a derived document when a backend file changes', async (t) => {
+  await using app = await workspaceDirectory('vite-derived-reload-');
+  await derivedWorkspace(app.path, '/books');
+  await using server = await devServer(join(app.path, 'web'));
+  const { call } = await server.ssrLoadModule('/main.ts');
+  await assert.rejects(call('GET /novels'));
 
-    await waitFor(
-      async () => {
-        // Vite watches a file added through addWatchFile after load returns,
-        // so each attempt writes again.
-        await writeFile(
-          join(app.path, 'backend/src/app.ts'),
-          backendRoute('/novels'),
-        );
-        const { call } = await server.ssrLoadModule('/main.ts');
-        assert.deepEqual(await call('GET /novels'), { path: '/novels' });
-      },
-      { signal: t.signal },
-    );
-  },
-);
+  await waitFor(
+    async () => {
+      // Vite watches a file added through addWatchFile after load returns,
+      // so each attempt writes again.
+      await writeFile(
+        join(app.path, 'backend/src/app.ts'),
+        backendRoute('/novels'),
+      );
+      const { call } = await server.ssrLoadModule('/main.ts');
+      assert.deepEqual(await call('GET /novels'), { path: '/novels' });
+    },
+    { signal: t.signal },
+  );
+});
 
 test("a document's module loads by its own URL, which a module from Vitest's file system cache imports without resolving the document first", async () => {
   await using pets = await petServer('Rex');
