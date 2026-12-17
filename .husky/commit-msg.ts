@@ -1,4 +1,19 @@
 #!/usr/bin/env node
-import { NxReleaseScope, commitMsg } from '@zukhruf/git-hooks';
+import {
+  ConsumerItems,
+  FixTest,
+  NoAttributionTrailer,
+  NoBreakingChange,
+  NxReleaseScope,
+  ReleaseType,
+  commitMsg,
+} from '@zukhruf/git-hooks';
 
-await commitMsg([new NxReleaseScope()]);
+await commitMsg([
+  new NxReleaseScope(),
+  new NoBreakingChange(),
+  new NoAttributionTrailer(),
+  new ReleaseType(),
+  new FixTest(),
+  new ConsumerItems(),
+]);

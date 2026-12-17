@@ -38,8 +38,8 @@
     "yaml": "^2.7.0"
   },
   "devDependencies": {
-    "@zukhruf/fs": "^0.8.404",
-    "@zukhruf/parameterized-test": "^0.8.404",
-    "@zukhruf/process": "^0.8.404"
+    "@zukhruf/fs": "^0.8.620",
+    "@zukhruf/parameterized-test": "^0.8.620",
+    "@zukhruf/process": "^0.8.620"
   }
 }
