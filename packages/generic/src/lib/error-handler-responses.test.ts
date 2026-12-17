@@ -675,14 +675,14 @@ app.onError(errorHandlerFor('api'));
 
 test("a middleware factory's own throw runs when the app is built, so it documents no response, while a throw in the middleware it returns does", async () => {
   const document = await documented(`import { Hono } from 'hono';
-import { createMiddleware } from 'hono/factory';
+import { defineMiddleware } from 'hono/handler';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 class Forbidden extends Error {}
 const guard = (name: string) => {
   if (!name) throw new Error('name required');
-  return createMiddleware(async (c, next) => {
+  return defineMiddleware(async (c, next) => {
     if (c.req.header('x-name') !== name) {
       throw new Forbidden('Not allowed');
     }
