@@ -75,14 +75,14 @@ interface Validation {
   imports: AgainstBinding[];
 }
 
-/** A validator entry that selects one named value, such as `payload.params.id`. */
+/** A validator field that reads one named value, such as `payload.params('id', against)`. */
 export interface FieldSelector extends Validation {
   kind: 'field';
   source: SemanticSource;
   name: string;
 }
 
-/** A validator entry that selects the whole request body: `payload.body`. */
+/** A validator field that reads the whole request body: `payload.body(against)`. */
 export interface BodySelector extends Validation {
   kind: 'body';
 }
@@ -94,7 +94,7 @@ interface RequestBody {
   schema: SchemaObject;
 }
 
-/** The object body a validator's body-field selections describe, if it selects any. */
+/** The object body a validator's body fields describe, if it reads any. */
 function fieldsBody(
   fields: Record<string, RequestBody>,
 ): RequestBody | undefined {
@@ -317,7 +317,9 @@ export class Paths {
       );
       if (selector.kind === 'body') {
         if (wholeBody) {
-          throw new Error(`${operation} selects payload.body more than once.`);
+          throw new Error(
+            `${operation} reads payload.body(against) more than once.`,
+          );
         }
         wholeBody = { required: !optional, schema };
         continue;
@@ -339,7 +341,7 @@ export class Paths {
     }
     if (wholeBody && Object.keys(bodyFields).length > 0) {
       throw new Error(
-        `${operation} selects both payload.body and body fields; select one or the other.`,
+        `${operation} reads both payload.body(against) and body fields; read one or the other.`,
       );
     }
     return { parameters, body: wholeBody ?? fieldsBody(bodyFields) };
