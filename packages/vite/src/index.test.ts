@@ -84,10 +84,7 @@ const app = new Hono();
 app.get(
   '/books',
   validate((payload) => ({
-    author: {
-      select: payload.query.author,
-      against: z.string().optional(),
-    },
+    author: payload.query('author', z.string().optional()),
   })),
   (context) => context.json([{ id: 'book-1' }]),
 );

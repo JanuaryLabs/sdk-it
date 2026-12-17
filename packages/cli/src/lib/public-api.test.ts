@@ -227,10 +227,7 @@ const app = new Hono();
 app.get(
   '/books',
   validate((payload) => ({
-    author: {
-      select: payload.query.author,
-      against: z.string().optional(),
-    },
+    author: payload.query('author', z.string().optional()),
   })),
   (context) => context.json([{ id: 'book-1', title: 'Type Systems' }]),
 );
@@ -312,16 +309,10 @@ const app = new Hono();
 app.get(
   '/books',
   validate((payload) => ({
-    author: {
-      select: payload.query.author,
-      against: z.string().optional(),
-    },
+    author: payload.query('author', z.string().optional()),
     ${
       enumSchema
-        ? `status: {
-      select: payload.query.status,
-      against: z.enum($Enums.Status),
-    },`
+        ? `status: payload.query('status', z.enum($Enums.Status)),`
         : ''
     }
   })),
@@ -642,10 +633,7 @@ const app = new Hono();
 app.get(
   '/books',
   validate((payload) => ({
-    author: {
-      select: payload.query.author,
-      against: z.string().optional(),
-    },
+    author: payload.query('author', z.string().optional()),
   })),
   (context) => context.json([{ id: 'book-1', title: 'Type Systems' }]),
 );
