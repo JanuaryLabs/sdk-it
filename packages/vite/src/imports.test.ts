@@ -307,7 +307,6 @@ export default defineOpenApi({
       contentMappers: [
         {
           package: '@sdk-it/content-mapper',
-          extensions: ['.openapi'],
           options: { derived: { 'backend.openapi': '../backend/openapi.ts' } },
         },
       ],

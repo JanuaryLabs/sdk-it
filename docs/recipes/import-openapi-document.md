@@ -33,12 +33,7 @@ Use `.openapi.yaml` for a YAML document and `.openapi` for a JSON one. TypeScrip
 // tsconfig.json
 {
   "compilerOptions": { "module": "nodenext" },
-  "contentMappers": [
-    {
-      "package": "@sdk-it/content-mapper",
-      "extensions": [".openapi", ".openapi.yaml"],
-    },
-  ],
+  "contentMappers": [{ "package": "@sdk-it/content-mapper" }],
 }
 ```
 
@@ -91,7 +86,6 @@ The app's tsconfig names it as the source of a document the app imports:
   "contentMappers": [
     {
       "package": "@sdk-it/content-mapper",
-      "extensions": [".openapi"],
       "options": {
         "derived": { "src/backend.openapi": "../backend/openapi.ts" },
       },

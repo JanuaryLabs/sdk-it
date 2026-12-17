@@ -63,7 +63,6 @@ export default defineOpenApi({
       contentMappers: [
         {
           package: '@sdk-it/content-mapper',
-          extensions: ['.openapi'],
           options: {
             derived: { 'src/backend.openapi': '../backend/openapi.ts' },
           },
@@ -130,7 +129,6 @@ test('nx sync writes the derived document of every project, two apps of one back
       contentMappers: [
         {
           package: '@sdk-it/content-mapper',
-          extensions: ['.openapi'],
           options: {
             derived: { 'src/backend.openapi': '../backend/openapi.ts' },
           },

@@ -108,12 +108,7 @@ async function importSpecInEveryHost(
         skipLibCheck: true,
         types: [],
       },
-      contentMappers: [
-        {
-          package: '@sdk-it/content-mapper',
-          extensions: ['.openapi', '.openapi.yaml'],
-        },
-      ],
+      contentMappers: [{ package: '@sdk-it/content-mapper' }],
       include: ['main.ts'],
     }),
   );

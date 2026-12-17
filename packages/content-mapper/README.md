@@ -36,12 +36,7 @@ if (rendered.kind === 'failed') {
 // tsconfig.json
 {
   "compilerOptions": { "module": "nodenext" },
-  "contentMappers": [
-    {
-      "package": "@sdk-it/content-mapper",
-      "extensions": [".openapi", ".openapi.yaml"],
-    },
-  ],
+  "contentMappers": [{ "package": "@sdk-it/content-mapper" }],
 }
 ```
 

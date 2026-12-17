@@ -35,6 +35,10 @@
         "node",
         "./dist/server.js"
       ],
+      "extensions": [
+        ".openapi",
+        ".openapi.yaml"
+      ],
       "dynamicConfig": true,
       "compilerOptions": []
     }

@@ -27,9 +27,7 @@ const tsconfig = JSON.stringify({
     skipLibCheck: true,
     types: [],
   },
-  contentMappers: [
-    { package: '@sdk-it/content-mapper', extensions: ['.openapi.yaml'] },
-  ],
+  contentMappers: [{ package: '@sdk-it/content-mapper' }],
   include: ['main.ts'],
 });
 
