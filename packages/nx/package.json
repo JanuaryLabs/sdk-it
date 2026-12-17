@@ -1,6 +1,7 @@
 {
   "name": "@sdk-it/nx",
   "version": "0.51.10",
+  "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",

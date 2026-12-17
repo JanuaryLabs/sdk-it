@@ -1,6 +1,7 @@
 {
   "name": "@sdk-it/vite",
   "version": "0.51.10",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/JanuaryLabs/sdk-it",
