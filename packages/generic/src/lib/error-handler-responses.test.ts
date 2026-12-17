@@ -1242,6 +1242,40 @@ app.onError((error, c) => {
   });
 });
 
+test("a static field is the class's, not the thrown instance's, so a same-named instance field documents the member", async () => {
+  const document = await documented(`import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+export const app = new Hono();
+class LimitError extends Error {
+  code = 'limit/hit';
+  static code = 'limit/class';
+}
+/** @openapi getLimit */
+app.get('/limit', validate(() => ({})), (c) => {
+  if (Math.random() > 0.5) {
+    throw new LimitError('Limit hit');
+  }
+  return c.json({ left: 1 });
+});
+app.onError((error, c) => {
+  if (error instanceof LimitError) {
+    return c.json({ code: error.code }, 429);
+  }
+  return c.json({ error: 'internal' }, 500);
+});
+`);
+
+  const body = resolvedBody(
+    document,
+    document.paths['/limit'].get.responses,
+    '429',
+  );
+  assert.deepStrictEqual(body.properties.code, {
+    type: 'string',
+    enum: ['limit/hit'],
+  });
+});
+
 test('an error class in another module that copies its status and code from an options object documents the throw at that status with its code and message as consts', async () => {
   const document = await documented(
     `import { Hono } from 'hono';

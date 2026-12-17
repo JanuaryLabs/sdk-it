@@ -3,7 +3,7 @@ import {
   type ClassLikeDeclaration,
   type ConstructorDeclaration,
   type Expression,
-  type ModifierLike,
+  ModifierFlags,
   type Node,
   NodeFlags,
   type ParameterDeclaration,
@@ -25,6 +25,7 @@ import {
   isMethodDeclaration,
   isNewExpression,
   isObjectLiteralExpression,
+  isParameterPropertyDeclaration,
   isPropertyAccessExpression,
   isPropertyAssignment,
   isPropertyDeclaration,
@@ -234,7 +235,7 @@ class ConstructionReading {
       if (
         isPropertyDeclaration(member) &&
         member.initializer &&
-        !hasModifier(member.modifiers, staticKeyword)
+        !(member.modifierFlags & ModifierFlags.Static)
       ) {
         // The field's own type widens a literal, so it is read by its node.
         members.set(member.name.getText(), {
@@ -249,7 +250,7 @@ class ConstructionReading {
     }
     for (const parameter of constructor.parameters) {
       if (
-        hasModifier(parameter.modifiers, parameterPropertyKeywords) &&
+        isParameterPropertyDeclaration(parameter, constructor) &&
         isIdentifier(parameter.name)
       ) {
         this.#set(members, parameter.name.text, this.#argument(parameter, own));
@@ -468,24 +469,6 @@ function isAmbient(declaration: ClassLikeDeclaration): boolean {
     declaration.getSourceFile().isDeclarationFile ||
     !!(declaration.flags & NodeFlags.Ambient)
   );
-}
-
-const staticKeyword = new Set([SyntaxKind.StaticKeyword]);
-
-/** The modifiers that make a constructor parameter a property of the instance. */
-const parameterPropertyKeywords = new Set([
-  SyntaxKind.PublicKeyword,
-  SyntaxKind.PrivateKeyword,
-  SyntaxKind.ProtectedKeyword,
-  SyntaxKind.ReadonlyKeyword,
-  SyntaxKind.OverrideKeyword,
-]);
-
-function hasModifier(
-  modifiers: readonly ModifierLike[] | undefined,
-  kinds: ReadonlySet<SyntaxKind>,
-): boolean {
-  return modifiers?.some(({ kind }) => kinds.has(kind)) ?? false;
 }
 
 /** The values `expression` can give: each branch of a conditional, through parentheses. */

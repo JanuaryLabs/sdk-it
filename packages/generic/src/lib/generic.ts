@@ -13,6 +13,7 @@ import {
   getTextOfJSDocComment,
 } from '@typescript/native/ast';
 import {
+  findAncestor,
   isArrayLiteralExpression,
   isArrowFunction,
   isAsExpression,
@@ -778,7 +779,7 @@ function visit(
       if (
         middleware.factory &&
         token.startsWith('throw.') &&
-        enclosingFunction(node) === middleware.node
+        findAncestor(node.parent, isFunctionWithBody) === middleware.node
       ) {
         continue;
       }
@@ -1277,14 +1278,6 @@ export type Serialized = ReturnType<typeof analyze>;
 /** Whether a token is an error the function throws: a construction, a call (such as an error catalog entry) or a caught error it passes on. */
 function isThrownToken(token: string, node: Node): node is Expression {
   return token.startsWith('throw.') && isExpression(node);
-}
-
-function enclosingFunction(node: Node): FunctionWithBody | undefined {
-  let current: Node | undefined = node.parent;
-  while (current && !isFunctionWithBody(current)) {
-    current = current.parent;
-  }
-  return current;
 }
 
 function isFunctionWithBody(node: Node | undefined): node is FunctionWithBody {
