@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@sdk-it/core": "*",
-    "@typescript/native": "npm:typescript@7.1.0-beta",
+    "@typescript/native": "npm:typescript@7.1.1-rc",
     "@zukhruf/fs": "^0.8.404"
   }
 }

@@ -413,10 +413,16 @@ async function languageServer(dir: string, file: string, text: string) {
   );
   connection.listen();
   const root = pathToFileURL(dir).href;
+  // TypeScript 7.1 loads a content mapper only from a node_modules inside an
+  // open folder (TS18124), so the editor also opens the repository root.
+  const repository = pathToFileURL(dirname(dirname(dir))).href;
   await connection.sendRequest('initialize', {
     processId: process.pid,
     rootUri: root,
-    workspaceFolders: [{ uri: root, name: 'derived' }],
+    workspaceFolders: [
+      { uri: root, name: 'derived' },
+      { uri: repository, name: 'repository' },
+    ],
     initializationOptions: { runExternalCode: true },
     capabilities: {
       textDocument: { definition: { linkSupport: false }, diagnostic: {} },
@@ -456,11 +462,7 @@ test("go to definition on a derived document's client lands on where a stale com
   const stale = derivation.text.replace('{\n', '{\n  "x-stale": true,\n');
   await writeFile(join(workspace.path, 'web/src/backend.openapi'), stale);
   const main = join(workspace.path, 'web/src/main.ts');
-  await using server = await languageServer(
-    join(workspace.path, 'web'),
-    main,
-    usesBooks,
-  );
+  await using server = await languageServer(workspace.path, main, usesBooks);
 
   const line = usesBooks
     .split('\n')

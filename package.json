@@ -22,7 +22,7 @@
     "@types/lodash-es": "^4.17.12",
     "@types/micromatch": "^4.0.9",
     "@types/node": "^26.6.6",
-    "@typescript/native": "npm:typescript@7.1.0-beta",
+    "@typescript/native": "npm:typescript@7.1.1-rc",
     "@zukhruf/async": "0.8.404",
     "@zukhruf/eslint": "0.8.404",
     "@zukhruf/git-hooks": "0.8.404",

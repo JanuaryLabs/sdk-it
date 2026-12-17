@@ -89,10 +89,16 @@ async function languageServer(dir: string, main: string) {
   );
   connection.listen();
   const root = pathToFileURL(dir).href;
+  // TypeScript 7.1 loads a content mapper only from a node_modules inside an
+  // open folder (TS18124), so the editor also opens the repository root.
+  const repository = pathToFileURL(dirname(dirname(dir))).href;
   await connection.sendRequest('initialize', {
     processId: process.pid,
     rootUri: root,
-    workspaceFolders: [{ uri: root, name: 'content-mapper' }],
+    workspaceFolders: [
+      { uri: root, name: 'content-mapper' },
+      { uri: repository, name: 'repository' },
+    ],
     initializationOptions: { runExternalCode: true },
     capabilities: {
       textDocument: { definition: { linkSupport: false }, diagnostic: {} },
