@@ -123,12 +123,12 @@ an inline selector in each `.ts`, `.tsx`, `.mts` and `.cts` file that imports
 `validate` or `openapi` from `@sdk-it/hono` or `@sdk-it/hono/runtime`:
 
 ```sh
-npx nx migrate @sdk-it/hono@latest
+npx nx migrate @sdk-it/hono@latest --from=@sdk-it/hono@0.53.14
 npm install
 npx nx migrate --run-migrations
 ```
 
-`nx migrate` moves every `@sdk-it/*` package to the same version. The
+`--from` makes Nx run the migration whatever version is installed: Nx runs a package's migrations only above the installed version, so without it a workspace that already moved `@sdk-it/hono` past 0.53.14, or never installed it, gets none. Switch a hand-copied `validate` to `@sdk-it/hono/runtime` first, since the migration rewrites only files that import it from `@sdk-it/hono`. `nx migrate` moves every `@sdk-it/*` package to the same version. The
 migration keeps the selector's parameter name, a destructured source's local
 name and the schema's text, and moves a comment of the field object above the
 field. It parses with the TypeScript 7.1 API, `@typescript/native` (`npm:typescript@7.1.1-rc`, which `@sdk-it/generic`,
