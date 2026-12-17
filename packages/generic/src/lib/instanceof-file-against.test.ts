@@ -22,7 +22,7 @@ export const app = new Hono();
 
 /** @openapi upload */
 app.post('/uploads', validate('multipart/form-data', (payload) => ({
-  file: { select: payload.body.file, against: z.instanceof(globalThis.File) },
+  file: payload.body('file', z.instanceof(globalThis.File)),
 })), (c) => c.body(null, 204));
 `;
 

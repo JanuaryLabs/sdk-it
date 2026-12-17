@@ -16,14 +16,11 @@ export const app = new Hono();
  * @openapi recordIntake
  */
 app.post('/patients', validate('application/json', (payload) => ({
-  medications: {
-    select: payload.body.medications,
-    against: z.discriminatedUnion('answer', [
+  medications: payload.body('medications', z.discriminatedUnion('answer', [
       z.object({ answer: z.literal('none') }),
       z.object({ answer: z.literal('yes'), entries: z.array(z.string()).min(1) }),
       z.object({ answer: z.literal('skip') }),
-    ]),
-  },
+    ])),
 })), (c) => c.body(null, 204));
 `;
 
@@ -79,10 +76,7 @@ export const app = new Hono();
  * @openapi pickOne
  */
 app.post('/picks', validate('application/json', (payload) => ({
-  pick: {
-    select: payload.body.pick,
-    against: z.xor([z.object({ a: z.string() }), z.object({ b: z.number() })]),
-  },
+  pick: payload.body('pick', z.xor([z.object({ a: z.string() }), z.object({ b: z.number() })])),
 })), (c) => c.body(null, 204));
 `,
   });

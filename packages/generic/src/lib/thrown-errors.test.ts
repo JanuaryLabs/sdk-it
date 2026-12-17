@@ -158,7 +158,7 @@ app.onError((error, c) => {
 });
 /** @openapi getItem */
 app.get('/items', validate((payload) => ({
-  conflict: { select: payload.query.conflict, against: z.string().optional() },
+  conflict: payload.query('conflict', z.string().optional()),
 })), ${location === 'middleware' ? 'requireAvailable(),' : ''} async (c) => {
   ${location === 'handler' ? reject : ''}
   return c.json({ id: 'item-1' });

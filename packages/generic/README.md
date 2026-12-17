@@ -39,10 +39,7 @@ export const app = new Hono();
 app.get(
   '/authors/:id',
   validate((payload) => ({
-    id: {
-      select: payload.params.id,
-      against: z.string(),
-    },
+    id: payload.params('id', z.string()),
   })),
   (c) => {
     const { id } = c.var.input;
@@ -119,7 +116,7 @@ const { paths, components } = await analyze(project, {
 The analyzer can evaluate inline Zod schemas directly:
 
 ```typescript
-against: z.string().min(2).max(100);
+title: payload.body('title', z.string().min(2).max(100)),
 ```
 
 When a validator references a schema from another file, use a namespace import
@@ -150,14 +147,8 @@ const app = new Hono();
 app.post(
   '/books',
   validate('application/json', (payload) => ({
-    title: {
-      select: payload.body.title,
-      against: z.string().min(2).max(100),
-    },
-    author: {
-      select: payload.body.author,
-      against: schemas.authorSchema,
-    },
+    title: payload.body('title', z.string().min(2).max(100)),
+    author: payload.body('author', schemas.authorSchema),
   })),
   (c) => {
     const { title, author } = c.var.input;
@@ -173,9 +164,9 @@ naming the route file and the import, with TypeScript's errors for it. Node.js
 loads the module: a TypeScript source imports another `.ts` file by its `.ts`
 extension, because Node.js does not map a `.js` specifier to a `.ts` file.
 
-An `against` reads only `z`, the `import * as <name>` namespaces of its route
-file, its own callback parameters and JavaScript globals. A named import is
-refused unless `allowedNamedImports` names its export, as the CLI's Prisma
+An `against`, the schema a `payload` method takes, reads only `z`, the
+`import * as <name>` namespaces of its route file, its own callback parameters
+and JavaScript globals. A named import is refused unless `allowedNamedImports` names its export, as the CLI's Prisma
 preset does for `$Enums` and `Prisma`:
 
 ```typescript
@@ -203,10 +194,7 @@ const jsonValue = z.json().meta({ id: 'JsonValue' });
 app.post(
   '/shortcuts',
   validate((payload) => ({
-    integrations: {
-      select: payload.body.integrations,
-      against: z.record(z.string(), jsonValue),
-    },
+    integrations: payload.body('integrations', z.record(z.string(), jsonValue)),
   })),
   (c) => c.json({ ok: true }),
 );
@@ -271,10 +259,7 @@ Add `@access private` to exclude a route from the generated OpenAPI document:
 app.get(
   '/authors/:id',
   validate((payload) => ({
-    id: {
-      select: payload.params.id,
-      against: z.string(),
-    },
+    id: payload.params('id', z.string()),
   })),
   (c) => c.json({ id: c.var.input.id, name: 'John Doe' }),
 );

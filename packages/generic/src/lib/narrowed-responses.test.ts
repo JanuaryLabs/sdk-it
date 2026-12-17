@@ -30,8 +30,8 @@ export const app = new Hono();
  * @tags compare
  */
 app.get('/compare', validate((payload) => ({
-  baseline: { select: payload.query.baseline, against: z.string() },
-  candidate: { select: payload.query.candidate, against: z.string() },
+  baseline: payload.query('baseline', z.string()),
+  candidate: payload.query('candidate', z.string()),
 })), (c) => {
   const { baseline, candidate } = c.var.input;
   const baselineRun = runs.get(baseline);

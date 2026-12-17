@@ -1,13 +1,13 @@
 import {
+  type ArrowFunction,
   type CallExpression,
   type Expression,
   type Identifier,
   type LeftHandSideExpression,
-  type NewExpression,
   type Node,
   NodeFlags,
+  type ObjectLiteralElementLike,
   type PropertyAccessExpression,
-  type PropertyAssignment,
   SyntaxKind,
   getJSDocTags,
   getTextOfJSDocComment,
@@ -19,18 +19,17 @@ import {
   isAsExpression,
   isAwaitExpression,
   isBinaryExpression,
+  isBindingElement,
   isBlock,
   isCallExpression as isCall,
   isConditionalExpression,
   isConstructorDeclaration,
-  isElementAccessExpression,
   isEnumMember,
   isExpression,
   isFunctionDeclaration,
   isFunctionExpression,
   isGetAccessorDeclaration,
   isIdentifier,
-  isImportDeclaration,
   isMethodDeclaration,
   isNamespaceImport,
   isNewExpression,
@@ -40,12 +39,10 @@ import {
   isParenthesizedExpression,
   isPropertyAccessExpression,
   isPropertyAssignment,
-  isQualifiedName,
   isReturnStatement,
   isSatisfiesExpression,
   isSetAccessorDeclaration,
   isShorthandPropertyAssignment,
-  isSourceFile,
   isSpreadElement,
   isStringLiteral,
   isStringLiteralLikeNode,
@@ -753,12 +750,10 @@ function visit(
     }
   }
 
-  const props =
-    selector.body.expression.properties.filter(isPropertyAssignment);
-
   const sourceFile = node.getSourceFile();
   const selectors = toSelectors(
-    props,
+    selector,
+    selector.body.expression.properties,
     typeChecker,
     `${method.toUpperCase()} ${path}`,
     bindings,
@@ -833,97 +828,112 @@ function visit(
   }
 }
 
+/**
+ * Each field of a validate() selector: `payload.body(against)` reads the
+ * whole body, `payload.<source>('<name>', against)` one value. A field the
+ * analysis cannot document fails it, naming the field and the fix, since the
+ * route validates the field at run time.
+ */
 function toSelectors(
-  props: PropertyAssignment[],
+  selector: ArrowFunction,
+  fields: readonly ObjectLiteralElementLike[],
   typeChecker: Checker,
   operation: string,
   bindings: AgainstBindings,
-) {
-  const selectors: Selector[] = [];
-  for (const prop of props) {
-    if (!isObjectLiteralExpression(prop.initializer)) {
-      continue;
-    }
-    const name = prop.name.getText();
-    const select = prop.initializer.properties
-      .filter(isPropertyAssignment)
-      .find((prop) => prop.name.getText() === 'select');
-    if (!select) {
-      console.warn(
-        `\u26a0 No select found in ${name}\n  at ${nodeLocation(prop) ?? 'unknown'}`,
+): Selector[] {
+  return fields.map((field) => {
+    const fail = (input: string, reason: string): never => {
+      throw new Error(
+        `${operation} input ${input}: ${reason}\n  at ${nodeLocation(field) ?? field.getSourceFile().fileName}`,
       );
-      continue;
-    }
-    const against = prop.initializer.properties
-      .filter(isPropertyAssignment)
-      .find((prop) => prop.name.getText() === 'against');
-    if (!against) {
-      console.warn(
-        `\u26a0 No against found in ${name}\n  at ${nodeLocation(prop) ?? 'unknown'}`,
+    };
+    if (!isPropertyAssignment(field)) {
+      return fail(
+        field.getText(),
+        "validate() documents only a field written as `name: payload.<source>('<name>', against)`. Write the field as a property of the returned object.",
       );
-      continue;
     }
-    const selector = toSelector(select.initializer, {
-      against: against.initializer.getText(),
-      imports: bindings.of(against.initializer, typeChecker, {
-        operation,
-        input: name,
-      }),
+    const input = field.name.getText();
+    const call = field.initializer;
+    if (!isCall(call)) {
+      return fail(
+        input,
+        `${call.getText()} is not a payload call. Write payload.<source>('<name>', against) or payload.body(against) in the field.`,
+      );
+    }
+    const source = payloadSource(call.expression, selector, typeChecker);
+    if (source === undefined) {
+      return fail(
+        input,
+        `${call.expression.getText()} is not a method of the selector's parameter. Call it on the parameter (payload.query(…)) or on a method destructured from it (({ query }) => …).`,
+      );
+    }
+    if (!isSemanticSource(source)) {
+      return fail(
+        input,
+        `payload has no source ${source}. Read params, query, queries, headers or body.`,
+      );
+    }
+    const validation = (against: Expression) => ({
+      against: against.getText(),
+      imports: bindings.of(against, typeChecker, { operation, input }),
     });
-    if (!selector) {
-      console.warn(
-        `⚠ Unsupported select in ${name}: ${select.initializer.getText()}. Select payload.body or one value, such as payload.params.id or payload.headers['x-id'].\n  at ${nodeLocation(prop) ?? 'unknown'}`,
-      );
-      continue;
+    const [first, second, ...rest] = call.arguments;
+    if (source === 'body' && first !== undefined && second === undefined) {
+      return { kind: 'body', ...validation(first) };
     }
-    selectors.push(selector);
-  }
-  return selectors;
+    if (first === undefined || second === undefined || rest.length > 0) {
+      return fail(
+        input,
+        `${call.getText()} takes a name and a schema. Write payload.${source}('<name>', against).`,
+      );
+    }
+    const name = typeChecker.getTypeAtLocation(first);
+    if (!name.isStringLiteralType()) {
+      return fail(
+        input,
+        `the name ${first.getText()} has the type ${typeChecker.typeToString(name)}, not one string literal, so the document cannot name the value it reads. Write the name as a string literal, or a const whose type is one.`,
+      );
+    }
+    return { kind: 'field', source, name: name.value, ...validation(second) };
+  });
 }
 
 /**
- * `payload.body` selects the whole body; `payload.<source>.<name>` and
- * `payload.<source>['<name>']` select one value.
+ * The source a field's callee names: `<payload>.<source>` on the selector's
+ * parameter, or `<source>` destructured from it (`({ query }) => …`).
  */
-function toSelector(
-  select: Expression,
-  validation: Pick<Selector, 'against' | 'imports'>,
-): Selector | undefined {
-  if (isPropertyAccessExpression(select) && isIdentifier(select.expression)) {
-    return select.name.text === 'body'
-      ? { kind: 'body', ...validation }
+function payloadSource(
+  callee: Expression,
+  selector: ArrowFunction,
+  checker: Checker,
+): string | undefined {
+  const [payload] = selector.parameters;
+  if (payload === undefined) {
+    return undefined;
+  }
+  if (isPropertyAccessExpression(callee) && isIdentifier(callee.expression)) {
+    return declarationOf(callee.expression, checker) === payload
+      ? callee.name.text
       : undefined;
   }
+  if (!isIdentifier(callee)) {
+    return undefined;
+  }
+  const declaration = declarationOf(callee, checker);
   if (
-    !isPropertyAccessExpression(select) &&
-    !isElementAccessExpression(select)
+    declaration === undefined ||
+    !isBindingElement(declaration) ||
+    declaration.parent.parent !== payload
   ) {
     return undefined;
   }
-  const name = memberName(select);
-  const owner = select.expression;
-  if (
-    name === undefined ||
-    !isPropertyAccessExpression(owner) ||
-    !isIdentifier(owner.expression) ||
-    !isSemanticSource(owner.name.text)
-  ) {
-    return undefined;
-  }
-  return { kind: 'field', source: owner.name.text, name, ...validation };
+  const key = declaration.propertyName ?? declaration.name;
+  return key !== undefined && isIdentifier(key) ? key.text : undefined;
 }
 
-function memberName(node: Expression): string | undefined {
-  if (isPropertyAccessExpression(node)) {
-    return node.name.text;
-  }
-  if (
-    isElementAccessExpression(node) &&
-    isStringLiteralLikeNode(node.argumentExpression)
-  ) {
-    return node.argumentExpression.text;
-  }
-  return undefined;
+function declarationOf(identifier: Identifier, checker: Checker) {
+  return checker.getSymbolAtLocation(identifier)?.valueDeclaration?.resolve();
 }
 
 /**

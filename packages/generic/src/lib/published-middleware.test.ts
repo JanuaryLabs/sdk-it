@@ -26,7 +26,7 @@ app.onError((error, c) => {
 });
 /** @openapi createItem */
 app.post('/items', validate('application/json', (payload) => ({
-  name: { select: payload.body.name, against: z.string() },
+  name: payload.body('name', z.string()),
 })), (c) => { return c.json({ name: c.var.input.name }); });
 `,
   });

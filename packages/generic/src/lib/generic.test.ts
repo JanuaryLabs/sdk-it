@@ -73,9 +73,9 @@ const output = {
  * @description Get user profile information
  */
 app.post('/users/:id/profile', validate((payload) => ({
-  userId: { select: payload.params.id, against: z.string() },
-  name: { select: payload.body.name, against: z.string() },
-  email: { select: payload.query.email, against: z.string().email().optional() }
+  userId: payload.params('id', z.string()),
+  name: payload.body('name', z.string()),
+  email: payload.query('email', z.string().email().optional())
 })), (c) => {
   return output.json({ success: true, user: c.get('input') });
 });
@@ -159,7 +159,7 @@ class ProblemDetailsException extends Error {
  * @summary Get a resource that might not exist
  */
 app.get('/resource/:id', validate((payload) => ({
-  id: { select: payload.params.id, against: z.string() }
+  id: payload.params('id', z.string())
 })), (c) => {
   const id = c.get('input').id;
   if (id === 'notfound') {
@@ -208,21 +208,15 @@ const app = new Hono();
  * @tags items
  */
 app.get('/items', validate((payload) => ({
-  pageSize: {
-    select: payload.query.pageSize,
-		against: z.coerce
+  pageSize: payload.query('pageSize', z.coerce
   .number()
   .int()
   .min(1)
   .max(100)
   .default(50)
   .nullish()
-  .transform((value) => (value === null || value === undefined ? 50 : value))
-  },
-  pageNo: {
-    select: payload.query.pageNo,
-    against: z.string().optional()
-  }
+  .transform((value) => (value === null || value === undefined ? 50 : value))),
+  pageNo: payload.query('pageNo', z.string().optional())
 })), (c) => {
   return c.json({ items: [], total: 0 });
 });
@@ -290,9 +284,9 @@ app.post(
   authenticate(),
   earlyReturn(),
   validate((payload) => ({
-    id: { select: payload.body.id, against: z.string().min(1) },
-    email: { select: payload.body.email, against: z.string().email() },
-    name: { select: payload.body.name, against: z.string().min(1) }
+    id: payload.body('id', z.string().min(1)),
+    email: payload.body('email', z.string().email()),
+    name: payload.body('name', z.string().min(1))
   })),
   (c) => {
     return output.json({ success: true, vendor: c.get('input') });
@@ -679,7 +673,7 @@ function parseJson(c: Context) {
 app.post(
   '/items',
   validate((payload) => ({
-    name: { select: payload.body.name, against: z.string() }
+    name: payload.body('name', z.string())
   })),
   (c) => {
     const data = parseJson(c);
@@ -724,22 +718,10 @@ const app = new Hono();
  * @tags events
  */
 app.post('/events', validate((payload) => ({
-  scheduledAt: {
-    select: payload.body.scheduledAt,
-    against: z.string().datetime()
-  },
-  dateOnly: {
-    select: payload.body.dateOnly,
-    against: z.string().date()
-  },
-  nativeDate: {
-    select: payload.body.nativeDate,
-    against: z.date()
-  },
-  coercedDate: {
-    select: payload.body.coercedDate,
-    against: z.coerce.date()
-  }
+  scheduledAt: payload.body('scheduledAt', z.string().datetime()),
+  dateOnly: payload.body('dateOnly', z.string().date()),
+  nativeDate: payload.body('nativeDate', z.date()),
+  coercedDate: payload.body('coercedDate', z.coerce.date())
 })), (c) => {
   return c.json({ success: true });
 });
@@ -808,15 +790,9 @@ const app = new Hono();
  * @tags events
  */
 app.post('/events/:id', validate((payload) => ({
-  id: { select: payload.params.id, against: z.string() },
-  scheduledAt: {
-    select: payload.body.scheduledAt,
-    against: z.date().optional()
-  },
-  coercedDate: {
-    select: payload.body.coercedDate,
-    against: z.coerce.date().optional()
-  }
+  id: payload.params('id', z.string()),
+  scheduledAt: payload.body('scheduledAt', z.date().optional()),
+  coercedDate: payload.body('coercedDate', z.coerce.date().optional())
 })), (c) => {
   return c.json({ success: true });
 });
@@ -878,14 +854,8 @@ const app = new Hono();
  * @tags events
  */
 app.get('/events', validate((payload) => ({
-  since: {
-    select: payload.query.since,
-    against: z.string().datetime().optional()
-  },
-  before: {
-    select: payload.query.before,
-    against: z.string().date()
-  }
+  since: payload.query('since', z.string().datetime().optional()),
+  before: payload.query('before', z.string().date())
 })), (c) => {
   return c.json({ items: [] });
 });
@@ -960,7 +930,7 @@ function level1() {
 app.get(
   '/deep',
   validate((payload) => ({
-    id: { select: payload.query.id, against: z.string() }
+    id: payload.query('id', z.string())
   })),
   (c) => {
     level1();
@@ -1011,14 +981,14 @@ const authenticate = (): MiddlewareHandler => async () => {
 
 /** @openapi listUsers @tags users */
 app.get('/users', authenticate(), validate((p) => ({
-  page: { select: p.query.page, against: z.string().optional() }
+  page: p.query('page', z.string().optional())
 })), (c) => {
   return output.json({ users: [] });
 });
 
 /** @openapi createUser @tags users */
 app.post('/users', authenticate(), validate((p) => ({
-  name: { select: p.body.name, against: z.string() }
+  name: p.body('name', z.string())
 })), (c) => {
   return output.json({ id: 1 });
 });
@@ -1069,7 +1039,7 @@ const output = {
 /** @openapi getItem @tags items */
 app.get('/items/:id',
   validate((p) => ({
-    id: { select: p.params.id, against: z.string() }
+    id: p.params('id', z.string())
   })),
   (c) => {
     return output.json({ item: {} });
@@ -1079,7 +1049,7 @@ app.get('/items/:id',
 /** @openapi listItems @tags items */
 app.get('/items',
   validate((p) => ({
-    page: { select: p.query.page, against: z.string().optional() }
+    page: p.query('page', z.string().optional())
   })),
   (c) => {
     return output.json({ items: [] });
@@ -1124,18 +1094,9 @@ const app = new Hono();
  * @tags users
  */
 app.get('/users', validate((payload) => ({
-  page: {
-    select: payload.query.page,
-    against: z.coerce.number().int().positive().default(1).nullish().transform((v) => v ?? 1),
-  },
-  limit: {
-    select: payload.query.limit,
-    against: z.coerce.number().int().min(1).max(1000).default(50).nullish().transform((v) => v ?? 50),
-  },
-  query: {
-    select: payload.query.query,
-    against: z.string().optional(),
-  },
+  page: payload.query('page', z.coerce.number().int().positive().default(1).nullish().transform((v) => v ?? 1)),
+  limit: payload.query('limit', z.coerce.number().int().min(1).max(1000).default(50).nullish().transform((v) => v ?? 50)),
+  query: payload.query('query', z.string().optional()),
 })), (c) => {
   return c.json({ users: [], pagination: {} });
 });
@@ -1145,10 +1106,7 @@ app.get('/users', validate((payload) => ({
  * @tags users
  */
 app.get('/users/:userId', validate((payload) => ({
-  userId: {
-    select: payload.params.userId,
-    against: z.coerce.number().int().positive(),
-  },
+  userId: payload.params('userId', z.coerce.number().int().positive()),
 })), (c) => {
   return c.json({ id: 1 });
 });
@@ -1306,14 +1264,8 @@ const app = new Hono();
  * @tags users
  */
 app.get('/users', validate((payload) => ({
-  page: {
-    select: payload.query.page,
-    against: inputs.pageNumberSchema,
-  },
-  limit: {
-    select: payload.query.limit,
-    against: inputs.pageSizeSchema,
-  },
+  page: payload.query('page', inputs.pageNumberSchema),
+  limit: payload.query('limit', inputs.pageSizeSchema),
 })), (c) => {
   return c.json({ users: [] });
 });
@@ -1323,10 +1275,7 @@ app.get('/users', validate((payload) => ({
  * @tags users
  */
 app.get('/users/:userId', validate((payload) => ({
-  userId: {
-    select: payload.params.userId,
-    against: inputs.intLikeSchema,
-  },
+  userId: payload.params('userId', inputs.intLikeSchema),
 })), (c) => {
   return c.json({ id: 1 });
 });
@@ -1621,7 +1570,7 @@ const app = new Hono();
 
 /** @openapi op @tags x */
 app.post('/x', validate((p) => ({
-  field: { select: p.body.field, against: ${againstExpr} }
+  field: p.body('field', ${againstExpr})
 })), (c) => {
   return c.json({ ok: true });
 });
@@ -2086,7 +2035,7 @@ const nodeSchema: z.ZodType<Node> = z.lazy(() =>
 
 /** @openapi op @tags x */
 app.post('/x', validate((p) => ({
-  field: { select: p.body.field, against: nodeSchema }
+  field: p.body('field', nodeSchema)
 })), (c) => {
   return c.json({ ok: true });
 });

@@ -23,14 +23,11 @@ export const app = new Hono();
 
 /** @openapi listProviders */
 app.get('/providers', validate((payload) => ({
-  enabledOnly: {
-    select: payload.query.enabledOnly,
-    against: z.coerce
+  enabledOnly: payload.query('enabledOnly', z.coerce
       .string()
       .or(z.coerce.boolean())
       .nullish()
-      .transform((value) => value === true || value === 'true'),
-  },
+      .transform((value) => value === true || value === 'true')),
 })), (c) => c.body(null, 204));
 `;
 
@@ -85,10 +82,7 @@ export const app = new Hono();
 
 /** @openapi setProvider */
 app.post('/providers', validate((payload) => ({
-  enabled: {
-    select: payload.body.enabled,
-    against: z.coerce.string().or(z.coerce.boolean()).nullish(),
-  },
+  enabled: payload.body('enabled', z.coerce.string().or(z.coerce.boolean()).nullish()),
 })), (c) => c.body(null, 204));
 `,
   });

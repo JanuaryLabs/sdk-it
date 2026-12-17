@@ -23,7 +23,7 @@ export const app = new Hono();
 
 /** @openapi addPost */
 app.post('/posts', validate('application/json', (payload) => ({
-  status: { select: payload.body.status, against: z.enum(Status) },
+  status: payload.body('status', z.enum(Status)),
 })), (c) => c.json({ ok: true }));
 `,
   });
@@ -34,7 +34,7 @@ app.post('/posts', validate('application/json', (payload) => ({
 
   // Assert
   await assert.rejects(analysis, {
-    message: `POST /posts input status: against reads Status, which is neither z nor a namespace it is given. ${rule}\n  at ${workspace.path}/route.ts:10:58`,
+    message: `POST /posts input status: against reads Status, which is neither z nor a namespace it is given. ${rule}\n  at ${workspace.path}/route.ts:10:41`,
   });
 });
 
@@ -50,7 +50,7 @@ export const app = new Hono();
 
 /** @openapi addTag */
 app.post('/tags', validate('application/json', (payload) => ({
-  slug: { select: payload.body.slug, against: z.string().refine((value) => isSlug(value)) },
+  slug: payload.body('slug', z.string().refine((value) => isSlug(value))),
 })), (c) => c.json({ ok: true }));
 `,
   });
@@ -61,7 +61,7 @@ app.post('/tags', validate('application/json', (payload) => ({
 
   // Assert
   await assert.rejects(analysis, {
-    message: `POST /tags input slug: against reads isSlug, which is neither z nor a namespace it is given. ${rule}\n  at ${workspace.path}/route.ts:10:76`,
+    message: `POST /tags input slug: against reads isSlug, which is neither z nor a namespace it is given. ${rule}\n  at ${workspace.path}/route.ts:10:59`,
   });
 });
 
@@ -76,9 +76,9 @@ export const app = new Hono();
 
 /** @openapi addEvent */
 app.post('/events', validate('application/json', (payload) => ({
-  day: { select: payload.body.day, against: z.iso.date().transform((day) => new Date(day)) },
-  title: { select: payload.body.title, against: z.coerce.string().transform(String) },
-  size: { select: payload.body.size, against: z.number().max(Number.MAX_SAFE_INTEGER) },
+  day: payload.body('day', z.iso.date().transform((day) => new Date(day))),
+  title: payload.body('title', z.coerce.string().transform(String)),
+  size: payload.body('size', z.number().max(Number.MAX_SAFE_INTEGER)),
 })), (c) => c.json({ ok: true }));
 `,
   });
@@ -114,7 +114,7 @@ export const app = new Hono();
 
 /** @openapi addPost */
 app.post('/posts', validate('application/json', (payload) => ({
-  status: { select: payload.body.status, against: z.enum(PostStatus) },
+  status: payload.body('status', z.enum(PostStatus)),
 })), (c) => c.json({ ok: true }));
 `,
   });
@@ -157,7 +157,7 @@ export const app = new Hono();
 
 /** @openapi addPost */
 app.post('/posts', validate('application/json', (payload) => ({
-  slug: { select: payload.body.slug, against: typed.slug },
+  slug: payload.body('slug', typed.slug),
 })), (c) => c.json({ ok: true }));
 `,
   });

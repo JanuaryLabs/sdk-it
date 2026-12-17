@@ -39,7 +39,7 @@ export const app = new Hono();
  * @tags sources
  */
 app.get('/sources/:sourceId/accounts', validate((payload) => ({
-  sourceId: { select: payload.params.sourceId, against: z.string() },
+  sourceId: payload.params('sourceId', z.string()),
 })), async (c) => {
   const found = await discover();
   return c.json({ found });
@@ -50,11 +50,8 @@ app.get('/sources/:sourceId/accounts', validate((payload) => ({
  * @tags sources
  */
 app.post('/sources/:sourceId/accounts', validate('application/json', (payload) => ({
-  sourceId: { select: payload.params.sourceId, against: z.string() },
-  account: {
-    select: payload.body.account,
-    against: schemas.discoveredAccountSchema.extend({ dataSourceId: z.string() }),
-  },
+  sourceId: payload.params('sourceId', z.string()),
+  account: payload.body('account', schemas.discoveredAccountSchema.extend({ dataSourceId: z.string() })),
 })), (c) => {
   return c.json({ externalId: c.var.input.account.externalId });
 });
@@ -64,14 +61,11 @@ app.post('/sources/:sourceId/accounts', validate('application/json', (payload) =
  * @tags sources
  */
 app.post('/sources/:sourceId/links', validate('application/json', (payload) => ({
-  sourceId: { select: payload.params.sourceId, against: z.string() },
-  account: {
-    select: payload.body.account,
-    against: z.intersection(
+  sourceId: payload.params('sourceId', z.string()),
+  account: payload.body('account', z.intersection(
       schemas.discoveredAccountSchema,
       z.object({ dataSourceId: z.string() }),
-    ),
-  },
+    )),
 })), (c) => {
   return c.json({ externalId: c.var.input.account.externalId });
 });
