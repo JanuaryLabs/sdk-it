@@ -198,10 +198,5 @@ export default [
     ],
     plugins: { 'modern-node': modernNode },
     extends: ['modern-node/recommended'],
-    rules: {
-      // Uint8Array.prototype.toHex needs Node 26. The READMEs of @sdk-it/hono and
-      // @sdk-it/generic tell users to run on Node 24 or newer.
-      'unicorn/prefer-uint8array-hex': 'off',
-    },
   }),
 ];
