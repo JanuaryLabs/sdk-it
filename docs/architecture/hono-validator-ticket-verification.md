@@ -5,6 +5,8 @@ The user requested fixes after comparing all validator copies, using the
 `coding:write-test` workflow. Existing property selectors must stay unchanged;
 the user explicitly rejected adding callable selectors.
 
+**Status 2026-12-17: superseded.** The selector rule below ("property selectors must stay unchanged; callable selectors rejected") no longer holds. Ezz chose a callable field builder with the Hono 5 move: `validate((payload) => ({ id: payload.params('id', z.uuid()) }))` (commits a7caa744 and d4d8c503; [hono-validator.md](./hono-validator.md) has the status). `InferIn` is deleted, and #2406 stays open for a supported `hc` contract. This record keeps its 2026-10 text as history.
+
 The original ticket verification below was recorded with commit `4549d9c`.
 The later singular `detail` correction is documented at the end of this file;
 it supersedes the earlier plural spelling without changing ticket scope.
