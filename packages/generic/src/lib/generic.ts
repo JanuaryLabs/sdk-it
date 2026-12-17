@@ -1039,7 +1039,11 @@ function callsHonoMethod(call: CallExpression, checker: Checker): boolean {
   );
 }
 
-/** The name in the nearest package.json above `fileName` that has one. */
+/**
+ * The name in the nearest package.json above `fileName` that has one.
+ * Copied to packages/hono/src/lib/http-exception-members.ts
+ * (packages/hono/docs/copied-from-generic.md, #9078).
+ */
 function packageOf(fileName: string): string | undefined {
   let manifest = findPackageJSON(pathToFileURL(fileName));
   while (manifest) {
