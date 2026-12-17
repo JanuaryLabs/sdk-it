@@ -19,7 +19,7 @@ npm install zod fast-content-type-parse
 npm install --save-dev @sdk-it/content-mapper typescript@7.1.1-rc
 ```
 
-Content mappers need TypeScript 7.1, which is in beta until 7.1.0 ships. The module holds the client's runtime, which imports `zod` and `fast-content-type-parse`. Add `@sdk-it/vite` when the application uses Vite.
+Content mappers need TypeScript 7.1, which is a release candidate (7.1.1-rc) until 7.1 ships. The module holds the client's runtime, which imports `zod` and `fast-content-type-parse`. Add `@sdk-it/vite` when the application uses Vite.
 
 ## Name the document
 

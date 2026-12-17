@@ -32,7 +32,7 @@ Brief descriptions of each package in the monorepo. These summaries focus on pur
 
 - **Two TypeScript packages.** The root `typescript` package is the TypeScript 6 API. Nx and typescript-eslint load it. The npm alias `@typescript/native` is the TypeScript 7.1 compiler and API. `npx tsc` runs TypeScript 7.1.
 - **Shipped code imports only `@typescript/native/*`.** The ESLint `no-restricted-imports` rule rejects imports of `typescript` and `typescript/*`.
-- **Dependency kind.** A package that runs the compiler (`generic`, `cli`) has `@typescript/native` as a regular dependency. `core` and `hono` declare it as an optional peer, so a runtime-only install (such as `@sdk-it/hono/runtime`) has no compiler.
+- **Dependency kind.** A package that imports the compiler at run time (`generic`, `cli`, `openapi`, `content-mapper`) has `@typescript/native` as a regular dependency. `core` and `hono` declare it as an optional peer, so a runtime-only install (such as `@sdk-it/hono/runtime`) has no compiler.
 - **A package that imports `@typescript/native` in shipped code declares it** as `npm:typescript@<version>` (`manifest/dependency-checks` reads the range inside the alias). Build-time imports, such as `packages/typescript/runtime-module.mjs`, which only `esbuild.config.mjs` loads, stay out of `dependencies`, so a runtime-only install has no compiler.
 - **`npx tsc -v` reports 6.x.** This can occur after an incremental install, because two packages ship a `tsc` bin. Run `npm ci`.
 - **Declarations.** The inferred `build-types` target (`tsc --build tsconfig.lib.json`) emits the published `.d.ts` files. esbuild emits only JavaScript.
