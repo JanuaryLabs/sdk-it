@@ -13,9 +13,9 @@
     "@sdk-it/spec": "*",
     "@sdk-it/typescript": "*",
     "@streamdown/code": "^1.1.1",
-    "@zukhruf/async": "^0.8.628",
-    "@zukhruf/fs": "^0.8.628",
-    "@zukhruf/shadcn": "^0.8.628",
+    "@zukhruf/async": "^0.8.630",
+    "@zukhruf/fs": "^0.8.630",
+    "@zukhruf/shadcn": "^0.8.630",
     "ai": "^7.0.162",
     "character-entities": "^2.0.2",
     "cn": "^0.4.0",
@@ -51,7 +51,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "rollup-plugin-node-polyfills": "^0.2.1",
-    "tailwindcss": "^4.3.4",
+    "tailwindcss": "^4.3.5",
     "vite": "^8.3.5",
     "vitest": "^5.1.0"
   }
