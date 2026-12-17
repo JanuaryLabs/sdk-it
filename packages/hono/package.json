@@ -42,11 +42,11 @@
   "dependencies": {
     "@sdk-it/core": "0.51.10",
     "fast-content-type-parse": "^4.0.1",
-    "hono": "4.13.20",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
     "@typescript/native": "npm:typescript@7.1.1-rc",
+    "hono": "^5.0.3",
     "openapi3-ts": "^4.6.2"
   },
   "peerDependenciesMeta": {
@@ -59,6 +59,7 @@
   },
   "devDependencies": {
     "@zukhruf/parameterized-test": "^0.8.630",
-    "@zukhruf/process": "^0.8.630"
+    "@zukhruf/process": "^0.8.630",
+    "hono": "5.0.3"
   }
 }

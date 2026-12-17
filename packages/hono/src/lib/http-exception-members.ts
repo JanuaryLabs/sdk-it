@@ -7,6 +7,10 @@ import {
   isSpreadAssignment,
 } from '@typescript/native/ast/is';
 import type { Symbol as TsSymbol } from '@typescript/native/sync';
+import { readFileSync } from 'node:fs';
+import { findPackageJSON } from 'node:module';
+import { dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { skipParentheses } from '@sdk-it/core/deriver.js';
 import type {
@@ -78,13 +82,42 @@ export class HTTPExceptionMembers implements ConstructedErrorReader {
   }
 }
 
+/** Whether `errorClass` is the HTTPException that the `hono` package declares. */
 function isHTTPException(errorClass: TsSymbol): boolean {
   return (
     errorClass.name === 'HTTPException' &&
-    errorClass.declarations.some((handle) =>
-      /[\\/]hono[\\/]dist[\\/]types[\\/]http-exception\.d\.ts$/.test(
-        handle.resolve()?.getSourceFile().fileName ?? '',
-      ),
-    )
+    errorClass.declarations.some((handle) => {
+      const declaration = handle.resolve();
+      return (
+        declaration !== undefined &&
+        packageOf(declaration.getSourceFile().fileName) === 'hono'
+      );
+    })
   );
+}
+
+/**
+ * The name in the nearest package.json above `fileName` that has one.
+ * A copy of `packageOf` in packages/generic/src/lib/generic.ts
+ * (docs/copied-from-generic.md).
+ */
+function packageOf(fileName: string): string | undefined {
+  let manifest = findPackageJSON(pathToFileURL(fileName));
+  while (manifest) {
+    const json: unknown = JSON.parse(readFileSync(manifest, 'utf8'));
+    if (
+      typeof json === 'object' &&
+      json !== null &&
+      'name' in json &&
+      typeof json.name === 'string'
+    ) {
+      return json.name;
+    }
+    const folder = dirname(manifest);
+    if (dirname(folder) === folder) {
+      return undefined;
+    }
+    manifest = findPackageJSON(pathToFileURL(folder));
+  }
+  return undefined;
 }

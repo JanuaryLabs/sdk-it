@@ -1,6 +1,6 @@
 import { safeParse } from 'fast-content-type-parse';
 import type { MiddlewareHandler, ValidationTargets } from 'hono';
-import { createMiddleware } from 'hono/factory';
+import { defineMiddleware } from 'hono/handler';
 import { HTTPException } from 'hono/http-exception';
 import z from 'zod';
 
@@ -154,7 +154,7 @@ export function validate<T extends ValidatorConfig>(
     throw new Error('Selector function is required');
   }
 
-  return createMiddleware(async (c, next) => {
+  return defineMiddleware(async (c, next) => {
     const ct = c.req.header('content-type');
     if (c.req.method === 'GET' && ct) {
       throw new HTTPException(415, {
@@ -278,7 +278,7 @@ export const openapi = validate;
 
 /** Enforce a request content type without reading or validating its body. */
 export const consume = (contentType: ContentType) => {
-  return createMiddleware(async (context, next) => {
+  return defineMiddleware(async (context, next) => {
     verifyContentType(context.req.header('content-type'), contentType);
     await next();
   });

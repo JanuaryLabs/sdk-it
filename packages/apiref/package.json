@@ -7,7 +7,7 @@
   "sideEffects": false,
   "dependencies": {
     "@ai-sdk/react": "^4.0.166",
-    "@hono/node-server": "^1.14.4",
+    "@hono/node-server": "^2.1.13",
     "@react-router/node": "^7.18.1",
     "@sdk-it/core": "*",
     "@sdk-it/spec": "*",
@@ -20,7 +20,7 @@
     "character-entities": "^2.0.2",
     "cn": "^0.4.0",
     "fast-content-type-parse": "^4.0.1",
-    "hono": "4.13.20",
+    "hono": "5.0.3",
     "httpsnippet": "^3.0.10",
     "isbot": "^5.1.28",
     "lodash-es": "^4.17.21",
