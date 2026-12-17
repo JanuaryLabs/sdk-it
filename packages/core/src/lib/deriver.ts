@@ -9,7 +9,6 @@ import {
   type SatisfiesExpression,
   type ShorthandPropertyAssignment,
   SyntaxKind,
-  type TypeNode,
 } from '@typescript/native/ast';
 import {
   isArrayLiteralExpression,
@@ -23,6 +22,7 @@ import {
   isClassLikeDeclaration,
   isComputedPropertyName,
   isConditionalExpression,
+  isConstTypeReference,
   isExpression,
   isFunctionExpression,
   isFunctionLikeDeclaration,
@@ -44,7 +44,6 @@ import {
   isTaggedTemplateExpression,
   isTemplateExpression,
   isTypeAssertion,
-  isTypeReferenceNode,
   isVariableDeclaration,
   isVariableDeclarationList,
 } from '@typescript/native/ast/is';
@@ -200,15 +199,6 @@ function serializeLiteral(value: string | number) {
     value,
     [$types]: [typeof value],
   };
-}
-
-function isConstTypeReference(node: TypeNode): boolean {
-  return (
-    isTypeReferenceNode(node) &&
-    isIdentifier(node.typeName) &&
-    node.typeName.text === 'const' &&
-    !node.typeArguments
-  );
 }
 
 /**
