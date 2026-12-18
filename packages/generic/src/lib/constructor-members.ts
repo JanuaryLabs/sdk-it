@@ -41,7 +41,10 @@ import {
   TypeFlags,
 } from '@typescript/native/sync';
 
-import { skipParentheses } from '@sdk-it/core/deriver.js';
+import {
+  OuterExpressionKinds,
+  skipOuterExpressions,
+} from '@sdk-it/core/outer-expressions.js';
 import {
   type ConstructedErrorReader,
   type Construction,
@@ -357,9 +360,12 @@ class ConstructionReading {
 
   /** Whether `expression` reads a parameter of `frame`, or a property of one. */
   #parameterRead(expression: Expression, frame: Frame): boolean {
-    const read = skipParentheses(expression);
+    const read = skipOuterExpressions(
+      expression,
+      OuterExpressionKinds.Parentheses,
+    );
     const receiver = isPropertyAccessExpression(read)
-      ? skipParentheses(read.expression)
+      ? skipOuterExpressions(read.expression, OuterExpressionKinds.Parentheses)
       : read;
     return this.#parameterOf(receiver, frame) !== undefined;
   }
@@ -370,7 +376,10 @@ class ConstructionReading {
     scope: Node,
     frame: Frame | undefined,
   ): Bound | undefined {
-    const read = skipParentheses(expression);
+    const read = skipOuterExpressions(
+      expression,
+      OuterExpressionKinds.Parentheses,
+    );
     if (!frame) {
       return { expression: read, scope, frame };
     }
@@ -380,7 +389,7 @@ class ConstructionReading {
     }
     if (isPropertyAccessExpression(read)) {
       const receiver = this.#parameterOf(
-        skipParentheses(read.expression),
+        skipOuterExpressions(read.expression, OuterExpressionKinds.Parentheses),
         frame,
       );
       if (receiver) {
@@ -411,7 +420,10 @@ class ConstructionReading {
 
   /** The property `name` of an object literal `object` is bound to. */
   #property(object: Bound, name: string): Bound | undefined {
-    const literal = skipParentheses(object.expression);
+    const literal = skipOuterExpressions(
+      object.expression,
+      OuterExpressionKinds.Parentheses,
+    );
     if (!isObjectLiteralExpression(literal)) {
       return undefined;
     }
@@ -473,7 +485,10 @@ function isAmbient(declaration: ClassLikeDeclaration): boolean {
 
 /** The values `expression` can give: each branch of a conditional, through parentheses. */
 function conditionalBranches(expression: Expression): Expression[] {
-  const value = skipParentheses(expression);
+  const value = skipOuterExpressions(
+    expression,
+    OuterExpressionKinds.Parentheses,
+  );
   return isConditionalExpression(value)
     ? [
         ...conditionalBranches(value.whenTrue),

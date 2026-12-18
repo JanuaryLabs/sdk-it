@@ -16,7 +16,6 @@ import {
   findAncestor,
   isArrayLiteralExpression,
   isArrowFunction,
-  isAsExpression,
   isAwaitExpression,
   isBinaryExpression,
   isBindingElement,
@@ -35,21 +34,18 @@ import {
   isMethodDeclaration,
   isNamespaceImport,
   isNewExpression,
-  isNonNullExpression,
   isObjectLiteralExpression,
   isOmittedExpression,
   isParenthesizedExpression,
   isPropertyAccessExpression,
   isPropertyAssignment,
   isReturnStatement,
-  isSatisfiesExpression,
   isSetAccessorDeclaration,
   isShorthandPropertyAssignment,
   isSpreadElement,
   isStringLiteral,
   isStringLiteralLikeNode,
   isThrowStatement,
-  isTypeAssertion,
   isVariableDeclaration,
   isVariableDeclarationList,
 } from '@typescript/native/ast/is';
@@ -90,6 +86,10 @@ import {
   nodeLocation,
   referencedSymbol,
 } from '@sdk-it/core/deriver.js';
+import {
+  isOuterExpression,
+  skipOuterExpressions,
+} from '@sdk-it/core/outer-expressions.js';
 import {
   type AnalysisProgram,
   type AnalysisProject,
@@ -244,15 +244,7 @@ function constantStrings(
   typeChecker: Checker,
   visited = new Set<Node>(),
 ): string[] | undefined {
-  while (
-    isParenthesizedExpression(expression) ||
-    isAsExpression(expression) ||
-    isTypeAssertion(expression) ||
-    isSatisfiesExpression(expression) ||
-    isNonNullExpression(expression)
-  ) {
-    expression = expression.expression;
-  }
+  expression = skipOuterExpressions(expression);
   if (isStringLiteralLikeNode(expression)) {
     return [expression.text];
   }
@@ -352,14 +344,7 @@ function requirementKey(requirement: SecurityRequirementObject) {
  * both branches of a conditional.
  */
 function returnedCalls(expression: Expression): CallExpression[] {
-  if (
-    isAwaitExpression(expression) ||
-    isParenthesizedExpression(expression) ||
-    isAsExpression(expression) ||
-    isTypeAssertion(expression) ||
-    isSatisfiesExpression(expression) ||
-    isNonNullExpression(expression)
-  ) {
+  if (isAwaitExpression(expression) || isOuterExpression(expression)) {
     return returnedCalls(expression.expression);
   }
   if (isConditionalExpression(expression)) {
@@ -433,16 +418,7 @@ function returnTokens(node: Node, typeChecker: Checker, value = false) {
   const visitThrown = (thrown: Expression, visited: Set<Node>): void => {
     let expression = thrown;
     while (true) {
-      if (
-        isParenthesizedExpression(expression) ||
-        isAsExpression(expression) ||
-        isTypeAssertion(expression) ||
-        isSatisfiesExpression(expression) ||
-        isNonNullExpression(expression)
-      ) {
-        expression = expression.expression;
-        continue;
-      }
+      expression = skipOuterExpressions(expression);
       if (!isIdentifier(expression) && !isPropertyAccessExpression(expression))
         break;
       // Structural property types can point at another object's declaration.
@@ -535,8 +511,9 @@ function returnTokens(node: Node, typeChecker: Checker, value = false) {
     depth: number,
     returned: boolean,
   ): void => {
-    // A parenthesized value is the value itself: (c) => (c.json(x))
-    if (isParenthesizedExpression(expression)) {
+    // An outer expression's value is the value itself: (c) => (c.json(x)),
+    // new Response(...) satisfies Response
+    if (isOuterExpression(expression)) {
       visitReturned(expression.expression, depth, returned);
       return;
     }

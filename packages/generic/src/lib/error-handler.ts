@@ -27,7 +27,10 @@ import type {
   ResponseItem,
   ResponseScope,
 } from '@sdk-it/core';
-import { skipParentheses } from '@sdk-it/core/deriver.js';
+import {
+  OuterExpressionKinds,
+  skipOuterExpressions,
+} from '@sdk-it/core/outer-expressions.js';
 import {
   type ThrowSite,
   ThrownBinding,
@@ -155,7 +158,10 @@ export class ErrorHandler {
     expression: Expression,
     binding: ThrownBinding | undefined,
   ): ReturnedToken[] {
-    const value = skipParentheses(expression);
+    const value = skipOuterExpressions(
+      expression,
+      OuterExpressionKinds.Parentheses,
+    );
     if (isConditionalExpression(value)) {
       const taken = binding?.decide(value.condition);
       if (taken === undefined) {

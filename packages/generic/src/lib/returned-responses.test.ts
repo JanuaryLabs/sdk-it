@@ -283,3 +283,26 @@ void [id, name, wrong];
   assert.ok(files.includes(consumerPath));
   assert.deepStrictEqual(diagnostics, []);
 });
+
+test('a Hono handler that returns a Response through satisfies or as documents the status it constructs, as one that returns it bare', async () => {
+  const paths = await documentedPaths(
+    honoResponses,
+    `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+export const app = new Hono();
+/** @openapi getSatisfies */
+app.get('/satisfies', validate(() => ({})), () => new Response('hi', { status: 201 }) satisfies Response);
+/** @openapi getAs */
+app.get('/as', validate(() => ({})), () => {
+  return new Response('hi', { status: 201 }) as Response;
+});
+/** @openapi getBare */
+app.get('/bare', validate(() => ({})), () => new Response('hi', { status: 201 }));
+`,
+  );
+
+  const bare = paths['/bare'].get.responses;
+  assert.ok(bare['201']);
+  assert.deepStrictEqual(paths['/satisfies'].get.responses, bare);
+  assert.deepStrictEqual(paths['/as'].get.responses, bare);
+});
