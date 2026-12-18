@@ -81,8 +81,8 @@
     }
   },
   "devDependencies": {
-    "@zukhruf/parameterized-test": "^0.8.660",
-    "@zukhruf/process": "^0.8.660",
+    "@zukhruf/parameterized-test": "^0.8.661",
+    "@zukhruf/process": "^0.8.661",
     "hono": "5.0.3"
   }
 }
