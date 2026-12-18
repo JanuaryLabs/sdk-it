@@ -9,7 +9,10 @@ import { DerivedDocument } from '@sdk-it/content-mapper';
  * when the bytes its backend derives differ from the committed ones. It is
  * the documents' only writer; the readers derive them in memory.
  */
-export default async function openapiSync(tree: Tree) {
+export default async function openapiSync(tree: Tree): Promise<{
+  outOfSyncMessage?: string;
+  outOfSyncDetails?: string[];
+}> {
   const graph = await createProjectGraphAsync();
   const documents = new Map<string, DerivedDocument>();
   for (const { data } of Object.values(graph.nodes)) {

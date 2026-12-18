@@ -132,7 +132,7 @@ export class ZodEvaluator implements Disposable {
     }
   }
 
-  [Symbol.dispose]() {
+  [Symbol.dispose](): void {
     this.#fail(new Error('The zod evaluator is disposed'));
     void this.#worker.terminate();
   }

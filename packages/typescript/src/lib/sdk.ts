@@ -47,7 +47,7 @@ export function toEndpoint(
   operation: Operation,
   modelName: ModelNamer,
   refs: References,
-) {
+): { schemas: string[] } {
   const schemas: string[] = [];
   specOperation.responses ??= {};
   const outputs = Object.keys(specOperation.responses).map((status) =>
@@ -156,7 +156,7 @@ export function toHttpOutput(
   response: TunedResponseObject,
   modelName: ModelNamer,
   refs: References,
-) {
+): string {
   if (status === '204') {
     return refs.status('NoContent');
   }

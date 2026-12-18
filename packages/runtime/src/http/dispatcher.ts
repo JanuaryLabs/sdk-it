@@ -50,7 +50,12 @@ export type OutputType =
 // Bare z.custom (no predicate) on purpose: Request/Response from another
 // realm (undici vs global fetch) fail instanceof checks. The output is
 // typed as a Promise directly — zod 4 deprecated z.promise.
-export const fetchType = z
+export const fetchType: z.ZodOptional<
+  z.ZodFunction<
+    z.ZodTuple<readonly [z.ZodCustom<Request, Request>], null>,
+    z.ZodCustom<Promise<Response>, Promise<Response>>
+  >
+> = z
   .function({
     input: [z.custom<Request>()],
     output: z.custom<Promise<Response>>(),

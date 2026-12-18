@@ -79,7 +79,10 @@ export const inputFileReferences: References = {
 };
 
 /** `text` with each global mark of `inputFileReferences` read as `globalThis.<name>` when a shared schema takes the name. */
-export function inputGlobals(text: string, schemaNames: ReadonlySet<string>) {
+export function inputGlobals(
+  text: string,
+  schemaNames: ReadonlySet<string>,
+): string {
   return text.replaceAll(/\0(\w+)\0/g, (_, name: string) =>
     schemaNames.has(name) ? `globalThis.${name}` : name,
   );

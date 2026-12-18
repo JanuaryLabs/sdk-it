@@ -16,7 +16,7 @@ const maxFileNameLength = 64;
  * sha256 of the name, as @sdk-it/core cuts a component name
  * (docs/copied-from-core.md).
  */
-export function moduleFileName(name: string) {
+export function moduleFileName(name: string): string {
   const file = spinalcase(name);
   if (file.length > maxFileNameLength) {
     const digest = hash('sha256', name).slice(0, 8);

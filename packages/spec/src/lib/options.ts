@@ -31,7 +31,7 @@ export interface ResponsesConfig {
 export type PaginationConfig = {
   guess?: boolean;
 };
-export function cleanOperationId(operationId: string) {
+export function cleanOperationId(operationId: string): string {
   return camelcase(operationId.split('#').pop()!);
 }
 
@@ -56,7 +56,21 @@ export const defaults: Partial<GenerateSdkConfig> &
   },
 };
 
-export function coeraceConfig(config: GenerateSdkConfig) {
+export function coeraceConfig(config: GenerateSdkConfig): {
+  pagination: { guess: boolean; enabled: boolean };
+  responses: ResponsesConfig;
+  docs: {
+    entries: OpenAPIDocument['x-docs'];
+    sdks: OpenAPIDocument['x-sdks'];
+  };
+  spec: ProcessingDocument;
+  operationId: (
+    operation: OperationObject,
+    path: string,
+    method: string,
+  ) => string;
+  tag: (operation: OperationObject, path: string) => string;
+} {
   const spec: ProcessingDocument = {
     ...config.spec,
     components: {
@@ -95,7 +109,7 @@ export function coeraceConfig(config: GenerateSdkConfig) {
 
 export function coercePaginationConfig(
   options: PaginationConfig | undefined | false,
-) {
+): { guess: boolean; enabled: boolean } {
   if (options === undefined) {
     return {
       guess: true,

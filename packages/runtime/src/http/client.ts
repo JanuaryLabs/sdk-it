@@ -183,7 +183,13 @@ export class Client<A extends Api> {
   }
 
   /** The settings, validated, with baseUrl resolved. */
-  async settings() {
+  async settings(): Promise<{
+    baseUrl: string;
+    headers?: Record<string, string> | undefined;
+    fetch?: z.infer<typeof fetchType> | undefined;
+    skipValidation?: boolean | undefined;
+    credentials?: Record<string, SecurityCredential | undefined> | undefined;
+  }> {
     return this.#settings.parseAsync(this.options);
   }
 
@@ -217,16 +223,20 @@ export class Client<A extends Api> {
     endpoint: E,
     input: z.input<A['routes'][E]['schema']>,
     options?: RequestOptions,
-  ) {
+  ): Promise<
+    RequestConfig & {
+      parse: (response: Response) => Promise<DispatchReturn<A, E>>;
+    }
+  > {
     return prepare(this, endpoint, input, options);
   }
 
-  async defaultHeaders() {
+  async defaultHeaders(): Promise<Record<string, string>> {
     const settings = await this.settings();
     return { ...settings.headers };
   }
 
-  setOptions(options: Partial<ClientSettings<A>>) {
+  setOptions(options: Partial<ClientSettings<A>>): void {
     this.options = { ...this.options, ...options };
   }
 }

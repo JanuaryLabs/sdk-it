@@ -41,7 +41,7 @@ export class Documents {
   }
 
   /** Reads `file:` and `http(s):` URLs and parses JSON and YAML. */
-  static standard(known: Iterable<readonly [URL, unknown]>) {
+  static standard(known: Iterable<readonly [URL, unknown]>): Documents {
     return new Documents({
       sources: [new FileSource(), new HttpSource()],
       parsers: [new JsonParser(), new YamlParser()],

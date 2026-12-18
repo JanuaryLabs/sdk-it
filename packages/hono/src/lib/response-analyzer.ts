@@ -434,7 +434,7 @@ export function streamSSE(
   ];
 }
 
-export const responseAnalyzer = new ResponseAnalyzer({
+export const responseAnalyzer: ResponseAnalyzer = new ResponseAnalyzer({
   returns: {
     default: defaultResponseAnalyzer,
     streamText,

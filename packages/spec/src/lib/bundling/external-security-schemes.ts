@@ -38,7 +38,7 @@ export class ExternalSecuritySchemes {
   }
 
   /** Registers the scheme behind each URI requirement key, and returns one error for each URI that could not be read. */
-  async register() {
+  async register(): Promise<UnresolvedSecuritySchemeError[]> {
     const requirements = this.#requirements();
     const uris = new Set(
       requirements

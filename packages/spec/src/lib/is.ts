@@ -136,7 +136,9 @@ export function isErrorStatusCode(statusCode: number | string): boolean {
   return statusCode < 200 || statusCode >= 300;
 }
 
-export function parseJsonContentType(contentType: string | null | undefined) {
+export function parseJsonContentType(
+  contentType: string | null | undefined,
+): 'json' | null {
   if (!contentType) {
     return null;
   }

@@ -45,7 +45,7 @@ export function* iterateOperations(
 export function forEachOperation<T>(
   spec: IR,
   callback: (entry: OperationEntry, operation: TunedOperationObject) => T,
-) {
+): T[] {
   const result: T[] = [];
   for (const [path, pathItem] of Object.entries(spec.paths)) {
     for (const method of methods) {

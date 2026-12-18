@@ -4,7 +4,7 @@ import { type IR, forEachOperation, operationInputs } from '@sdk-it/spec';
 
 import { PropEmitter } from './prop.emitter.ts';
 
-export function toReadme(spec: IR, generator: Generator) {
+export function toReadme(spec: IR, generator: Generator): string {
   const propEmitter = new PropEmitter(spec);
   const bodylessInputs = new Set<string>();
   const markdown: string[] = [];

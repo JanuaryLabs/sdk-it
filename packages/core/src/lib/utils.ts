@@ -60,15 +60,15 @@ export function isEmpty(value: unknown): value is null | undefined | '' {
   return false;
 }
 
-export function pascalcase(value: string) {
+export function pascalcase(value: string): string {
   return _pascalcase(
     removeSpecialCharsBeforeDigits(value).split('/').join(' '),
   );
 }
-export function spinalcase(value: string) {
+export function spinalcase(value: string): string {
   return _spinalcase(value.split('/').join(' '));
 }
-export function snakecase(value: string) {
+export function snakecase(value: string): string {
   return _snakecase(value.split('/').join(' '));
 }
 export function camelcase(value: string): string {

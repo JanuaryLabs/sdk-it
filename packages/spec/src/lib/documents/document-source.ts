@@ -9,21 +9,21 @@ export interface DocumentSource {
 }
 
 export class FileSource implements DocumentSource {
-  canRead(url: URL) {
+  canRead(url: URL): boolean {
     return url.protocol === 'file:';
   }
 
-  read(url: URL) {
+  read(url: URL): Promise<string> {
     return readFile(url, 'utf-8');
   }
 }
 
 export class HttpSource implements DocumentSource {
-  canRead(url: URL) {
+  canRead(url: URL): boolean {
     return url.protocol === 'http:' || url.protocol === 'https:';
   }
 
-  async read(url: URL) {
+  async read(url: URL): Promise<string> {
     const response = await fetch(url);
     if (!response.ok) {
       throw new DocumentReadError(

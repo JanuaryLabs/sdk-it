@@ -9,7 +9,7 @@ import {
   relative,
 } from 'node:path';
 
-export async function getFile(filePath: string) {
+export async function getFile(filePath: string): Promise<string | null> {
   if (await exist(filePath)) {
     return readFile(filePath, 'utf-8');
   }
@@ -68,7 +68,10 @@ export type ReadFolderFn = (folder: string) => Promise<
 >;
 export type Writer = (dir: string, contents: WriteContent) => Promise<void>;
 
-export async function writeFiles(dir: string, contents: WriteContent) {
+export async function writeFiles(
+  dir: string,
+  contents: WriteContent,
+): Promise<void> {
   await Promise.all(
     Object.entries(contents).map(async ([file, content]) => {
       if (content === null) {
@@ -105,7 +108,7 @@ export async function getFolderExportsV2(
     includeExtension: true,
     exportSyntax: 'export * from ',
   },
-) {
+): Promise<string> {
   options.includeExtension ??= true;
   if (!(await exist(folder))) {
     return '';
@@ -140,7 +143,7 @@ export async function getFolderExportsV2(
   return exports.join('\n');
 }
 
-export const getExt = (fileName?: string) => {
+export const getExt = (fileName?: string): string => {
   if (!fileName) {
     return ''; // shouldn't happen as there will always be a file name
   }
@@ -160,11 +163,14 @@ export const getExt = (fileName?: string) => {
   return ext || 'txt';
 };
 
-export function addLeadingSlash(path: string) {
+export function addLeadingSlash(path: string): string {
   return normalize(join('/', path));
 }
 
-export function removeTrialingSlashes(path: string, keepLastOne = false) {
+export function removeTrialingSlashes(
+  path: string,
+  keepLastOne = false,
+): string {
   while (path.endsWith('/')) {
     path = path.slice(0, -1);
   }
@@ -198,7 +204,7 @@ export function createWriterProxy(
   };
 }
 
-export async function readJson<T>(path: string) {
+export async function readJson<T>(path: string): Promise<T> {
   const data = await readFile(path, 'utf-8');
   const parsed: T = JSON.parse(data);
   return parsed;

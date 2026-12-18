@@ -7,11 +7,18 @@ import type {
 import { followRef, isRef } from '@sdk-it/core/ref.js';
 
 import { isSuccessStatusCode } from '../is.js';
-import type { IR, TunedOperationObject } from '../types.js';
+import type {
+  IR,
+  OperationPagination,
+  TunedOperationObject,
+} from '../types.js';
 import { guessPagination } from './guess-pagination.js';
 import { getNextCursorName } from './pagination-result.js';
 
-export function toPagination(spec: IR, tunedOperation: TunedOperationObject) {
+export function toPagination(
+  spec: IR,
+  tunedOperation: TunedOperationObject,
+): OperationPagination | undefined {
   const configured = tunedOperation['x-pagination'];
   if (configured && (configured.type !== 'cursor' || configured.nextCursor)) {
     return configured;

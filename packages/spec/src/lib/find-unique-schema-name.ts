@@ -7,7 +7,7 @@ export function findUniqueSchemaName(
   initialName: string,
   potentialSuffixList: string[],
   fallback?: string,
-) {
+): string {
   spec.components ??= {};
   spec.components.schemas ??= {};
   let name = pascalcase(initialName);

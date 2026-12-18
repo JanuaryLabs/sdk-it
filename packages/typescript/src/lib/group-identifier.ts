@@ -7,6 +7,6 @@ import { sanitizeTag } from '@sdk-it/spec';
  * drops the leading `_` that keeps a digit-leading tag like `_2fa` a valid
  * identifier, so the tag is sanitized again afterwards.
  */
-export function groupIdentifier(group: string) {
+export function groupIdentifier(group: string): string {
   return sanitizeTag(camelcase(group));
 }

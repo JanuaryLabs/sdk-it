@@ -15,7 +15,7 @@ import { groupIdentifier } from '../group-identifier.ts';
 import { type MakeImportFn } from '../import-utilities.ts';
 import { inputSchemaName } from '../input-schema-name.ts';
 
-export function generateAISDKTools(ir: IR, makeImport: MakeImportFn) {
+export function generateAISDKTools(ir: IR, makeImport: MakeImportFn): string {
   const groups: Record<
     string,
     {

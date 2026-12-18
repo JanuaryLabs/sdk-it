@@ -22,11 +22,15 @@ export function notRef(obj: any): obj is SchemaObject {
   return !isRef(obj);
 }
 
-export function cleanRef(ref: string) {
+export function cleanRef(ref: string): string {
   return ref.replace(/^#\//, '');
 }
 
-export function parseRef(ref: string) {
+export function parseRef(ref: string): {
+  model: string;
+  namespace: string;
+  path: string;
+} {
   const parts = ref.split('/');
   const names: string[] = [];
   const [model] = parts.splice(-1);

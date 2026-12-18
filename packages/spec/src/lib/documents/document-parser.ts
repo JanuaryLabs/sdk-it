@@ -8,7 +8,7 @@ export interface DocumentParser {
 }
 
 export class JsonParser implements DocumentParser {
-  canParse(url: URL) {
+  canParse(url: URL): boolean {
     return extname(url.pathname) === '.json';
   }
 
@@ -18,7 +18,7 @@ export class JsonParser implements DocumentParser {
 }
 
 export class YamlParser implements DocumentParser {
-  canParse(url: URL) {
+  canParse(url: URL): boolean {
     const extension = extname(url.pathname);
     return extension === '.yaml' || extension === '.yml';
   }

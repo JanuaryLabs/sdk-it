@@ -30,13 +30,15 @@ function isBinaryContentType(contentType: string) {
   }
 }
 
-export function chunked(response: Response) {
+export function chunked(
+  response: Response,
+): ReadableStream<Uint8Array<ArrayBuffer>> {
   return response.body!;
 }
 
 // The operation declares no body; release the unread stream so the
 // connection is not held until garbage collection.
-export async function bodyless(response: Response) {
+export async function bodyless(response: Response): Promise<null> {
   await response.body?.cancel();
   return null;
 }
@@ -49,7 +51,9 @@ export type BufferedBody = 'json' | 'text' | 'binary';
  * the spec declares for its status, or, with none declared, as the
  * application/octet-stream that RFC 9110 §8.3 lets a recipient assume.
  */
-export function buffered(declared?: BufferedBody) {
+export function buffered(
+  declared?: BufferedBody,
+): (response: Response) => Promise<unknown> {
   return async (response: Response): Promise<unknown> => {
     // Statuses that, per the HTTP spec, carry no message body. These
     // responses usually omit Content-Type entirely.

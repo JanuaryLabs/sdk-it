@@ -27,7 +27,7 @@ type Options = Omit<TypeScriptOptions, 'pagination'> & {
   pagination?: TypeScriptOptions['pagination'] | string;
 };
 
-export default new Command('typescript')
+const typescript: Command = new Command('typescript')
   .alias('ts')
   .description('Generate TypeScript SDK')
   .addOption(specOption.makeOptionMandatory(true))
@@ -78,6 +78,8 @@ export default new Command('typescript')
       process.env.NPM_TOKEN,
     );
   });
+
+export default typescript;
 
 async function runTypescript(options: Options, npmToken: string | undefined) {
   if (!options.publish && !options.output) {

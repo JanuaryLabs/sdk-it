@@ -270,7 +270,7 @@ export class TypeDeriver {
     };
   }
 
-  setTrace(ctx: { file?: string; operation?: string }) {
+  setTrace(ctx: { file?: string; operation?: string }): void {
     this.trace = { ...ctx };
   }
 

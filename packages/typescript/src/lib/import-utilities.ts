@@ -1,6 +1,6 @@
 import { removeDuplicates } from '@sdk-it/core';
 
-export function mergeImports(...imports: Import[]) {
+export function mergeImports(...imports: Import[]): Import[] {
   const merged: Record<string, Import> = {};
 
   for (const it of imports) {
@@ -37,7 +37,7 @@ export interface NamedImport {
   isTypeOnly?: boolean;
 }
 
-export function importsToString(...imports: Import[]) {
+export function importsToString(...imports: Import[]): string[] {
   return imports.map((it) => {
     if (it.defaultImport) {
       return `import ${it.defaultImport} from '${it.moduleSpecifier}'`;
@@ -54,7 +54,7 @@ export function importsToString(...imports: Import[]) {
   });
 }
 
-export function useImports(content: string, ...imports: Import[]) {
+export function useImports(content: string, ...imports: Import[]): string[] {
   const output: string[] = [];
   for (const it of mergeImports(...imports)) {
     const singleImport = it.defaultImport ?? it.namespaceImport;

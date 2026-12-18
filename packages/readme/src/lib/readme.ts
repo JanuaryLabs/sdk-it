@@ -45,7 +45,7 @@ function toTOC(spec: IR) {
   return { tocLines, contents };
 }
 
-export function toReadme(spec: IR) {
+export function toReadme(spec: IR): string {
   const toc = toTOC(spec);
   const markdown: string[] = [];
 

@@ -9,7 +9,7 @@ import type { IR } from '../types.js';
 export function getNextCursorName(
   schema: SchemaObject,
   spec: IR,
-  visited = new Set<SchemaObject>(),
+  visited: Set<SchemaObject> = new Set(),
 ): string | undefined {
   if (visited.has(schema)) return undefined;
   const ancestors = new Set(visited).add(schema);

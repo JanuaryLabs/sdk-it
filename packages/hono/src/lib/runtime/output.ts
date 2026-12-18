@@ -1,4 +1,4 @@
-import type { Context } from 'hono';
+import type { Context, TypedResponse } from 'hono';
 import { getContext } from 'hono/context-storage';
 import type {
   ContentfulStatusCode,
@@ -6,12 +6,14 @@ import type {
 } from 'hono/utils/http-status';
 
 type Data = any;
+type BodyResponse = Response &
+  TypedResponse<Data, ContentfulStatusCode, 'body'>;
 function send(
   context: Context,
   value: Data | undefined | null,
   status: ContentfulStatusCode,
   headers?: Readonly<Record<string, string>>,
-) {
+): BodyResponse {
   if (value === undefined || value === null) {
     return context.body(null, status, headers);
   }
@@ -25,18 +27,21 @@ function send(
 
 export function createOutput(contextFn: () => Context) {
   return {
-    nocontent() {
+    nocontent(): Response & TypedResponse<null, 204, 'body'> {
       const context = contextFn();
       return context.body(null, 204, {});
     },
-    ok(value: Data | undefined | null, headers?: Record<string, string>) {
+    ok(
+      value: Data | undefined | null,
+      headers?: Record<string, string>,
+    ): BodyResponse {
       return send(contextFn(), value, 200, headers);
     },
     created(
       valueOrUri: string | Data,
       value: Data | undefined | null,
       headers?: Record<string, string>,
-    ) {
+    ): BodyResponse {
       if (typeof valueOrUri === 'string') {
         // If no content is provided, we send null
         return send(contextFn(), value, 201, {
@@ -48,7 +53,10 @@ export function createOutput(contextFn: () => Context) {
         return send(contextFn(), valueOrUri, 201, headers);
       }
     },
-    redirect(uri: string | URL, statusCode?: RedirectStatusCode) {
+    redirect(
+      uri: string | URL,
+      statusCode?: RedirectStatusCode,
+    ): Response & TypedResponse<undefined, RedirectStatusCode, 'redirect'> {
       const context = contextFn();
       return context.redirect(uri.toString(), statusCode);
     },
@@ -56,7 +64,7 @@ export function createOutput(contextFn: () => Context) {
       buffer: Uint8Array<ArrayBuffer>,
       filename: string,
       mimeType: string,
-    ) {
+    ): Response & TypedResponse<Uint8Array<ArrayBuffer>, 200, 'body'> {
       const context = contextFn();
       return context.body(buffer, 200, {
         'Content-Type': mimeType,
@@ -67,55 +75,66 @@ export function createOutput(contextFn: () => Context) {
     badRequest(
       value: Data | undefined | null,
       headers?: Record<string, string>,
-    ) {
+    ): BodyResponse {
       return send(contextFn(), value, 400, headers);
     },
     unauthorized(
       value: Data | undefined | null,
       headers?: Record<string, string>,
-    ) {
+    ): BodyResponse {
       return send(contextFn(), value, 401, headers);
     },
     forbidden(
       value: Data | undefined | null,
       headers?: Record<string, string>,
-    ) {
+    ): BodyResponse {
       return send(contextFn(), value, 403, headers);
     },
-    notFound(value: Data | undefined | null, headers?: Record<string, string>) {
+    notFound(
+      value: Data | undefined | null,
+      headers?: Record<string, string>,
+    ): BodyResponse {
       return send(contextFn(), value, 404, headers);
     },
     notImplemented(
       value: Data | undefined | null,
       headers?: Record<string, string>,
-    ) {
+    ): BodyResponse {
       return send(contextFn(), value, 501, headers);
     },
-    accepted(value: Data | undefined | null, headers?: Record<string, string>) {
+    accepted(
+      value: Data | undefined | null,
+      headers?: Record<string, string>,
+    ): BodyResponse {
       return send(contextFn(), value, 202, headers);
     },
-    conflict(value: Data | undefined | null, headers?: Record<string, string>) {
+    conflict(
+      value: Data | undefined | null,
+      headers?: Record<string, string>,
+    ): BodyResponse {
       return send(contextFn(), value, 409, headers);
     },
     unprocessableEntity(
       value: Data | undefined | null,
       headers?: Record<string, string>,
-    ) {
+    ): BodyResponse {
       return send(contextFn(), value, 422, headers);
     },
     internalServerError(
       value: Data | undefined | null,
       headers?: Record<string, string>,
-    ) {
+    ): BodyResponse {
       return send(contextFn(), value, 500, headers);
     },
     serviceUnavailable(
       value: Data | undefined | null,
       headers?: Record<string, string>,
-    ) {
+    ): BodyResponse {
       return send(contextFn(), value, 503, headers);
     },
   };
 }
 
-export const output = createOutput(() => getContext());
+export const output: ReturnType<typeof createOutput> = createOutput(() =>
+  getContext(),
+);

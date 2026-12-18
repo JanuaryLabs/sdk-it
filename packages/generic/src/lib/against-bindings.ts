@@ -197,7 +197,7 @@ export class AgainstBindings {
    * is evaluated, failing on the first that does not load, naming its route
    * file and import, with TypeScript's errors for that import.
    */
-  async load(evaluator: ZodEvaluator, program: AnalysisProgram) {
+  async load(evaluator: ZodEvaluator, program: AnalysisProgram): Promise<void> {
     for (const {
       binding,
       declaration,

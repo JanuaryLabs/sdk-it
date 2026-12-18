@@ -265,7 +265,10 @@ export class ZodEmitter {
     return `z.intersection(${left}, ${this.#toIntersection(right)})`;
   }
 
-  allOf(schemas: (SchemaObject | ReferenceObject)[], required: boolean) {
+  allOf(
+    schemas: (SchemaObject | ReferenceObject)[],
+    required: boolean,
+  ): string {
     const allOfSchemas = schemas.map((sub) => this.handle(sub, true));
     if (allOfSchemas.length === 0) {
       return `z.unknown()`;
@@ -276,11 +279,11 @@ export class ZodEmitter {
     return `${this.#toIntersection(allOfSchemas)}${appendOptional(required)}`;
   }
 
-  anyOf(schema: SchemaObject, required: boolean) {
+  anyOf(schema: SchemaObject, required: boolean): string {
     return this.#union(schema, 'anyOf', required);
   }
 
-  oneOf(schema: SchemaObject, required: boolean) {
+  oneOf(schema: SchemaObject, required: boolean): string {
     return this.#union(schema, 'oneOf', required);
   }
 
@@ -327,7 +330,7 @@ export class ZodEmitter {
       : `z.discriminatedUnion(${JSON.stringify(property)}, [${branches.join(', ')}])`;
   }
 
-  enum(members: unknown[]) {
+  enum(members: unknown[]): string {
     // An object or array member is compared by JSON value, not by identity.
     // Members are distinct values, so at most one branch matches.
     if (

@@ -9,7 +9,7 @@ import { type IR, annotationsOf } from '@sdk-it/spec';
  */
 export class SnippetEmitter {
   private spec: IR;
-  public generatedRefs = new Set<string>();
+  public generatedRefs: Set<string> = new Set<string>();
   private cache = new Map<string, unknown>();
 
   constructor(spec: IR) {

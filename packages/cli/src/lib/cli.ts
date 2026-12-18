@@ -20,7 +20,7 @@ const generate = new Command('generate')
   .addCommand(typescript)
   .addCommand(readme);
 
-const cli = program
+const cli: Command = program
   .name('sdk-it')
   .description(`CLI tool to interact with SDK-IT.`)
   .addCommand(generate, { isDefault: true })

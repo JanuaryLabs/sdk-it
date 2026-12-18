@@ -6,7 +6,7 @@ import { followRef, isRef, resolveRef } from '@sdk-it/core/ref.js';
 import { coerceTypes } from './is.js';
 import { subschemas } from './walk-schemas.js';
 
-export function isPrimitiveSchema(schema: SchemaObject) {
+export function isPrimitiveSchema(schema: SchemaObject): boolean {
   const types = coerceTypes(schema, false);
   if (!types || types.length === 0) {
     return false;

@@ -104,7 +104,7 @@ export function refuseTakenNames(
   name: string,
   pascal: string,
   taken: ReadonlySet<string>,
-) {
+): void {
   const clash = clientNamedExports(pascal).find((built) => taken.has(built));
   if (clash !== undefined) {
     throw new TypeError(

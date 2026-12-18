@@ -17,12 +17,12 @@ export class Reference {
     this.fragment = index === -1 ? '' : text.slice(index + 1);
   }
 
-  get sameDocument() {
+  get sameDocument(): boolean {
     return this.location === '';
   }
 
   /** The URL of the document the reference points into, resolved against `base`, the URI of the document that holds it. */
-  documentIn(base: string | undefined) {
+  documentIn(base: string | undefined): URL {
     if (!base && !URL.canParse(this.location)) {
       throw new Error(
         'the document declares no $self, so a relative URI has no base to resolve against',
@@ -32,7 +32,7 @@ export class Reference {
   }
 
   /** The value the fragment names in `document`. */
-  read(document: unknown) {
+  read(document: unknown): unknown {
     if (!this.fragment) {
       return document;
     }

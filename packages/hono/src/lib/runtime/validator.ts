@@ -17,7 +17,7 @@ type FieldSource = 'body' | 'query' | 'queries' | 'params' | 'headers';
 type Selection =
   { kind: 'body' } | { kind: 'field'; source: FieldSource; name: string };
 
-const selection = Symbol('selection');
+const selection: unique symbol = Symbol('selection');
 
 /**
  * What a `payload` method returns: its schema's parse contract and the request
@@ -197,10 +197,10 @@ export async function parse<T extends z.ZodType>(
   return result.data;
 }
 
-export const openapi = validate;
+export const openapi: typeof validate = validate;
 
 /** Enforce a request content type without reading or validating its body. */
-export const consume = (contentType: ContentType) => {
+export const consume = (contentType: ContentType): MiddlewareHandler => {
   return defineMiddleware(async (context, next) => {
     verifyContentType(context.req.header('content-type'), contentType);
     await next();

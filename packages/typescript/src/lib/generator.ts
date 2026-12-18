@@ -31,7 +31,11 @@ export function operationFragments(config: {
   zodRefs: References;
   /** How endpoint entries name what they use. */
   endpointRefs: References;
-}) {
+}): {
+  groups: Record<string, Operation[]>;
+  commonZod: Map<string, SharedZod>;
+  endpoints: Record<string, string[]>;
+} {
   const commonZod = new Map<string, SharedZod>();
   const zodDeserialzer = new ZodEmitter(
     config.spec,
@@ -82,7 +86,11 @@ export function generateCode(config: {
   spec: IR;
   makeImport: (module: string) => string;
   modelName: ModelNamer;
-}) {
+}): {
+  groups: Record<string, Operation[]>;
+  commonZod: Map<string, SharedZod>;
+  endpoints: Record<string, string>;
+} {
   const { groups, commonZod, endpoints } = operationFragments({
     spec: config.spec,
     modelName: config.modelName,

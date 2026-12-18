@@ -2,7 +2,7 @@
 export function availableName(
   taken: Record<string, unknown>,
   candidate: string,
-) {
+): string {
   let name = candidate;
   let suffix = 2;
   while (taken[name]) {

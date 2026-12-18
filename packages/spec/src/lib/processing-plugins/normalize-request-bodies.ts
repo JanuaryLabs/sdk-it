@@ -17,7 +17,7 @@ export function patchParameters(
   spec: Pick<IR, 'components'>,
   schema: SchemaObject,
   parameters: ParameterObject[],
-) {
+): void {
   const required = new Set(
     Array.isArray(schema.required) ? schema.required : [],
   );

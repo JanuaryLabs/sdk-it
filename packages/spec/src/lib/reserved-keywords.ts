@@ -1,7 +1,7 @@
 /**
  * Set of reserved TypeScript keywords and common verbs potentially used as tags.
  */
-export const reservedKeywords = new Set([
+export const reservedKeywords: Set<string> = new Set([
   'await', // Reserved in async functions
   'break',
   'case',
@@ -70,7 +70,7 @@ export const reservedKeywords = new Set([
   'make',
 ]);
 
-export const reservedSdkKeywords = new Set([
+export const reservedSdkKeywords: Set<string> = new Set([
   'ClientError',
   'Error',
   'ConflictError',

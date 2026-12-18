@@ -111,15 +111,17 @@ class ResponsePage {
     this.#items = Array.isArray(items) ? items : [];
   }
 
-  hasNextPage() {
+  hasNextPage(): boolean {
     return Boolean(at(this, this.#pagination.hasMore));
   }
 
-  async getNextPage(options?: PageRequestOptions) {
+  async getNextPage(options?: PageRequestOptions): Promise<ResponsePage> {
     return this.#fetchPage(this.#nextInput(), options);
   }
 
-  async *iterPages(options?: PageRequestOptions) {
+  async *iterPages(
+    options?: PageRequestOptions,
+  ): AsyncGenerator<ResponsePage, void, unknown> {
     yield this;
     let page = this.hasNextPage() ? await this.getNextPage(options) : undefined;
     while (page) {
@@ -128,7 +130,7 @@ class ResponsePage {
     }
   }
 
-  async *[Symbol.asyncIterator]() {
+  async *[Symbol.asyncIterator](): AsyncGenerator<unknown, void, unknown> {
     for await (const page of this.iterPages()) {
       yield* page.#items;
     }
@@ -189,7 +191,7 @@ export class PagePromise<P extends AsyncIterable<Item>, Item>
   extends Promise<P>
   implements AsyncIterable<Item>
 {
-  static override get [Symbol.species]() {
+  static override get [Symbol.species](): PromiseConstructor {
     return Promise;
   }
 
@@ -199,7 +201,11 @@ export class PagePromise<P extends AsyncIterable<Item>, Item>
     });
   }
 
-  async *[Symbol.asyncIterator]() {
+  async *[Symbol.asyncIterator](): AsyncGenerator<
+    Awaited<Item>,
+    void,
+    unknown
+  > {
     yield* await this;
   }
 }

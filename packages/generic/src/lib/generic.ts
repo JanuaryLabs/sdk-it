@@ -62,6 +62,7 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { debuglog } from 'node:util';
 import type {
+  PathsObject,
   SchemaObject,
   SecurityRequirementObject,
 } from 'openapi3-ts/oas31';
@@ -1168,7 +1169,11 @@ const analyzeOptions: Record<keyof AnalyzeOptions, true> = {
 export async function analyze(
   project: AnalysisProject,
   config: AnalyzeOptions,
-) {
+): Promise<{
+  paths: PathsObject;
+  tags: string[];
+  components: OpenAPIComponentsObject;
+}> {
   // A JavaScript caller has no type check, so an option analyze() does not
   // take (one it took before, such as typesMap) would silently change the document.
   for (const option of Object.keys(config)) {

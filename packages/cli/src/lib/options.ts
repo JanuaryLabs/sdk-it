@@ -3,17 +3,17 @@ import { execFileSync } from 'node:child_process';
 
 import type { Formatter } from './types.ts';
 
-export const specOption = new Option(
+export const specOption: Option = new Option(
   '-s, --spec <spec>',
   'Path to OpenAPI specification file',
 );
 
-export const outputOption = new Option(
+export const outputOption: Option = new Option(
   '-o, --output <output>',
   'Output directory for the generated SDK',
 );
 
-export const formatterArgument = new Argument(
+export const formatterArgument: Argument = new Argument(
   '[formatter...]',
   'The formatter and its arguments, after --; it finds the generated code in SDK_IT_OUTPUT',
 );
@@ -43,7 +43,7 @@ export function runFormatter(
   formatter: Formatter,
   output: string,
   env: NodeJS.ProcessEnv,
-) {
+): void {
   const [command, ...args] = formatter;
   execFileSync(command, args, {
     env: { ...env, SDK_IT_OUTPUT: output },
@@ -93,7 +93,9 @@ export function parseDotConfig(
   return config;
 }
 
-export function parsePagination(config?: ReturnType<typeof parseDotConfig>) {
+export function parsePagination(
+  config?: ReturnType<typeof parseDotConfig>,
+): false | Record<string, unknown> | undefined {
   if (config === true || config === undefined) {
     return undefined;
   }

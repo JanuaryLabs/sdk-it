@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "isolatedDeclarations": false,
     "outDir": "dist",
     "lib": ["DOM", "ESNext"],
     "types": ["@react-router/node", "vite/client", "node"],

@@ -182,22 +182,22 @@ class RawSerializer extends Serializer {
   }
 }
 
-export function json(input: Input, props: Props) {
+export function json(input: Input, props: Props): JsonSerializer {
   return new JsonSerializer(input, props);
 }
-export function urlencoded(input: Input, props: Props) {
+export function urlencoded(input: Input, props: Props): UrlencodedSerializer {
   return new UrlencodedSerializer(input, props);
 }
-export function empty(input: Input, props: Props) {
+export function empty(input: Input, props: Props): EmptySerializer {
   return new EmptySerializer(input, props);
 }
-export function formdata(input: Input, props: Props) {
+export function formdata(input: Input, props: Props): FormDataSerializer {
   return new FormDataSerializer(input, props);
 }
-export function text(input: Input, props: Props) {
+export function text(input: Input, props: Props): RawSerializer {
   return new RawSerializer(input, props);
 }
-export function binary(input: Input, props: Props) {
+export function binary(input: Input, props: Props): RawSerializer {
   return new RawSerializer(input, props);
 }
 

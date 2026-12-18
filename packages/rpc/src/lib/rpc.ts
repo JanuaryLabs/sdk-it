@@ -71,37 +71,55 @@ function toOutputs(operation: TunedOperationObject): OutputType[] {
   );
 }
 
-const callable = z.custom<() => string | Promise<string>>(
+const callable: z.ZodCustom<
+  () => string | Promise<string>,
+  () => string | Promise<string>
+> = z.custom<() => string | Promise<string>>(
   (value) => typeof value === 'function',
 );
 
-const baseUrlSchema = z
-  .union([z.string(), callable])
-  .transform(async (baseUrl, ctx) => {
-    const value = typeof baseUrl === 'function' ? await baseUrl() : baseUrl;
-    if (typeof value !== 'string') {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'baseUrl must resolve to a string',
-      });
-      return z.NEVER;
-    }
-    if (/^[a-z][a-z\d+.-]*:/i.test(value)) {
-      return value;
-    }
-    const page: { href: string } | undefined = Reflect.get(
-      globalThis,
-      'location',
+const baseUrlSchema: z.ZodPipe<
+  z.ZodUnion<readonly [z.ZodString, typeof callable]>,
+  z.ZodTransform<string, string | (() => string | Promise<string>)>
+> = z.union([z.string(), callable]).transform(async (baseUrl, ctx) => {
+  const value = typeof baseUrl === 'function' ? await baseUrl() : baseUrl;
+  if (typeof value !== 'string') {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'baseUrl must resolve to a string',
+    });
+    return z.NEVER;
+  }
+  if (/^[a-z][a-z\d+.-]*:/i.test(value)) {
+    return value;
+  }
+  const page: { href: string } | undefined = Reflect.get(
+    globalThis,
+    'location',
+  );
+  if (page === undefined) {
+    throw new TypeError(
+      `baseUrl "${value}" is relative, and there is no page location to resolve it against.`,
     );
-    if (page === undefined) {
-      throw new TypeError(
-        `baseUrl "${value}" is relative, and there is no page location to resolve it against.`,
-      );
-    }
-    return new URL(value, page.href).href;
-  });
+  }
+  return new URL(value, page.href).href;
+});
 
-const optionsSchema = z.object({
+const optionsSchema: z.ZodObject<
+  {
+    token: z.ZodPipe<
+      z.ZodOptional<z.ZodUnion<readonly [z.ZodString, typeof callable]>>,
+      z.ZodTransform<
+        string | undefined,
+        string | (() => string | Promise<string>) | undefined
+      >
+    >;
+    fetch: typeof fetchType;
+    baseUrl: typeof baseUrlSchema;
+    headers: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+  },
+  z.core.$strip
+> = z.object({
   token: z
     .union([z.string(), callable])
     .optional()
@@ -136,7 +154,7 @@ export class Client {
     endpoint: string,
     input: any,
     options?: { signal?: AbortSignal; headers?: HeadersInit },
-  ) {
+  ): Promise<any> {
     const route = this.schemas[endpoint];
     const withDefaultInputs = Object.assign({}, this.#defaultInputs, input);
     const parsedInput = parseInput(route.schema, withDefaultInputs);
@@ -167,7 +185,7 @@ export class Client {
     return {};
   }
 
-  setOptions(options: Partial<ClientOptions>) {
+  setOptions(options: Partial<ClientOptions>): void {
     this.options = {
       ...this.options,
       ...options,
@@ -194,7 +212,10 @@ const serializers: Record<RequestEncoding, typeof json> = {
   empty,
 };
 
-export function createRpc(ir: IR, options: Partial<ClientOptions> = {}) {
+export function createRpc(
+  ir: IR,
+  options: Partial<ClientOptions> = {},
+): Client {
   const schemas: Record<string, any> = {};
   forEachOperation(ir, (entry, operation) => {
     const method = httpMethods[entry.method];
@@ -258,7 +279,12 @@ export async function toAgents(
   options: ClientOptions & {
     useTools?: 'defined';
   },
-) {
+): Promise<
+  Record<
+    string,
+    { id: string; instructions?: string; tools: Record<string, Tool> }
+  >
+> {
   const { spec } = await loadSpec(openapi);
   const ir = await toIR({
     spec,

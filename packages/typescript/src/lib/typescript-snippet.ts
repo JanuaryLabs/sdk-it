@@ -32,7 +32,10 @@ export class TypeScriptSnippet implements Generator {
     this.#clientName = pascalcase(settings.name.trim());
     this.#packageName = settings.packageName;
   }
-  succinct(entry: OperationEntry, operation: TunedOperationObject) {
+  succinct(
+    entry: OperationEntry,
+    operation: TunedOperationObject,
+  ): { content: string; footer: string } {
     const payload = this.#render(this.#example(operation));
 
     const success = Object.entries(operation.responses).find(([status]) =>
@@ -129,7 +132,7 @@ export class TypeScriptSnippet implements Generator {
     entry: OperationEntry,
     operation: TunedOperationObject,
     config: { frame?: boolean } = {},
-  ) {
+  ): string {
     const payload = this.succinct(entry, operation);
     const content: string[] = [
       this.client(),
@@ -182,7 +185,7 @@ export class TypeScriptSnippet implements Generator {
     return 'test_access_token_1234567890abcdef';
   }
 
-  client() {
+  client(): string {
     const client = this.#clientSetup();
     return client.use ? `${client.import}\n\n${client.use}` : client.import;
   }

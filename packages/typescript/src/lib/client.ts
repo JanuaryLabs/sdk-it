@@ -38,7 +38,7 @@ function credentialSchemas(spec: ClientSpec) {
 }
 
 /** Names the generated client module exports at the SDK root besides its models. */
-export function clientExports(name: string) {
+export function clientExports(name: string): string[] {
   return [
     `${name}Client`,
     `${name}Credentials`,
@@ -49,12 +49,12 @@ export function clientExports(name: string) {
 }
 
 /** The names a client named `name` declares and exports from the SDK root. */
-export function clientNamedExports(name: string) {
+export function clientNamedExports(name: string): string[] {
   return [...clientExports(name), `create${name}`, camelcase(name)];
 }
 
 /** The module bindings `clientDeclarations` declares besides `clientNamedExports`. */
-export const clientDeclarationBindings = [
+export const clientDeclarationBindings: string[] = [
   'servers',
   '__securitySchemes',
   '__credentialsSchema',
@@ -62,21 +62,23 @@ export const clientDeclarationBindings = [
 ];
 
 /** Every name `clientDeclarations` can declare for a client named `name`. */
-export function clientDeclaredNames(name: string) {
+export function clientDeclaredNames(name: string): string[] {
   return [...clientNamedExports(name), ...clientDeclarationBindings];
 }
 
 /** The runtime functions the SDK root exports from the client module. */
-export const clientRuntimeExports = ['prepare', 'request'];
+export const clientRuntimeExports: string[] = ['prepare', 'request'];
 
 /**
  * The client types the SDK root exports, so code that returns request()'s
  * promise from another package can name its type in emitted declarations.
  */
-export const clientRequestTypeExports = ['RequestPromise'];
+export const clientRequestTypeExports: string[] = ['RequestPromise'];
 
 /** The runtime types the SDK root exports when the spec names security schemes. */
-export function clientRuntimeTypeExports(spec: ClientSpec) {
+export function clientRuntimeTypeExports(
+  spec: ClientSpec,
+): never[] | typeof securityTypeExports {
   return credentialSchemas(spec).length > 0 ? securityTypeExports : [];
 }
 
@@ -90,7 +92,7 @@ export function clientDeclarations(
   spec: ClientSpec,
   refs: References,
   routes: string,
-) {
+): string {
   const { name } = spec;
   const credentials = credentialSchemas(spec);
   return `${spec.servers.length ? 'export ' : ''}const servers = ${JSON.stringify(spec.servers, null, 2)} as const;
@@ -123,7 +125,7 @@ const aliased = new Set<RuntimeName>([
   'createClient',
 ]);
 /** The module bindings client.ts makes besides `clientDeclarations`: zod, its imports and re-exports. */
-export const clientFileBindings = [
+export const clientFileBindings: string[] = [
   'z',
   '__schemas',
   ...[...aliased].map((name) => `__${name}`),
@@ -137,7 +139,7 @@ const clientFileReferences: References = {
 };
 
 /** The client.ts file of a multi-file SDK. */
-export default (spec: Omit<Spec, 'operations'>) => {
+export default (spec: Omit<Spec, 'operations'>): string => {
   const { makeImport } = spec;
   const typeExports = clientRuntimeTypeExports(spec);
   const credentialImports = [

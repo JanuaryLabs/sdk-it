@@ -35,7 +35,7 @@ export type SidebarData = CategoryItem[];
  * `parent`): each group with operations sits under its top-most ancestor's
  * section, and a group with no parent sits in the API section.
  */
-export function toSidebar(spec: IR) {
+export function toSidebar(spec: IR): SidebarData {
   const sidebar: SidebarData = [...spec['x-docs']];
   const tags = new Map(spec.tags.map((tag) => [tag.name, tag]));
   const sections = new Map<TagObject | undefined, CategoryItem>();

@@ -55,7 +55,7 @@ export async function cleanFiles(
   metadata: Partial<Metadata>,
   output: string,
   alwaysAvailableFiles: string[] = [],
-) {
+): Promise<void> {
   const { default: micromatch } = await import('micromatch');
   const generated = metadata.generatedFiles ?? [];
   const user = metadata.userFiles ?? [];

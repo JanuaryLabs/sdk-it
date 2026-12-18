@@ -49,9 +49,10 @@ export const presetDocs = {
  * Common pronouns and determiners based on count
  */
 export const pronouns = {
-  pronoun: (count: number) => (count === 1 ? 'it' : 'them'),
-  determiner: (count: number) => (count === 1 ? 'this' : 'these'),
-  article: (count: number) => (count === 1 ? 'a' : ''),
+  pronoun: (count: number): 'it' | 'them' => (count === 1 ? 'it' : 'them'),
+  determiner: (count: number): 'these' | 'this' =>
+    count === 1 ? 'this' : 'these',
+  article: (count: number): '' | 'a' => (count === 1 ? 'a' : ''),
 } as const;
 
 /**
@@ -74,7 +75,13 @@ export function pluralizeWord(word: string, count: number): string {
 /**
  * Helper function to get common text variations based on count
  */
-export function getCommonText(count: number) {
+export function getCommonText(count: number): {
+  pronoun: string;
+  determiner: string;
+  article: string;
+  isAre: string;
+  hasHave: string;
+} {
   return {
     pronoun: pronouns.pronoun(count),
     determiner: pronouns.determiner(count),

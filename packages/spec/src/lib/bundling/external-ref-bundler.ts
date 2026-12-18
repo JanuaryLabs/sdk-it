@@ -34,7 +34,7 @@ export class ExternalRefBundler {
     this.#root = spec.$self;
   }
 
-  async bundle() {
+  async bundle(): Promise<void> {
     await this.#visitSlots(entries(this.#spec.paths, PathItem), {
       document: this.#root,
       tokens: ['paths'],

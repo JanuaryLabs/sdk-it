@@ -22,28 +22,40 @@ export type SecurityCredential<
   T extends SecurityCredentialValue = SecurityCredentialValue,
 > = T | SecurityCredentialProvider<T>;
 
-const providerSchema = <T extends SecurityCredentialValue>() =>
+type ProviderSchema<T extends SecurityCredentialValue> = z.ZodCustom<
+  SecurityCredentialProvider<T>,
+  SecurityCredentialProvider<T>
+>;
+const providerSchema = <
+  T extends SecurityCredentialValue,
+>(): ProviderSchema<T> =>
   z.custom<SecurityCredentialProvider<T>>(
     (value) => typeof value === 'function',
   );
-export const stringCredentialSchema = z.union([
-  z.string(),
-  z.literal(true),
-  providerSchema<string | true>(),
-]);
-const basicCredentialValueSchema = z.object({
+export const stringCredentialSchema: z.ZodUnion<
+  readonly [z.ZodString, z.ZodLiteral<true>, ProviderSchema<string | true>]
+> = z.union([z.string(), z.literal(true), providerSchema<string | true>()]);
+const basicCredentialValueSchema: z.ZodObject<
+  { username: z.ZodString; password: z.ZodString },
+  z.core.$strip
+> = z.object({
   username: z.string(),
   password: z.string(),
 });
-export const basicCredentialSchema = z.union([
+export const basicCredentialSchema: z.ZodUnion<
+  readonly [
+    typeof basicCredentialValueSchema,
+    z.ZodLiteral<true>,
+    ProviderSchema<{ username: string; password: string } | true>,
+  ]
+> = z.union([
   basicCredentialValueSchema,
   z.literal(true),
   providerSchema<{ username: string; password: string } | true>(),
 ]);
-export const mutualTlsCredentialSchema = z.union([
-  z.literal(true),
-  providerSchema<true>(),
-]);
+export const mutualTlsCredentialSchema: z.ZodUnion<
+  readonly [z.ZodLiteral<true>, ProviderSchema<true>]
+> = z.union([z.literal(true), providerSchema<true>()]);
 
 export type RuntimeSecurityScheme =
   | { type: 'apiKey'; in: 'header' | 'query' | 'cookie'; name: string }

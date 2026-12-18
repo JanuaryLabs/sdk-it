@@ -18,7 +18,11 @@ export class APIResponse<Body = unknown, Status extends number = number> {
     this.data = data;
   }
 
-  static create(status: number, headers: Headers, data: unknown) {
+  static create(
+    status: number,
+    headers: Headers,
+    data: unknown,
+  ): APIResponse<unknown, number> {
     return new this(status, headers, data);
   }
 }
@@ -37,7 +41,11 @@ export class APIError<Body, Status extends number = number> extends Error {
     this.data = data;
   }
 
-  static create<T>(status: number, headers: Headers, data: T) {
+  static create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): APIError<T, number> {
     return new this(status, headers, data);
   }
 }
@@ -69,7 +77,7 @@ export class Ok<T> extends APIResponse<T, 200> {
   constructor(headers: Headers, data: T) {
     super(Ok.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(status: number, headers: Headers, data: T): Ok<T> {
     return new this(headers, data);
   }
 }
@@ -79,7 +87,11 @@ export class Created<T> extends APIResponse<T, 201> {
   constructor(headers: Headers, data: T) {
     super(Created.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): Created<T> {
     return new this(headers, data);
   }
 }
@@ -88,7 +100,11 @@ export class Accepted<T> extends APIResponse<T, 202> {
   constructor(headers: Headers, data: T) {
     super(Accepted.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): Accepted<T> {
     return new this(headers, data);
   }
 }
@@ -108,7 +124,11 @@ export class BadRequest<T> extends APIError<T, 400> {
   constructor(headers: Headers, data: T) {
     super(BadRequest.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): BadRequest<T> {
     return new this(headers, data);
   }
 }
@@ -117,7 +137,11 @@ export class Unauthorized<T = { message: string }> extends APIError<T, 401> {
   constructor(headers: Headers, data: T) {
     super(Unauthorized.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): Unauthorized<T> {
     return new this(headers, data);
   }
 }
@@ -126,7 +150,11 @@ export class PaymentRequired<T = { message: string }> extends APIError<T, 402> {
   constructor(headers: Headers, data: T) {
     super(PaymentRequired.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): PaymentRequired<T> {
     return new this(headers, data);
   }
 }
@@ -135,7 +163,11 @@ export class Forbidden<T = { message: string }> extends APIError<T, 403> {
   constructor(headers: Headers, data: T) {
     super(Forbidden.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): Forbidden<T> {
     return new this(headers, data);
   }
 }
@@ -144,7 +176,11 @@ export class NotFound<T = { message: string }> extends APIError<T, 404> {
   constructor(headers: Headers, data: T) {
     super(NotFound.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): NotFound<T> {
     return new this(headers, data);
   }
 }
@@ -156,7 +192,11 @@ export class MethodNotAllowed<T = { message: string }> extends APIError<
   constructor(headers: Headers, data: T) {
     super(MethodNotAllowed.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): MethodNotAllowed<T> {
     return new this(headers, data);
   }
 }
@@ -165,7 +205,11 @@ export class NotAcceptable<T = { message: string }> extends APIError<T, 406> {
   constructor(headers: Headers, data: T) {
     super(NotAcceptable.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): NotAcceptable<T> {
     return new this(headers, data);
   }
 }
@@ -174,7 +218,11 @@ export class Conflict<T = { message: string }> extends APIError<T, 409> {
   constructor(headers: Headers, data: T) {
     super(Conflict.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): Conflict<T> {
     return new this(headers, data);
   }
 }
@@ -183,7 +231,11 @@ export class Gone<T = { message: string }> extends APIError<T, 410> {
   constructor(headers: Headers, data: T) {
     super(Gone.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): Gone<T> {
     return new this(headers, data);
   }
 }
@@ -195,7 +247,11 @@ export class PreconditionFailed<T = { message: string }> extends APIError<
   constructor(headers: Headers, data: T) {
     super(PreconditionFailed.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): PreconditionFailed<T> {
     return new this(headers, data);
   }
 }
@@ -206,7 +262,11 @@ export class UnprocessableEntity<
   constructor(headers: Headers, data: T) {
     super(UnprocessableEntity.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): UnprocessableEntity<T> {
     return new this(headers, data);
   }
 }
@@ -217,7 +277,11 @@ export class TooManyRequests<
   constructor(headers: Headers, data: T) {
     super(TooManyRequests.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): TooManyRequests<T> {
     return new this(headers, data);
   }
 }
@@ -226,7 +290,11 @@ export class PayloadTooLarge<T = { message: string }> extends APIError<T, 413> {
   constructor(headers: Headers, data: T) {
     super(PayloadTooLarge.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): PayloadTooLarge<T> {
     return new this(headers, data);
   }
 }
@@ -238,7 +306,11 @@ export class UnsupportedMediaType<T = { message: string }> extends APIError<
   constructor(headers: Headers, data: T) {
     super(UnsupportedMediaType.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): UnsupportedMediaType<T> {
     return new this(headers, data);
   }
 }
@@ -252,7 +324,11 @@ export class InternalServerError<T = { message: string }> extends APIError<
   constructor(headers: Headers, data: T) {
     super(InternalServerError.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): InternalServerError<T> {
     return new this(headers, data);
   }
 }
@@ -261,7 +337,11 @@ export class NotImplemented<T = { message: string }> extends APIError<T, 501> {
   constructor(headers: Headers, data: T) {
     super(NotImplemented.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): NotImplemented<T> {
     return new this(headers, data);
   }
 }
@@ -270,7 +350,11 @@ export class BadGateway<T = { message: string }> extends APIError<T, 502> {
   constructor(headers: Headers, data: T) {
     super(BadGateway.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): BadGateway<T> {
     return new this(headers, data);
   }
 }
@@ -281,7 +365,11 @@ export class ServiceUnavailable<
   constructor(headers: Headers, data: T) {
     super(ServiceUnavailable.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): ServiceUnavailable<T> {
     return new this(headers, data);
   }
 }
@@ -290,7 +378,11 @@ export class GatewayTimeout<T = { message: string }> extends APIError<T, 504> {
   constructor(headers: Headers, data: T) {
     super(GatewayTimeout.status, headers, data);
   }
-  static override create<T>(status: number, headers: Headers, data: T) {
+  static override create<T>(
+    status: number,
+    headers: Headers,
+    data: T,
+  ): GatewayTimeout<T> {
     return new this(headers, data);
   }
 }

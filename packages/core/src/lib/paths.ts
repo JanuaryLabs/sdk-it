@@ -158,7 +158,7 @@ export class Paths {
     selectors: Selector[],
     responses: ResponseItem[],
     info: OperationInfo,
-  ) {
+  ): this {
     const responsesObject = this.#responseItemToResponses(responses);
 
     this.#operations.push({
@@ -369,7 +369,7 @@ export class Paths {
     };
   }
 
-  async getPaths() {
+  async getPaths(): Promise<PathsObject> {
     const operations: PathsObject = {};
 
     for (const operation of this.#operations) {
