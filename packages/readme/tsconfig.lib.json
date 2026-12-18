@@ -5,8 +5,6 @@
     "outDir": "dist",
     "tsBuildInfoFile": "dist/tsconfig.lib.tsbuildinfo",
     "emitDeclarationOnly": true,
-    "module": "nodenext",
-    "moduleResolution": "nodenext",
     "types": ["node"]
   },
   "include": ["src/**/*.ts", "global.d.ts"],
