@@ -86,7 +86,8 @@ export function clientRuntimeTypeExports(
  * The spec-specific part of a generated SDK's client: its servers and security
  * as an `api` over the endpoint table `routes`, a `create<Name>(settings)`
  * factory over @sdk-it/runtime's Client, and a default instance when the spec
- * names at most one server.
+ * names at most one server. `__api` is typed by name, as the endpoint table
+ * is, so a declaration file does not write out the type of every route.
  */
 export function clientDeclarations(
   spec: ClientSpec,
@@ -101,7 +102,7 @@ const __securitySchemes = ${JSON.stringify(spec.securitySchemes, null, 2)} as co
 const __credentialsSchema = z.object({
 ${credentials.map(([scheme, schema]) => `  ${JSON.stringify(scheme)}: ${refs.runtime(schema)}.optional(),`).join('\n')}
 });
-const __api = { routes: ${routes}, servers, securitySchemes: __securitySchemes, credentials: __credentialsSchema };
+const __api: { routes: typeof ${routes}; servers: typeof servers; securitySchemes: typeof __securitySchemes; credentials: typeof __credentialsSchema } = { routes: ${routes}, servers, securitySchemes: __securitySchemes, credentials: __credentialsSchema };
 
 export interface ${name}Client extends ${refs.runtime('Client')}<typeof __api> {}
 export type ${name}Settings = ${refs.runtime('ClientSettings')}<typeof __api>;

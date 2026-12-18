@@ -17,7 +17,13 @@ import {
   fileReferences,
   inputFileReferences,
 } from './references.ts';
-import { type Operation, type Spec, toEndpoint } from './sdk.ts';
+import {
+  type EndpointRoute,
+  type Operation,
+  type Spec,
+  endpointTable,
+  toEndpoint,
+} from './sdk.ts';
 
 /**
  * A spec's operations as code: per group, its routes (with their input
@@ -34,7 +40,7 @@ export function operationFragments(config: {
 }): {
   groups: Record<string, Operation[]>;
   commonZod: Map<string, SharedZod>;
-  endpoints: Record<string, string[]>;
+  endpoints: Record<string, EndpointRoute[]>;
 } {
   const commonZod = new Map<string, SharedZod>();
   const zodDeserialzer = new ZodEmitter(
@@ -47,7 +53,7 @@ export function operationFragments(config: {
   );
 
   const groups: Spec['operations'] = {};
-  const endpoints: Record<string, string[]> = {};
+  const endpoints: Record<string, EndpointRoute[]> = {};
 
   forEachOperation(config.spec, (entry, operation) => {
     const group = (groups[entry.tag] ??= []);
@@ -71,7 +77,7 @@ export function operationFragments(config: {
         route,
         config.modelName,
         config.endpointRefs,
-      ).schemas,
+      ),
     );
     group.push(route);
   });
@@ -100,6 +106,7 @@ export function generateCode(config: {
   const allSchemas = Object.keys(endpoints).map((it) => ({
     import: `import ${groupIdentifier(it)} from './${config.makeImport(moduleFileName(it))}';`,
     use: `  ...${groupIdentifier(it)}`,
+    type: `typeof ${groupIdentifier(it)}`,
   }));
 
   return {
@@ -109,12 +116,13 @@ export function generateCode(config: {
       [`${join('api', 'schemas.ts')}`]:
         `${allSchemas.map((it) => it.import).join('\n')}
 
-export default {\n${allSchemas.map((it) => it.use).join(',\n')}\n};
+const __schemas: ${allSchemas.map((it) => it.type).join(' & ') || '{}'} = {\n${allSchemas.map((it) => it.use).join(',\n')}\n};
+export default __schemas;
 
 `.trim(),
       ...Object.fromEntries(
-        Object.entries(endpoints).flatMap(([name, entries]) => {
-          const operations = entries.join(',\n');
+        Object.entries(endpoints).flatMap(([name, routes]) => {
+          const operations = endpointTable(routes);
           return [
             [
               join('api', `${moduleFileName(name)}.ts`),
@@ -132,7 +140,7 @@ export default {\n${allSchemas.map((it) => it.use).join(',\n')}\n};
                 `import * as ${groupIdentifier(name)} from '../inputs/${config.makeImport(moduleFileName(name))}';`,
                 `import { createHeadersInterceptor, type Interceptor } from '${config.makeImport('../http/interceptors')}';`,
                 `import { Dispatcher, fetchType, type InstanceType } from '${config.makeImport('../http/dispatcher')}';`,
-              ].join('\n')}\nexport default {\n${operations}\n}`,
+              ].join('\n')}\n${operations}\nexport default __routes;`,
             ],
           ];
         }),

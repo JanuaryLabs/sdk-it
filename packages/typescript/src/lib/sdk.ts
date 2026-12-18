@@ -1,3 +1,5 @@
+import { camelcase } from 'stringcase';
+
 import { type OpenAPISecuritySchemeObject } from '@sdk-it/core';
 import {
   type OperationInput,
@@ -5,6 +7,7 @@ import {
   type ResponseBody,
   type TunedOperationObject,
   type TunedResponseObject,
+  inputName,
   statusRange,
 } from '@sdk-it/spec';
 
@@ -41,14 +44,26 @@ export interface Operation {
   inputs: OperationRoute[];
 }
 
+/** One entry of an endpoint table: a route const and the key the table lists it under. */
+export interface EndpointRoute {
+  /** The key: `GET /pets`, or `formdata POST /pets` for a variant. */
+  endpoint: string;
+  /** The key as code, marked with where the document declares the operation. */
+  locatedKey: string;
+  /** The const that holds the route: `__listPetsRoute`. */
+  name: string;
+  /** The route object as code. */
+  value: string;
+}
+
 export function toEndpoint(
   groupName: string,
   specOperation: TunedOperationObject,
   operation: Operation,
   modelName: ModelNamer,
   refs: References,
-): { schemas: string[] } {
-  const schemas: string[] = [];
+): EndpointRoute[] {
+  const routes: EndpointRoute[] = [];
   specOperation.responses ??= {};
   const outputs = Object.entries(specOperation.responses).map(
     ([status, response]) => toHttpOutput(status, response, modelName, refs),
@@ -56,13 +71,15 @@ export function toEndpoint(
 
   for (const route of operation.inputs) {
     const schemaRef = refs.input(groupName, route.schemaName);
-    const key = refs.located(`"${route.endpoint}"`, [
-      'paths',
-      operation.path,
-      operation.method,
-    ]);
-    schemas.push(
-      `${key}: {
+    routes.push({
+      endpoint: route.endpoint,
+      locatedKey: refs.located(`"${route.endpoint}"`, [
+        'paths',
+        operation.path,
+        operation.method,
+      ]),
+      name: `__${camelcase(`${inputName(operation.operationId, route.input)} route`)}`,
+      value: `{
           security: ${JSON.stringify(specOperation.security)} as readonly ${refs.global('Record')}<string, readonly string[]>[],
           schema: ${schemaRef},
           output:[${outputs.join(',')}],
@@ -80,9 +97,26 @@ export function toEndpoint(
             fetch: z.infer<typeof ${refs.runtime('fetchType')}>;
             baseUrl: string;
           })${normalOperation(specOperation['x-pagination'], refs)}`,
-    );
+    });
   }
-  return { schemas };
+  return routes;
+}
+
+/**
+ * The endpoint table `__routes`: each route a const of its own, and the table
+ * typed by their names, so a declaration file names each route's type instead
+ * of writing out one type of every route, which TypeScript refuses past a
+ * length (TS7056) for a large spec.
+ */
+export function endpointTable(routes: readonly EndpointRoute[]): string {
+  return [
+    ...routes.map((route) => `const ${route.name} = ${route.value};`),
+    `const __routes: {
+${routes.map((route) => `  ${route.locatedKey}: typeof ${route.name};`).join('\n')}
+} = {
+${routes.map((route) => `  "${route.endpoint}": ${route.name},`).join('\n')}
+};`,
+  ].join('\n');
 }
 
 function normalOperation(

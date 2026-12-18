@@ -3,6 +3,7 @@ import runtime, { type RuntimeBinding } from 'runtime-module';
 import type { SharedZod } from './emitters/zod.ts';
 import type { References } from './references.ts';
 import { runtimeRootExports } from './root-exports.ts';
+import { type EndpointRoute, endpointTable } from './sdk.ts';
 
 /**
  * The names a one-module SDK uses: spec names as declared, and runtime names
@@ -43,8 +44,8 @@ export interface ModuleParts {
     type: string;
     location: readonly string[] | undefined;
   }[];
-  /** Endpoint entries (`"GET /pets": {…}`) of the table the client reads as `__routes`. */
-  endpoints: string[];
+  /** The routes of the table the client reads as `__routes`. */
+  endpoints: EndpointRoute[];
   /** The client declarations over `__routes`. */
   client: string;
   /** The names `client` declares. */
@@ -70,6 +71,7 @@ export function assembleModule(parts: ModuleParts): {
     ...parts.inputs.map(({ name }) => name),
     ...parts.models.map(({ typeName }) => typeName),
     ...parts.clientNames,
+    ...parts.endpoints.map(({ name }) => name),
     '__routes',
   ]);
   const names = runtimeNames(specNames);
@@ -109,7 +111,7 @@ export function assembleModule(parts: ModuleParts): {
       ({ typeName, doc, type, location }) =>
         `${doc}export type ${location ? moduleReferences.located(typeName, location) : typeName} = ${type};`,
     ),
-    `const __routes = {\n${parts.endpoints.join(',\n')}\n};`,
+    endpointTable(parts.endpoints),
     parts.client,
     `export { ${[...values, ...parts.runtimeExports].join(', ')} };`,
     `export type { ${[...types, ...parts.runtimeTypeExports].join(', ')} };`,
