@@ -196,7 +196,7 @@ Retained, with the reason:
 
 - apiref keeps `p-memoize`, `@zukhruf/async` and `@zukhruf/fs` as dependencies: its bundle inlines the source of `@sdk-it/spec` and `@sdk-it/core`, which import them, and `manifest/dependency-checks` requires them.
 - The openapi-sync test of `@sdk-it/nx` writes into the root that `workspaceDirectory` owns; a nested `TemporaryFiles` folder would add nothing.
-- The CLI's own child processes (`execFileSync`/`execSync` for the formatter, prettier, npm and the Dart and Python formatters) stay on `node:child_process`: `@zukhruf/process` refuses a shell string by design and does not end a child with its parent on win32 (zukhruf #6161), which the CLI supports.
+- The CLI's own child processes (`execFileSync`/`execSync` for the formatter, prettier, npm and, until their deletion in 08b059dd, the Dart and Python formatters) stay on `node:child_process`: `@zukhruf/process` refuses a shell string by design and does not end a child with its parent on win32 (zukhruf #6161), which the CLI supports.
 
 Blocked by zukhruf gaps, filed in zukhruf: `ZodEvaluator` cannot move onto `@zukhruf/rpc` while `WorkerConnection.ref()` and `unref()` are empty (#7374); the sync worker bridge of the content mapper waits on #4966; the pre-push `AffectedTestBuild` stays until git-hooks `Build` has an affected scope and an exclude (#7375).
 
