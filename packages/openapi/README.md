@@ -137,7 +137,12 @@ allowedNamedImports: ['CentralPrisma'],
 export function defineOpenApi(definition: OpenApiDefinition): OpenApiDefinition;
 export function generateDocument(
   definition: OpenApiDefinition,
+  sources?: AnalysisSources,
 ): Promise<GeneratedDocument>;
+
+// Re-exported from @sdk-it/core/program.js: one kept TypeScript process and
+// snapshot per backend for a long-lived host, disposed when the host closes.
+export { AnalysisSources };
 
 export interface OpenApiDefinition {
   tsconfig: URL;
@@ -190,15 +195,15 @@ export class PrismaClientNotGeneratedError extends Error {
 
 ## What happens on each call
 
-| You call                       | Underneath                                                                                                                                                |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `generateDocument(definition)` | `openAnalysisProject(fileURLToPath(tsconfig))` from `@sdk-it/core` opens the backend's program                                                            |
-|                                | the Prisma preset applies when a route file imports `Prisma` or `$Enums` by name                                                                          |
-|                                | `analyze(project, { responseAnalyzer, types, allowedNamedImports, middlewareSecurity })` from `@sdk-it/generic`, with `@sdk-it/hono`'s `responseAnalyzer` |
-|                                | each operation transformer runs on each operation                                                                                                         |
-|                                | the document is `document`'s fields, the analysis's `paths` and `components`, and a tag object for each tag an operation names (the base's fields kept)   |
-|                                | each document transformer runs on the document                                                                                                            |
-|                                | `sourceFiles` is the program's files outside `node_modules`, workspace packages read as source included                                                   |
+| You call                       | Underneath                                                                                                                                                                                                                        |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `generateDocument(definition)` | `openAnalysisProject(fileURLToPath(tsconfig))` from `@sdk-it/core` opens the backend's program; given `sources`, `sources.open(tsconfig)` reuses one kept process and snapshot, updated with `invalidateAll` and `ensurePrograms` |
+|                                | the Prisma preset applies when a route file imports `Prisma` or `$Enums` by name                                                                                                                                                  |
+|                                | `analyze(project, { responseAnalyzer, types, allowedNamedImports, middlewareSecurity })` from `@sdk-it/generic`, with `@sdk-it/hono`'s `responseAnalyzer`                                                                         |
+|                                | each operation transformer runs on each operation                                                                                                                                                                                 |
+|                                | the document is `document`'s fields, the analysis's `paths` and `components`, and a tag object for each tag an operation names (the base's fields kept)                                                                           |
+|                                | each document transformer runs on the document                                                                                                                                                                                    |
+|                                | `sourceFiles` is the program's files outside `node_modules`, workspace packages read as source included                                                                                                                           |
 
 ## Errors
 
