@@ -25,11 +25,13 @@ import {
   isConditionalExpression,
   isConstructorDeclaration,
   isEnumMember,
+  isExportDeclaration,
   isExpression,
   isFunctionDeclaration,
   isFunctionExpression,
   isGetAccessorDeclaration,
   isIdentifier,
+  isImportDeclaration,
   isMethodDeclaration,
   isNamespaceImport,
   isNewExpression,
@@ -53,6 +55,7 @@ import {
 } from '@typescript/native/ast/is';
 import {
   type Checker,
+  SymbolFlags,
   type Symbol as TsSymbol,
   formatDiagnostics,
 } from '@typescript/native/sync';
@@ -90,7 +93,6 @@ import {
 import {
   type AnalysisProgram,
   type AnalysisProject,
-  isCallExpression,
   sourceFiles,
 } from '@sdk-it/core/program.js';
 
@@ -647,33 +649,22 @@ function visit(
   typeChecker: Checker,
   typeDeriver: TypeDeriver,
   bindings: AgainstBindings,
+  validators: ReadonlySet<TsSymbol>,
   security?: SecurityAnalysis,
 ) {
-  if (!isCall(node) || node.arguments.length < 2) {
-    return moveOn();
-  }
   if (
+    !isCall(node) ||
+    node.arguments.length < 2 ||
     !isPropertyAccessExpression(node.expression) ||
     !isIdentifier(node.expression.name) ||
     !isHttpMethod(node.expression.name.text)
   ) {
     return moveOn();
   }
-
-  const [pathNode] = node.arguments;
-  if (!pathNode || !isStringLiteral(pathNode)) {
-    return moveOn();
-  }
-  const method = node.expression.name.text;
-  const path = pathNode.text;
-  const validate = node.arguments.find((arg) =>
-    isCallExpression(arg, 'validate'),
-  );
-  if (!validate) {
-    return moveOn();
-  }
-  const handler = node.arguments.at(-1);
-  if (!handler || !isArrowFunction(handler)) {
+  const validate = node.arguments
+    .filter(isCall)
+    .find((arg) => callsValidate(arg, validators, typeChecker));
+  if (!validate || !callsHonoMethod(node, typeChecker)) {
     return moveOn();
   }
   const metadata = parseJSDocComment(node.parent);
@@ -681,6 +672,9 @@ function visit(
   if (metadata.access === 'private') {
     return moveOn();
   }
+  const method = node.expression.name.text;
+  const path = routePath(node, typeChecker);
+  const handler = registeredHandler(node, node.arguments.at(-1), typeChecker);
   const operationName =
     metadata.name ||
     camelcase(`${method} ${path.replace(/[^a-zA-Z0-9]/g, '')}`);
@@ -721,7 +715,7 @@ function visit(
     if (isIdentifier(arg)) {
       const declaration = referencedFunction(arg, typeChecker);
       if (declaration) {
-        middlewareDeclarations.push({ node: declaration, name: arg.text });
+        middlewareDeclarations.push(declaration);
       }
       continue;
     }
@@ -730,18 +724,13 @@ function visit(
       if (isIdentifier(arg.expression)) {
         const declaration = referencedFunction(arg.expression, typeChecker);
         if (declaration) {
-          middlewareDeclarations.push({
-            node: declaration,
-            name: arg.expression.text,
-            factory: true,
-          });
+          middlewareDeclarations.push({ ...declaration, factory: true });
         }
       }
 
       // Also check if the call expression argument itself is an arrow function
       // e.g., middleware((ctx) => {...})
-      // But skip if the function name is 'validate'
-      if (isIdentifier(arg.expression) && arg.expression.text === 'validate') {
+      if (arg === validate) {
         continue;
       }
       const firstArg = arg.arguments[0];
@@ -829,10 +818,83 @@ function visit(
         typeChecker,
         typeDeriver,
         bindings,
+        validators,
         security,
       ),
     );
   }
+}
+
+/**
+ * The path a route call registers: its first argument, whose type must be one
+ * string literal (a literal, or a const of one). Any other path fails, naming
+ * the route, since the route serves requests the document would not name.
+ */
+function routePath(route: CallExpression, checker: Checker): string {
+  const [pathNode] = route.arguments;
+  const type = pathNode && checker.getTypeAtLocation(pathNode);
+  if (!type?.isStringLiteralType()) {
+    throw new Error(
+      `${route.expression.getText()} at ${nodeLocation(route)} registers the path ${pathNode?.getText()}${type ? `, whose type is ${checker.typeToString(type)}` : ''}, not one string literal, so the document cannot name the route. Write the path as a string literal, or a const whose type is one (\`as const\`).`,
+    );
+  }
+  return type.value;
+}
+
+/** Whether `call` calls `@sdk-it/hono/runtime`'s validate, under any import name. */
+function callsValidate(
+  call: CallExpression,
+  validators: ReadonlySet<TsSymbol>,
+  checker: Checker,
+): boolean {
+  const callee = call.expression;
+  if (!isIdentifier(callee) && !isPropertyAccessExpression(callee)) {
+    return false;
+  }
+  const symbol = resolvedSymbol(callee, checker);
+  return symbol !== undefined && validators.has(symbol);
+}
+
+const validatorModule = '@sdk-it/hono/runtime';
+const validatorExports = ['validate', 'openapi'] as const;
+
+/**
+ * The symbols of `@sdk-it/hono/runtime`'s validate and its `openapi` alias,
+ * through each import or re-export of the module in the program's source, so a
+ * route matches the function itself and not a name that reads like it.
+ */
+function validatorSymbols(
+  program: AnalysisProgram,
+  checker: Checker,
+): ReadonlySet<TsSymbol> {
+  const symbols = new Set<TsSymbol>();
+  for (const sourceFile of sourceFiles(program)) {
+    for (const statement of sourceFile.statements) {
+      if (
+        !(isImportDeclaration(statement) || isExportDeclaration(statement)) ||
+        statement.moduleSpecifier === undefined ||
+        !isStringLiteral(statement.moduleSpecifier) ||
+        statement.moduleSpecifier.text !== validatorModule
+      ) {
+        continue;
+      }
+      const module = checker.getSymbolAtLocation(statement.moduleSpecifier);
+      if (module === undefined) {
+        continue;
+      }
+      for (const name of validatorExports) {
+        const member = checker.getMemberInModuleExports(module, name);
+        if (member !== undefined) {
+          symbols.add(
+            member.flags & SymbolFlags.Alias
+              ? checker.getAliasedSymbol(member)
+              : member,
+          );
+        }
+      }
+    }
+  }
+  return symbols;
 }
 
 /**
@@ -962,7 +1024,7 @@ function notFoundResponses(
       node.arguments.length === 1 &&
       callsHonoMethod(node, checker)
     ) {
-      handlers.push(registeredHandler(node, checker));
+      handlers.push(registeredHandler(node, node.arguments[0], checker));
     }
     node.forEachChild(find);
   };
@@ -1001,7 +1063,7 @@ function errorHandlerOf(
       node.arguments.length === 1 &&
       callsHonoMethod(node, checker)
     ) {
-      handlers.push(registeredHandler(node, checker));
+      handlers.push(registeredHandler(node, node.arguments[0], checker));
     }
     node.forEachChild(find);
   };
@@ -1083,18 +1145,18 @@ function packageOf(fileName: string): string | undefined {
 }
 
 /**
- * The function an app handler registration (`app.onError(handler)`,
- * `app.notFound(handler)`) passes: inline, or by reference. One that resolves
- * to no function with a body fails, naming the call.
+ * The function a registration (`app.onError(handler)`, `app.notFound(handler)`,
+ * a route's handler) passes: inline, or by reference. One that resolves to no
+ * function with a body fails, naming the call.
  */
 function registeredHandler(
   call: CallExpression,
+  argument: Expression | undefined,
   checker: Checker,
 ): FunctionWithBody {
-  const [argument] = call.arguments;
   const handler =
     argument && (isIdentifier(argument) || isPropertyAccessExpression(argument))
-      ? referencedFunction(argument, checker)
+      ? referencedFunction(argument, checker)?.node
       : argument;
   if (!isFunctionWithBody(handler)) {
     throw new Error(
@@ -1104,44 +1166,75 @@ function registeredHandler(
   return handler;
 }
 
+/** A function with a body and the name of the symbol that declares it. */
+interface DeclaredFunction {
+  name: string;
+  node: FunctionWithBody;
+}
+
 /**
- * The function a reference names, through import aliases: a function or
- * method declaration, or a variable or object property initialized with a
- * function (`{ handleError: (error, c) => … }`, `{ handleError }`).
+ * The function a reference names, through import aliases and value aliases
+ * (`const openapi = validate`, `{ handleError }`): a function or method
+ * declaration, or a variable or object property initialized with a function
+ * (`{ handleError: (error, c) => … }`). Its name is the declaring symbol's, so
+ * a local alias never renames what the document derives from it.
  */
 function referencedFunction(
   reference: Identifier | PropertyAccessExpression,
   checker: Checker,
-): FunctionWithBody | undefined {
-  return symbolFunction(resolvedSymbol(reference, checker), checker);
+): DeclaredFunction | undefined {
+  return declaredFunction(
+    resolvedSymbol(reference, checker),
+    checker,
+    new Set(),
+  );
 }
 
-function symbolFunction(
+function declaredFunction(
   symbol: TsSymbol | undefined,
   checker: Checker,
-): FunctionWithBody | undefined {
-  const declarations = [
-    symbol?.valueDeclaration,
-    ...(symbol?.declarations ?? []),
-  ]
+  followed: Set<TsSymbol>,
+): DeclaredFunction | undefined {
+  // A value alias that reaches itself (`const a = b, b = a`) names no function.
+  if (symbol === undefined || followed.has(symbol)) {
+    return undefined;
+  }
+  followed.add(symbol);
+  const declarations = [symbol.valueDeclaration, ...symbol.declarations]
     .map((handle) => handle?.resolve())
     .filter((declaration) => declaration !== undefined);
   const declared = declarations.find(isFunctionWithBody);
   if (declared) {
-    return declared;
+    return { name: symbol.name, node: declared };
   }
   for (const declaration of declarations) {
     if (
-      (isVariableDeclaration(declaration) ||
-        isPropertyAssignment(declaration)) &&
-      isFunctionWithBody(declaration.initializer)
+      isVariableDeclaration(declaration) ||
+      isPropertyAssignment(declaration)
     ) {
-      return declaration.initializer;
+      const { initializer } = declaration;
+      if (isFunctionWithBody(initializer)) {
+        return { name: symbol.name, node: initializer };
+      }
+      if (
+        initializer &&
+        (isIdentifier(initializer) || isPropertyAccessExpression(initializer))
+      ) {
+        const aliased = declaredFunction(
+          resolvedSymbol(initializer, checker),
+          checker,
+          followed,
+        );
+        if (aliased) {
+          return aliased;
+        }
+      }
     }
     if (isShorthandPropertyAssignment(declaration)) {
-      const value = symbolFunction(
+      const value = declaredFunction(
         checker.getShorthandAssignmentValueSymbol(declaration),
         checker,
+        followed,
       );
       if (value) {
         return value;
@@ -1217,6 +1310,7 @@ export async function analyze(
       ? notFound.map((item) => ({ ...item }))
       : respond(scope, token, node);
   const errorHandler = errorHandlerOf(project.program, typeChecker);
+  const validators = validatorSymbols(project.program, typeChecker);
 
   for (const sourceFile of sourceFiles(project.program)) {
     logger(`Visiting ${sourceFile.fileName}`);
@@ -1236,6 +1330,7 @@ export async function analyze(
         typeChecker,
         typeDeriver,
         bindings,
+        validators,
         security,
       );
     } catch (error) {

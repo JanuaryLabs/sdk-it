@@ -2,55 +2,60 @@ import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, test } from '@zukhruf/parameterized-test';
 import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
-import { mkdir, symlink } from 'node:fs/promises';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { findPackageJSON } from 'node:module';
 import { dirname, join } from 'node:path';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
+import { analysisWorkspace, workspaceDirectory } from '@sdk-it/testing';
 
 const compiler = findPackageJSON('@typescript/native', import.meta.url);
 assert.ok(compiler, '@typescript/native resolves from this test');
 const tsc = join(dirname(compiler), 'bin/tsc');
 
 async function analyzeWorkspace(files: Record<string, string>) {
-  await using dir = await new TemporaryFiles().directory(
-    'sdk-it-handler-responses-',
-    {
-      files: {
-        'tsconfig.json': JSON.stringify({
-          compilerOptions: {
-            target: 'ES2022',
-            module: 'ESNext',
-            moduleResolution: 'bundler',
-            strict: true,
-            skipLibCheck: true,
-          },
-          include: ['src/**/*'],
-        }),
-        ...Object.fromEntries(
-          Object.entries(files).map(([file, content]) => [
-            `src/${file}`,
-            content,
-          ]),
-        ),
-      },
-    },
+  await using workspace = await analysisWorkspace(
+    'handler-responses-',
+    Object.fromEntries(
+      Object.entries(files).map(([file, content]) => [`src/${file}`, content]),
+    ),
+    { target: 'ES2022', strict: true },
   );
-  using project = openAnalysisProject(join(dir.path, 'tsconfig.json'));
+  using project = openAnalysisProject(workspace.tsconfig);
   const { paths } = await analyze(project, { responseAnalyzer });
   // Assert the document as consumers write it to openapi.json.
   return JSON.parse(JSON.stringify(paths));
 }
 
-const routing = `
-const app = {
-  get: (..._args: unknown[]) => undefined,
-  post: (..._args: unknown[]) => undefined,
-  delete: (..._args: unknown[]) => undefined,
+/**
+ * What the real validate() documents on every route, beside the handler's own
+ * responses: its 400 (invalid input) and 415 (unsupported content type).
+ */
+const validated = {
+  '400': {
+    description: 'Response for 400',
+    content: {
+      'text/plain': {
+        schema: { $ref: '#/components/schemas/validate400_text_plain' },
+      },
+    },
+  },
+  '415': {
+    description: 'Response for 415',
+    content: {
+      'text/plain': {
+        schema: { $ref: '#/components/schemas/validate415_text_plain' },
+      },
+    },
+  },
 };
-const validate = (selector: unknown) => selector;
+
+const routing = `
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 interface Ctx {
   json(value: unknown, status?: number): Response;
   body(value: unknown, status?: number): Response;
@@ -186,6 +191,7 @@ export {};
     });
 
     assert.deepStrictEqual(paths['/runs/{id}'].delete.responses, {
+      ...validated,
       '204': { description: 'Response for 204' },
     });
   });
@@ -220,6 +226,7 @@ export {};
       });
 
       assert.deepStrictEqual(paths['/runs/{id}'].delete.responses, {
+        ...validated,
         [status]: { description: `Response for ${status}` },
       });
     }),
@@ -236,6 +243,7 @@ export {};
     });
 
     assert.deepStrictEqual(paths['/runs/{id}'].delete.responses, {
+      ...validated,
       '204': { description: 'Response for 204' },
     });
   });
@@ -251,6 +259,7 @@ export {};
     });
 
     assert.deepStrictEqual(contentTypes(paths['/runs/{id}'].delete.responses), {
+      ...contentTypes(validated),
       '200': ['application/json'],
     });
   });
@@ -288,6 +297,7 @@ export {};
       });
 
       assert.deepStrictEqual(contentTypes(paths['/sql-agent'].post.responses), {
+        ...contentTypes(validated),
         '200': ['application/json'],
       });
     }),
@@ -317,6 +327,7 @@ export {};
       });
 
       assert.deepStrictEqual(contentTypes(paths['/sql-agent'].post.responses), {
+        ...contentTypes(validated),
         '200': ['application/json'],
       });
     }),
@@ -345,6 +356,7 @@ export {};
     });
 
     assert.deepStrictEqual(contentTypes(paths['/sql-agent'].post.responses), {
+      ...contentTypes(validated),
       '200': ['application/json'],
       '500': ['text/plain'],
     });
@@ -379,6 +391,7 @@ export {};
       });
 
       assert.deepStrictEqual(contentTypes(paths['/summary'].post.responses), {
+        ...contentTypes(validated),
         '200': ['text/plain'],
       });
     }),
@@ -396,6 +409,7 @@ export {};
     });
 
     assert.deepStrictEqual(contentTypes(paths['/summary'].post.responses), {
+      ...contentTypes(validated),
       '200': ['text/plain'],
     });
   });
@@ -409,6 +423,7 @@ export {};
     });
 
     assert.deepStrictEqual(contentTypes(paths['/summary'].post.responses), {
+      ...contentTypes(validated),
       '200': ['text/plain'],
     });
   });
@@ -427,6 +442,7 @@ export {};
     });
 
     assert.deepStrictEqual(contentTypes(paths['/sql-agent'].post.responses), {
+      ...contentTypes(validated),
       '200': ['application/json'],
     });
   });
@@ -480,10 +496,11 @@ async function analyzeWithReference(
     }),
     'packages/runs/src/index.ts': library,
   };
-  await using dir = await new TemporaryFiles().directory(
-    'sdk-it-handler-references-',
-    { files },
-  );
+  await using dir = await workspaceDirectory('handler-references-');
+  for (const [name, content] of Object.entries(files)) {
+    await mkdir(dirname(join(dir.path, name)), { recursive: true });
+    await writeFile(join(dir.path, name), content);
+  }
   await mkdir(join(dir.path, 'node_modules/@ws'), { recursive: true });
   await symlink(
     join(dir.path, 'packages/runs'),
@@ -540,6 +557,7 @@ app.post('/sql-agent', validate(() => ({})), async (c: Ctx) => {
     );
 
     assert.deepStrictEqual(contentTypes(paths['/sql-agent'].post.responses), {
+      ...contentTypes(validated),
       '200': ['application/json'],
     });
   });
@@ -559,6 +577,7 @@ app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
     );
 
     assert.deepStrictEqual(contentTypes(paths['/runs/{id}'].delete.responses), {
+      ...contentTypes(validated),
       '200': ['application/json'],
       '500': ['text/plain'],
     });
@@ -578,6 +597,7 @@ app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
     );
 
     assert.deepStrictEqual(contentTypes(paths['/runs/{id}'].delete.responses), {
+      ...contentTypes(validated),
       '200': ['application/json'],
       '500': ['text/plain'],
     });
@@ -597,7 +617,7 @@ app.post('/runs/:id/summary', validate(() => ({})), async (c: Ctx) => {
 
     assert.deepStrictEqual(
       contentTypes(paths['/runs/{id}/summary'].post.responses),
-      { '200': ['text/plain'] },
+      { ...contentTypes(validated), '200': ['text/plain'] },
     );
   });
 });

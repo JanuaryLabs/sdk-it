@@ -1,40 +1,23 @@
-import { TemporaryFiles } from '@zukhruf/fs';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { SchemaObject } from 'openapi3-ts/oas31';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze, responseAnalyzer } from '@sdk-it/generic';
+import { analysisWorkspace } from '@sdk-it/testing';
 
 async function analyzeWorkspace(
   files: Record<string, string>,
   types?: Record<string, SchemaObject>,
 ) {
-  await using dir = await new TemporaryFiles().directory(
-    'sdk-it-type-serialization-',
-    {
-      files: {
-        'tsconfig.json': JSON.stringify({
-          compilerOptions: {
-            target: 'ES2022',
-            module: 'ESNext',
-            moduleResolution: 'bundler',
-            strict: true,
-            skipLibCheck: true,
-          },
-          include: ['src/**/*'],
-        }),
-        ...Object.fromEntries(
-          Object.entries(files).map(([file, content]) => [
-            `src/${file}`,
-            content,
-          ]),
-        ),
-      },
-    },
+  await using workspace = await analysisWorkspace(
+    'type-serialization-',
+    Object.fromEntries(
+      Object.entries(files).map(([file, content]) => [`src/${file}`, content]),
+    ),
+    { target: 'ES2022', strict: true },
   );
-  using project = openAnalysisProject(join(dir.path, 'tsconfig.json'));
+  using project = openAnalysisProject(workspace.tsconfig);
   const { paths, components } = await analyze(project, {
     responseAnalyzer,
     ...(types ? { types } : {}),
@@ -56,9 +39,10 @@ describe('analyze() serializes declared types', () => {
   test('a declared tuple of literals keeps its literals, while an as-const list of values collapses to its base type', async () => {
     const { paths, components } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 interface Settings {
   kinds: readonly ['a', 'b'];
 }
@@ -112,9 +96,10 @@ export {};
   test('tuple becomes an array of its element union', async () => {
     const { paths, components } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 const pair: [string, number] = ['a', 1];
 app.get('/x', validate(() => ({})), () => {
   return output.json(pair);
@@ -136,9 +121,10 @@ export {};
   test('class instance becomes a component referenced by $ref', async () => {
     const { paths, components } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 class Book {
   title = '';
   pages: number = 0;
@@ -167,9 +153,10 @@ export {};
   test('interface keeps inherited members and references nested interfaces', async () => {
     const { paths, components } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 interface Base {
   id: string;
 }
@@ -215,9 +202,10 @@ export {};
   test('string enum becomes a union of its member values', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 enum Role {
   Admin = 'admin',
   Reader = 'reader',
@@ -251,9 +239,10 @@ export {};
   test('numeric enum becomes a union of its member values', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 enum Level {
   Low,
   High = 5,
@@ -287,9 +276,10 @@ export {};
   test('string index signature becomes additionalProperties', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 declare const scores: { [key: string]: number };
 app.get('/x', validate(() => ({})), () => {
   return output.json(scores);
@@ -310,9 +300,10 @@ export {};
   test('generic alias is inlined with its type argument substituted', async () => {
     const { paths, components } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 type Page<T> = { items: T[]; total: number };
 type Book = { title: string };
 declare const page: Page<Book>;
@@ -349,9 +340,10 @@ export {};
   test('Date becomes a date-time string', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 declare const meeting: { at: Date };
 app.get('/x', validate(() => ({})), () => {
   return output.json(meeting);
@@ -375,9 +367,10 @@ export {};
     const { paths, components } = await analyzeWorkspace(
       {
         'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 interface Money {
   amount: number;
   currency: string;
@@ -408,9 +401,10 @@ export {};
     const { paths } = await analyzeWorkspace(
       {
         'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 interface Money {
   amount: number;
   currency: string;
@@ -445,9 +439,10 @@ export {};
     const { paths } = await analyzeWorkspace(
       {
         'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 interface Money {
   amount: number;
 }
@@ -476,9 +471,10 @@ export {};
     const { paths } = await analyzeWorkspace(
       {
         'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 declare const file: { bytes: Uint8Array };
 app.get('/x', validate(() => ({})), () => {
   return output.json(file);
@@ -511,9 +507,10 @@ export {};
   test('discriminated union keeps each variant with its literal discriminator', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 type Shape = { kind: 'circle'; radius: number } | { kind: 'square'; side: number };
 declare const shape: Shape;
 app.get('/x', validate(() => ({})), () => {
@@ -553,9 +550,10 @@ export {};
   test('property-level as const inside array items keeps its literal while siblings widen', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 app.get('/x', validate(() => ({})), () => {
   return output.json([{ status: 'active' as const, label: 'first' }]);
 });
@@ -585,9 +583,10 @@ describe('analyze() serializes response expressions', () => {
   test('nullish coalescing takes the combined type', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 declare const nickname: string | null;
 app.get('/x', validate(() => ({})), () => {
   return output.json(nickname ?? 'anonymous');
@@ -605,9 +604,10 @@ export {};
   test('conditional takes the union of both branches', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 declare const flag: boolean;
 app.get('/x', validate(() => ({})), () => {
   return output.json(flag ? 1 : 'none');
@@ -631,9 +631,10 @@ export {};
   test('non-null assertion drops undefined', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 declare const maybe: { id: string } | undefined;
 app.get('/x', validate(() => ({})), () => {
   return output.json(maybe!);
@@ -656,9 +657,10 @@ export {};
   test('await unwraps the promise', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 declare function load(): Promise<{ id: number }>;
 app.get('/x', validate(() => ({})), async () => {
   return output.json(await load());
@@ -681,9 +683,10 @@ export {};
   test('property access takes the property type', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 declare const store: { books: { title: string }[] };
 app.get('/x', validate(() => ({})), () => {
   return output.json(store.books);
@@ -709,9 +712,10 @@ export {};
   test('tagged template takes the tag return type', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 declare function tag(strings: TemplateStringsArray, ...values: unknown[]): { sql: string };
 app.get('/x', validate(() => ({})), () => {
   return output.json(tag\`select 1\`);
@@ -734,9 +738,10 @@ export {};
   test('a function reference has no JSON form, so its response schema matches no value', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 function makeBook(): { title: string } {
   return { title: '' };
 }
@@ -762,9 +767,10 @@ export {};
     };
     const { paths, components } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 declare function load(): {
   tags: Set<string>;
   counts: Map<string, number>;
@@ -798,9 +804,10 @@ export {};
   test('a member keyed by a symbol has no JSON form, so a response documents only its string-keyed members', async () => {
     const { paths, components } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 interface Tagged {
   [Symbol.toStringTag]: string;
   __typename: 'Tagged';
@@ -855,9 +862,10 @@ export {};
   test('a computed key documents the name the checker gives it, and a symbol key documents nothing, in an object literal and a class field', async () => {
     const { paths, components } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 const key = 'id';
 class Book {
   [key] = 'b1';
@@ -901,9 +909,10 @@ export {};
   test('an expression the deriver has no branch for, such as !flag, documents the type the checker gives it', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 declare const flag: boolean;
 app.get('/x', validate(() => ({})), () => {
   return output.json(!flag);
@@ -935,18 +944,20 @@ describe('analyze() reads routes across the program', () => {
   test('routes in every source file are analyzed, nested folders included', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 app.get('/x', validate(() => ({})), () => {
   return output.json({ a: 1 });
 });
 export {};
 `,
       'nested/more.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 app.get('/y', validate(() => ({})), () => {
   return output.json({ b: 'two' });
 });
@@ -978,9 +989,10 @@ export {};
   test('JSDoc description keeps an inline {@link} tag as written', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 type Book = { title: string };
 /**
  * @openapi getBook
@@ -1012,9 +1024,10 @@ export {};
   test('error thrown from a shared self-recursive helper is recorded on every route that calls it', async () => {
     const { paths } = await analyzeWorkspace({
       'index.ts': `
-const app = { get: (..._args: unknown[]) => undefined };
+import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown) => value };
-const validate = (selector: unknown) => selector;
 class ProblemDetailsException extends Error {
   constructor(public problem: { status: number; title: string }) {
     super(problem.title);

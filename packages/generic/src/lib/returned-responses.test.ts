@@ -48,9 +48,10 @@ app.get('/pages', validate(() => ({})), (c) => {
 test('a response returned inside a callback the handler calls is not documented by the generic analyzer', async () => {
   const paths = await documentedPaths(
     responseAnalyzer,
-    `const app = { get: (..._args: unknown[]) => undefined };
+    `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown, _status?: number) => value };
-const validate = (selector: unknown) => selector;
 app.get('/pages', validate(() => ({})), () => {
   const pages = [1].map((page) => {
     return output.json({ page }, 202);
@@ -182,9 +183,10 @@ app.get('/widget', validate(() => ({})), (c) => {
 test('a handler with an early return documents each output response with its own status and body', async () => {
   const paths = await documentedPaths(
     responseAnalyzer,
-    `const app = { get: (..._args: unknown[]) => undefined };
+    `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown, _status?: number) => value };
-const validate = (selector: unknown) => selector;
 declare const missing: boolean;
 app.get('/widget', validate(() => ({})), () => {
   if (missing) {
@@ -211,9 +213,10 @@ export {};
 test('a concise handler documents the same output response as its block-bodied twin', async () => {
   const paths = await documentedPaths(
     responseAnalyzer,
-    `const app = { get: (..._args: unknown[]) => undefined };
+    `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+const app = new Hono();
 const output = { json: (value: unknown, _status?: number) => value };
-const validate = (selector: unknown) => selector;
 app.get('/concise', validate(() => ({})), () => output.json({ id: 'w1' }));
 app.get('/block', validate(() => ({})), () => {
   return output.json({ id: 'w1' });
