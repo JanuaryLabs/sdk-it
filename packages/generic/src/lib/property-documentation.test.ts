@@ -1,5 +1,8 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
+import { cp } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
@@ -214,6 +217,62 @@ const userSchema = z.object({
       return true;
     },
   );
+});
+
+test('a method of user code named describe is not read as zod metadata', async () => {
+  const properties = await zodProperties(
+    'property-doc-zod-local-',
+    `const schemas = {
+  describe: (text: string) => z.string().max(text.length),
+};
+const userSchema = z.object({
+  id: schemas.describe('Not zod metadata.'),
+});`,
+  );
+
+  assert.deepStrictEqual(properties, { id: { type: 'string' } });
+});
+
+test('a zod that the project loads from outside node_modules carries its description', async () => {
+  await using workspace = await analysisWorkspace(
+    'property-doc-zod-vendored-',
+    {
+      'route.ts': `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+import z from 'zod';
+
+const userSchema = z.object({
+  id: z.string().describe("The user's id."),
+});
+
+export const app = new Hono();
+
+declare const body: z.infer<typeof userSchema>;
+
+/** @openapi readUser */
+app.get('/user', validate(() => ({})), (c) => c.json(body));
+`,
+    },
+    { paths: { zod: ['./vendor/zod/index.d.cts'] } },
+  );
+  await cp(
+    dirname(fileURLToPath(import.meta.resolve('zod/package.json'))),
+    join(workspace.path, 'vendor/zod'),
+    {
+      recursive: true,
+      filter: (source) =>
+        source.endsWith('.d.cts') || !/\.(?:c?js|mjs|ts)$/.test(source),
+    },
+  );
+  using project = openAnalysisProject(workspace.tsconfig);
+  const spec = await analyze(project, { responseAnalyzer });
+  const schema: any =
+    spec.paths['/user']?.get?.responses?.['200']?.content?.['application/json']
+      ?.schema;
+
+  assert.deepStrictEqual(schema.properties, {
+    id: { type: 'string', description: "The user's id." },
+  });
 });
 
 test('a property merged from two declarations takes the nearest description and any deprecation', async () => {

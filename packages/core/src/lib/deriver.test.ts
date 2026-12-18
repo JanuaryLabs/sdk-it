@@ -14,8 +14,14 @@ import { join } from 'node:path';
 import type { SchemaObject } from 'openapi3-ts/oas31';
 
 import { $types, deriveSymbol, toSchema } from '@sdk-it/core';
-import { TypeDeriver } from '@sdk-it/core/deriver.js';
+import {
+  type ModuleExportResolver,
+  TypeDeriver,
+} from '@sdk-it/core/deriver.js';
 import { openAnalysisProject } from '@sdk-it/core/program.js';
+
+/** These tests derive types that import no module, so no export resolves. */
+const noModules: ModuleExportResolver = { resolve: () => undefined };
 
 async function createTestProject(
   code: string,
@@ -63,7 +69,7 @@ async function createTestProject(
 async function deriveTypeFromCode(code: string, targetName: string) {
   const { checker, sourceFile, cleanup } = await createTestProject(code);
   try {
-    const deriver = new TypeDeriver(checker);
+    const deriver = new TypeDeriver(checker, noModules);
     let targetNode: Node | undefined;
 
     function visit(node: Node) {
@@ -102,7 +108,7 @@ async function deriveExpressionFromCode(
     compilerOptions,
   );
   try {
-    const deriver = new TypeDeriver(checker, types);
+    const deriver = new TypeDeriver(checker, noModules, types);
     let targetNode: Expression | undefined;
 
     function visit(node: Node) {
@@ -949,7 +955,7 @@ describe('Type Derivation', () => {
         const declaration = sourceFile.statements.find(isTypeAliasDeclaration);
         assert.ok(declaration);
 
-        const deriver = new TypeDeriver(checker, {});
+        const deriver = new TypeDeriver(checker, noModules, {});
         deriver.serializeType(checker.getTypeAtLocation(declaration));
         const messagePart = toSchema(deriver.collector.UIMessagePart);
         assert.deepStrictEqual(messagePart.anyOf[1].properties.parts.items, {
@@ -972,7 +978,7 @@ describe('Type Derivation', () => {
           .find(({ name }) => name.text === 'Forest');
         assert.ok(declaration);
 
-        const deriver = new TypeDeriver(checker, {});
+        const deriver = new TypeDeriver(checker, noModules, {});
         deriver.serializeType(checker.getTypeAtLocation(declaration));
         assert.deepStrictEqual(
           {

@@ -67,10 +67,23 @@ import {
   skipOuterExpressions,
 } from './outer-expressions.js';
 import { toSchema } from './paths.js';
+import type { ModuleExportDeclaration } from './response-analyzer.js';
 import type { ThrownBinding } from './thrown.js';
 import { sortObjectKeys } from './utils.js';
 
 type Collector = Record<string, any>;
+
+/** Resolves a module export as the analyzed app would import it. */
+export interface ModuleExportResolver {
+  resolve(declaration: ModuleExportDeclaration): TsSymbol | undefined;
+}
+
+/** The interface that declares every zod schema method (describe, meta, optional). */
+const zodType: ModuleExportDeclaration = {
+  kind: 'export',
+  module: 'zod',
+  name: 'ZodType',
+};
 
 interface ZodMetadata {
   description: string | undefined;
@@ -291,9 +304,16 @@ export class TypeDeriver {
   >();
   /** The ids of the members the global Error declares (name, message, stack, cause). */
   readonly #errorMembers: ReadonlySet<number>;
-  /** `types`: a TypeScript type name and the JSON Schema written in its place, added onto the defaults. */
+  /** The name of each method zod's ZodType declares, by its symbol id; empty when the program loads no zod. */
+  readonly #zodMethods: ReadonlyMap<number, string>;
+  /**
+   * `exports` resolves zod's own declarations from the analyzed program, so a
+   * call is zod's by the symbol it resolves to, never by its name or path.
+   * `types`: a TypeScript type name and the JSON Schema written in its place, added onto the defaults.
+   */
   constructor(
     checker: Checker,
+    exports: ModuleExportResolver,
     types?: Readonly<Record<string, SchemaObject>>,
   ) {
     this.checker = checker;
@@ -309,6 +329,18 @@ export class TypeDeriver {
         ? checker
             .getPropertiesOfType(checker.getDeclaredTypeOfSymbol(error))
             .map(({ id }) => id)
+        : [],
+    );
+    const zod = exports.resolve(zodType);
+    this.#zodMethods = new Map(
+      zod
+        ? checker
+            .getPropertiesOfType(checker.getDeclaredTypeOfSymbol(zod))
+            .flatMap((method) =>
+              checker
+                .getRootSymbols(method)
+                .map(({ id }): [number, string] => [id, method.name]),
+            )
         : [],
     );
   }
@@ -443,19 +475,17 @@ export class TypeDeriver {
   }
 
   /**
-   * The name of the zod schema method `call` resolves to: a method that zod's
-   * package declares, by the signature the checker resolves for the call.
+   * The name of the zod schema method `call` resolves to: a member of zod's
+   * ZodType, by the symbol of the signature the checker resolves for the call.
    */
   #zodMethod(call: CallExpression): string | undefined {
     const declaration = this.checker
       .getResolvedSignature(call)
       .declaration?.resolve();
-    if (
-      !declaration?.getSourceFile()?.fileName.includes('/node_modules/zod/')
-    ) {
-      return undefined;
-    }
-    return this.checker.getSymbolOfDeclaration(declaration).name;
+    return (
+      declaration &&
+      this.#zodMethods.get(this.checker.getSymbolOfDeclaration(declaration).id)
+    );
   }
 
   /**

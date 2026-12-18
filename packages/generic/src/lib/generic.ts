@@ -1278,7 +1278,8 @@ export async function analyze(
     }
   }
   const typeChecker = project.checker;
-  const typeDeriver = new TypeDeriver(typeChecker, config.types);
+  const exports = new ModuleExports(project);
+  const typeDeriver = new TypeDeriver(typeChecker, exports, config.types);
   using evaluator = new ZodEvaluator({
     conditions: project.program.getCompilerOptions().customConditions ?? [],
   });
@@ -1289,7 +1290,6 @@ export async function analyze(
     matched: new Set(),
   };
 
-  const exports = new ModuleExports(project);
   const analyzer = config.responseAnalyzer;
   const declared = declaredReturns(analyzer.returns, exports, typeChecker);
   const respond: Respond = (scope, returned) => {

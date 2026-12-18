@@ -1,6 +1,7 @@
 import { SymbolFlags, type Symbol as TsSymbol } from '@typescript/native/sync';
 
 import type { ModuleExportDeclaration } from '@sdk-it/core';
+import type { ModuleExportResolver } from '@sdk-it/core/deriver.js';
 import type { AnalysisProject } from '@sdk-it/core/program.js';
 
 /**
@@ -11,7 +12,7 @@ import type { AnalysisProject } from '@sdk-it/core/program.js';
  * Hono subclass, a re-export in a package that ships only declarations), or
  * nothing names it.
  */
-export class ModuleExports {
+export class ModuleExports implements ModuleExportResolver {
   readonly #project: AnalysisProject;
 
   constructor(project: AnalysisProject) {
