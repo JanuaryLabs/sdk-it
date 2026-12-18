@@ -1,8 +1,4 @@
-import type { CallExpression, Node, SourceFile } from '@typescript/native/ast';
-import {
-  isCallExpression as isCall,
-  isIdentifier,
-} from '@typescript/native/ast/is';
+import type { SourceFile } from '@typescript/native/ast';
 import {
   API,
   type Checker,
@@ -102,15 +98,4 @@ export function* sourceFiles(program: AnalysisProgram): Generator<SourceFile> {
       yield sourceFile;
     }
   }
-}
-
-export function isCallExpression(
-  node: Node,
-  name: string,
-): node is CallExpression {
-  return (
-    isCall(node) &&
-    isIdentifier(node.expression) &&
-    node.expression.text === name
-  );
 }
