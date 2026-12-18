@@ -1,5 +1,7 @@
 import type {
+  CallExpression,
   Expression,
+  NewExpression,
   Node,
   ParameterDeclaration,
   Statement,
@@ -41,21 +43,29 @@ import {
 
 import { ConstructorMembers } from './constructor-members.ts';
 
-export interface ReturnedToken {
-  token: string;
-  node: Expression;
+/** A call or construction a function returns as its response. */
+export interface ReturnedValue {
+  readonly kind: 'returned';
+  readonly node: CallExpression | NewExpression;
 }
+
+/** An error a function throws: a construction, a call (such as an error catalog entry) or a caught error it passes on. */
+export interface ThrownValue {
+  readonly kind: 'thrown';
+  readonly node: Expression;
+}
+
+export type ResponseToken = ReturnedValue | ThrownValue;
 
 /**
  * The tokens a statement adds, or, with `value`, the tokens an expression the
  * handler returns adds.
  */
-export type TokensOf = (node: Node, value: boolean) => ReturnedToken[];
+export type TokensOf = (node: Node, value: boolean) => ResponseToken[];
 
 export type Respond = (
   scope: ResponseScope,
-  token: string,
-  node: Node,
+  returned: CallExpression | NewExpression,
 ) => ResponseItem[];
 
 /** The `catch (error)` binding that `thrown` reads, if it reads one. */
@@ -149,15 +159,15 @@ export class ErrorHandler {
     const tokens = isBlock(body)
       ? this.#statements(body.statements, binding)
       : this.#value(body, binding);
-    return tokens
-      .filter(({ token }) => !token.startsWith('throw.'))
-      .flatMap(({ token, node }) => respond(scope, token, node));
+    return tokens.flatMap((token) =>
+      token.kind === 'returned' ? respond(scope, token.node) : [],
+    );
   }
 
   #value(
     expression: Expression,
     binding: ThrownBinding | undefined,
-  ): ReturnedToken[] {
+  ): ResponseToken[] {
     const value = skipOuterExpressions(
       expression,
       OuterExpressionKinds.Parentheses,
@@ -178,8 +188,8 @@ export class ErrorHandler {
   #statements(
     statements: readonly Statement[],
     binding: ThrownBinding | undefined,
-  ): ReturnedToken[] {
-    const tokens: ReturnedToken[] = [];
+  ): ResponseToken[] {
+    const tokens: ResponseToken[] = [];
     for (const statement of statements) {
       tokens.push(...this.#statement(statement, binding));
       if (this.#exits(statement, binding)) {
@@ -192,7 +202,7 @@ export class ErrorHandler {
   #statement(
     statement: Statement,
     binding: ThrownBinding | undefined,
-  ): ReturnedToken[] {
+  ): ResponseToken[] {
     if (isBlock(statement)) {
       return this.#statements(statement.statements, binding);
     }

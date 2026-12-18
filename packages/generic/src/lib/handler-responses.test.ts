@@ -266,14 +266,18 @@ export {};
 });
 
 const helpers = `
-function streamText(options: { prompt: string }) {
-  return { prompt: options.prompt };
-}
+import type { Context } from 'hono';
+import { streamText } from 'hono/streaming';
+declare const context: Context;
 function summarize(prompt: string) {
-  return streamText({ prompt });
+  return streamText(context, async (stream) => {
+    await stream.write(prompt);
+  });
 }
 async function summarizeLater(prompt: string) {
-  return streamText({ prompt });
+  return streamText(context, async (stream) => {
+    await stream.write(prompt);
+  });
 }
 declare function send(value: unknown): void;
 `;
@@ -526,20 +530,24 @@ async function analyzeWithReference(
 
 describe('analyze() reads the source of a referenced workspace package', () => {
   const library = `
+import type { Context } from 'hono';
+import { streamText } from 'hono/streaming';
 export class RunNotFound extends Error {}
 export function ensureRun(found: boolean): void {
   if (!found) {
     throw new RunNotFound('Run not found');
   }
 }
-function streamText(options: { prompt: string }) {
-  return { prompt: options.prompt };
-}
+declare const context: Context;
 export async function summarizeRun(id: string) {
-  return streamText({ prompt: id });
+  return streamText(context, async (stream) => {
+    await stream.write(id);
+  });
 }
 export async function toSql(input: string) {
-  return streamText({ prompt: input });
+  return streamText(context, async (stream) => {
+    await stream.write(input);
+  });
 }
 `;
 

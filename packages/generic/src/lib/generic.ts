@@ -68,12 +68,15 @@ import type {
 import { camelcase } from 'stringcase';
 
 import {
+  type DeclaredReturn,
   type FunctionWithBody,
+  type ModuleExportDeclaration,
   type OpenAPIComponentsObject,
   Paths,
   type ResponseAnalyzer,
   type ResponseItem,
   type ResponseScope,
+  type ReturnedValueAnalyzer,
   type Selector,
   ZodEvaluator,
   isHttpMethod,
@@ -99,6 +102,8 @@ import {
 import { AgainstBindings } from './against-bindings.ts';
 import {
   ErrorHandler,
+  type Respond,
+  type ResponseToken,
   caughtError,
   throwSite,
   thrownType,
@@ -365,7 +370,7 @@ function returnedCalls(expression: Expression): CallExpression[] {
  * expression the function returns.
  */
 function returnTokens(node: Node, typeChecker: Checker, value = false) {
-  const tokens: { token: string; node: Expression }[] = [];
+  const tokens: ResponseToken[] = [];
   const maxDepth = 5;
   // A function is read once per mode: a discarded visit skips its returns,
   // so a later returned call to it must read it again.
@@ -457,18 +462,14 @@ function returnTokens(node: Node, typeChecker: Checker, value = false) {
       visitThrown(expression.whenTrue, visited);
       visitThrown(expression.whenFalse, visited);
     } else if (isNewExpression(expression)) {
-      tokens.push({
-        token: `throw.new.${expression.expression.getText()}`,
-        node: expression,
-      });
+      tokens.push({ kind: 'thrown', node: expression });
     } else if (isCall(expression)) {
-      // A factory call (e.g. an error catalog entry) is keyed by the type it returns.
-      const thrown = thrownType(expression, typeChecker).getSymbol()?.name;
-      if (thrown) {
-        tokens.push({ token: `throw.call.${thrown}`, node: expression });
+      // A factory call (e.g. an error catalog entry) throws an error only when it returns a declared type.
+      if (thrownType(expression, typeChecker).getSymbol()) {
+        tokens.push({ kind: 'thrown', node: expression });
       }
     } else if (caughtError(expression, typeChecker)) {
-      tokens.push({ token: 'throw.caught', node: expression });
+      tokens.push({ kind: 'thrown', node: expression });
     }
   };
 
@@ -517,19 +518,8 @@ function returnTokens(node: Node, typeChecker: Checker, value = false) {
       visitReturned(expression.expression, depth, returned);
       return;
     }
-    if (returned) {
-      if (isCall(expression)) {
-        tokens.push({
-          token: expression.expression.getText(),
-          node: expression,
-        });
-      }
-      if (isNewExpression(expression)) {
-        tokens.push({
-          token: `new.${expression.expression.getText()}`,
-          node: expression,
-        });
-      }
+    if (returned && (isCall(expression) || isNewExpression(expression))) {
+      tokens.push({ kind: 'returned', node: expression });
     }
     for (const call of returnedCalls(expression)) {
       follow(call, depth, returned);
@@ -619,8 +609,7 @@ function visit(
   node: Node,
   responseAnalyzer: (
     scope: ResponseScope,
-    token: string,
-    node: Node,
+    token: ResponseToken,
   ) => ResponseItem[],
   paths: Paths,
   typeChecker: Checker,
@@ -736,16 +725,16 @@ function visit(
   // Analyze all middlewares for potential responses
   for (const middleware of middlewareDeclarations) {
     const scope = responseScope(middleware.node);
-    for (const { token, node } of returnTokens(middleware.node, typeChecker)) {
+    for (const token of returnTokens(middleware.node, typeChecker)) {
       // A factory's own throw runs while the app is built, not per request.
       if (
         middleware.factory &&
-        token.startsWith('throw.') &&
-        findAncestor(node.parent, isFunctionWithBody) === middleware.node
+        token.kind === 'thrown' &&
+        findAncestor(token.node.parent, isFunctionWithBody) === middleware.node
       ) {
         continue;
       }
-      const items = responseAnalyzer(scope, token, node);
+      const items = responseAnalyzer(scope, token);
       if (middleware.name) {
         for (const item of items) {
           item.middlewareName = middleware.name;
@@ -757,8 +746,8 @@ function visit(
 
   // Analyze the main handler for responses
   const scope = responseScope(handler);
-  for (const { token, node } of returnTokens(handler, typeChecker)) {
-    responses.push(...responseAnalyzer(scope, token, node));
+  for (const token of returnTokens(handler, typeChecker)) {
+    responses.push(...responseAnalyzer(scope, token));
   }
 
   paths.addPath(
@@ -832,18 +821,36 @@ function callsValidate(
   return symbol !== undefined && validators.has(symbol);
 }
 
-const validatorModule = '@sdk-it/hono/runtime';
-const validatorExports = ['validate', 'openapi'] as const;
-
 /**
- * The symbols of `@sdk-it/hono/runtime`'s validate and its `openapi` alias,
- * through each import or re-export of the module in the program's source, so a
- * route matches the function itself and not a name that reads like it.
+ * The symbols of `@sdk-it/hono/runtime`'s validate and its `openapi` alias, so
+ * a route matches the function itself and not a name that reads like it.
  */
 function validatorSymbols(
   program: AnalysisProgram,
   checker: Checker,
 ): ReadonlySet<TsSymbol> {
+  return new Set(
+    ['validate', 'openapi'].flatMap((name) =>
+      exportSymbols(program, checker, {
+        kind: 'export',
+        module: '@sdk-it/hono/runtime',
+        name,
+      }),
+    ),
+  );
+}
+
+/**
+ * The declarations an export resolves to, through each import or re-export of
+ * its module in the program's source: one per copy of the module the program
+ * resolves. A program that never imports the module has none, and so no value
+ * of it.
+ */
+function exportSymbols(
+  program: AnalysisProgram,
+  checker: Checker,
+  { module, name }: ModuleExportDeclaration,
+): TsSymbol[] {
   const symbols = new Set<TsSymbol>();
   for (const sourceFile of sourceFiles(program)) {
     for (const statement of sourceFile.statements) {
@@ -851,27 +858,53 @@ function validatorSymbols(
         !(isImportDeclaration(statement) || isExportDeclaration(statement)) ||
         statement.moduleSpecifier === undefined ||
         !isStringLiteral(statement.moduleSpecifier) ||
-        statement.moduleSpecifier.text !== validatorModule
+        statement.moduleSpecifier.text !== module
       ) {
         continue;
       }
-      const module = checker.getSymbolAtLocation(statement.moduleSpecifier);
-      if (module === undefined) {
-        continue;
-      }
-      for (const name of validatorExports) {
-        const member = checker.getMemberInModuleExports(module, name);
-        if (member !== undefined) {
-          symbols.add(
-            member.flags & SymbolFlags.Alias
-              ? checker.getAliasedSymbol(member)
-              : member,
-          );
-        }
+      const moduleSymbol = checker.getSymbolAtLocation(
+        statement.moduleSpecifier,
+      );
+      const member =
+        moduleSymbol && checker.getMemberInModuleExports(moduleSymbol, name);
+      if (member !== undefined) {
+        symbols.add(
+          member.flags & SymbolFlags.Alias
+            ? checker.getAliasedSymbol(member)
+            : member,
+        );
       }
     }
   }
-  return symbols;
+  return [...symbols];
+}
+
+/** The analyzer of each declaration `returns` names, keyed by the symbol it resolves to in the program. */
+function declaredReturns(
+  returns: readonly DeclaredReturn[],
+  program: AnalysisProgram,
+  checker: Checker,
+): ReadonlyMap<TsSymbol, ReturnedValueAnalyzer> {
+  const analyzers = new Map<TsSymbol, ReturnedValueAnalyzer>();
+  for (const { declaration, analyzer } of returns) {
+    const symbols =
+      declaration.kind === 'global'
+        ? [
+            checker.resolveName(
+              declaration.name,
+              SymbolFlags.Value,
+              undefined,
+              false,
+            ),
+          ]
+        : exportSymbols(program, checker, declaration);
+    for (const symbol of symbols) {
+      if (symbol !== undefined) {
+        analyzers.set(symbol, analyzer);
+      }
+    }
+  }
+  return analyzers;
 }
 
 /**
@@ -990,7 +1023,7 @@ function declarationOf(identifier: Identifier, checker: Checker) {
 function notFoundResponses(
   program: AnalysisProject['program'],
   checker: Checker,
-  respond: (scope: ResponseScope, token: string, node: Node) => ResponseItem[],
+  respond: Respond,
 ): ResponseItem[] | undefined {
   const handlers: FunctionWithBody[] = [];
   const find = (node: Node): void => {
@@ -1014,9 +1047,9 @@ function notFoundResponses(
   return handlers.flatMap((handler) => {
     const scope = responseScope(handler);
     // What the app sends for an error the not-found handler throws is not read yet.
-    return returnTokens(handler, checker)
-      .filter(({ token }) => !token.startsWith('throw.'))
-      .flatMap(({ token, node }) => respond(scope, token, node));
+    return returnTokens(handler, checker).flatMap((token) =>
+      token.kind === 'returned' ? respond(scope, token.node) : [],
+    );
   });
 }
 
@@ -1272,20 +1305,22 @@ export async function analyze(
   };
 
   const analyzer = config.responseAnalyzer;
-  const respond = (
-    scope: ResponseScope,
-    token: string,
-    node: Node,
-  ): ResponseItem[] => analyzer.returned(scope, typeDeriver, token, node);
+  const declared = declaredReturns(
+    analyzer.returns,
+    project.program,
+    typeChecker,
+  );
+  const respond: Respond = (scope, returned) => {
+    const callee = referencedSymbol(returned.expression, typeChecker);
+    // A callee no declaration names, such as c.json, is the default analyzer's.
+    const read = (callee && declared.get(callee)) ?? analyzer.default;
+    return read(scope, typeDeriver, returned);
+  };
   const notFound = notFoundResponses(project.program, typeChecker, respond);
-  const dispatch = (
-    scope: ResponseScope,
-    token: string,
-    node: Node,
-  ): ResponseItem[] =>
-    notFound && returnsNotFound(scope, node)
+  const dispatch: Respond = (scope, returned) =>
+    notFound && returnsNotFound(scope, returned)
       ? notFound.map((item) => ({ ...item }))
-      : respond(scope, token, node);
+      : respond(scope, returned);
   const errorHandler = errorHandlerOf(project.program, typeChecker);
   const validators = validatorSymbols(project.program, typeChecker);
 
@@ -1294,11 +1329,11 @@ export async function analyze(
     try {
       visit(
         sourceFile,
-        (scope, token, node) => {
-          if (!isThrownToken(token, node)) {
-            return dispatch(scope, token, node);
+        (scope, token) => {
+          if (token.kind === 'returned') {
+            return dispatch(scope, token.node);
           }
-          const site = throwSite(node, typeChecker, analyzer.errors);
+          const site = throwSite(token.node, typeChecker, analyzer.errors);
           return errorHandler
             ? errorHandler.responsesFor(site, dispatch)
             : analyzer.unhandled.responsesFor(site, typeDeriver);
@@ -1371,11 +1406,6 @@ function unresolvedReferences(program: AnalysisProgram) {
 }
 
 export type Serialized = ReturnType<typeof analyze>;
-
-/** Whether a token is an error the function throws: a construction, a call (such as an error catalog entry) or a caught error it passes on. */
-function isThrownToken(token: string, node: Node): node is Expression {
-  return token.startsWith('throw.') && isExpression(node);
-}
 
 function isFunctionWithBody(node: Node | undefined): node is FunctionWithBody {
   if (!node) {

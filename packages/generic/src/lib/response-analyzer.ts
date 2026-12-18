@@ -1,4 +1,8 @@
-import type { Node } from '@typescript/native/ast';
+import type {
+  CallExpression,
+  NewExpression,
+  Node,
+} from '@typescript/native/ast';
 import {
   isCallExpression,
   isIdentifier,
@@ -30,7 +34,7 @@ function resolveStatusCode(node: Node) {
 export function defaultResponseAnalyzer(
   { handler }: ResponseScope,
   deriver: TypeDeriver,
-  returned: Node,
+  returned: CallExpression | NewExpression,
 ): ResponseItem[] {
   if (
     !isCallExpression(returned) ||
@@ -120,7 +124,8 @@ class ProblemDetailsResponder implements ErrorResponder {
 }
 
 export const responseAnalyzer: ResponseAnalyzer = new ResponseAnalyzer({
-  returns: { default: defaultResponseAnalyzer },
+  returns: [],
+  default: defaultResponseAnalyzer,
   errors: [],
   unhandled: new ProblemDetailsResponder(),
 });

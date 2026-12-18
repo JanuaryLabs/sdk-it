@@ -1,5 +1,7 @@
 import type {
+  CallExpression,
   Expression,
+  NewExpression,
   Node,
   ObjectLiteralExpression,
   PropertyName,
@@ -23,7 +25,7 @@ import {
   isStringLiteral,
   isVariableDeclaration,
 } from '@typescript/native/ast/is';
-import type { Checker } from '@typescript/native/sync';
+import { type Checker, SymbolFlags } from '@typescript/native/sync';
 
 import {
   $types,
@@ -32,7 +34,7 @@ import {
   type ResponseScope,
   type ReturnedValueAnalyzer,
 } from '@sdk-it/core';
-import type { TypeDeriver } from '@sdk-it/core/deriver.js';
+import { type TypeDeriver, referencedSymbol } from '@sdk-it/core/deriver.js';
 import {
   isOuterExpression,
   skipOuterExpressions,
@@ -119,12 +121,13 @@ function resolveHeadersObject(
   if (isOuterExpression(headersNode)) {
     return resolveHeadersObject(headersNode.expression, checker);
   }
-  if (isNewExpression(headersNode)) {
-    const exprName = headersNode.expression.getText();
-    if (exprName === 'Headers') {
-      const [init] = headersNode.arguments ?? [];
-      return init ? resolveHeadersObject(init, checker) : undefined;
-    }
+  if (
+    isNewExpression(headersNode) &&
+    referencedSymbol(headersNode.expression, checker) ===
+      checker.resolveName('Headers', SymbolFlags.Value, undefined, false)
+  ) {
+    const [init] = headersNode.arguments ?? [];
+    return init ? resolveHeadersObject(init, checker) : undefined;
   }
   if (isCallExpression(headersNode)) {
     const callee = skipOuterExpressions(headersNode.expression);
@@ -228,12 +231,9 @@ function getHeaderKeys(headersNode: Node | undefined, checker: Checker) {
   return checker.getPropertiesOfType(type).map((prop) => prop.name);
 }
 
+/** The response a returned `new Response(body, init)` of the Fetch API's Response sends. */
 export const newResponse: ReturnedValueAnalyzer = (scope, deriver, node) => {
   if (!isNewExpression(node)) {
-    return [];
-  }
-  const exprName = node.expression.getText();
-  if (exprName !== 'Response') {
     return [];
   }
   const [argument, init] = node.arguments ?? [];
@@ -302,7 +302,7 @@ const defaultMediaTypes = new Map([
 export function defaultResponseAnalyzer(
   scope: ResponseScope,
   deriver: TypeDeriver,
-  returned: Node,
+  returned: CallExpression | NewExpression,
 ): ResponseItem[] {
   const { context } = scope;
   if (
@@ -420,13 +420,33 @@ export function streamSSE(
 }
 
 export const responseAnalyzer: ResponseAnalyzer = new ResponseAnalyzer({
-  returns: {
-    default: defaultResponseAnalyzer,
-    streamText,
-    stream,
-    streamSSE,
-    'new.Response': newResponse,
-  },
+  returns: [
+    {
+      declaration: { kind: 'global', name: 'Response' },
+      analyzer: newResponse,
+    },
+    {
+      declaration: {
+        kind: 'export',
+        module: 'hono/streaming',
+        name: 'streamText',
+      },
+      analyzer: streamText,
+    },
+    {
+      declaration: { kind: 'export', module: 'hono/streaming', name: 'stream' },
+      analyzer: stream,
+    },
+    {
+      declaration: {
+        kind: 'export',
+        module: 'hono/streaming',
+        name: 'streamSSE',
+      },
+      analyzer: streamSSE,
+    },
+  ],
+  default: defaultResponseAnalyzer,
   errors: [new HTTPExceptionMembers(), new EvlogErrorMembers()],
   unhandled: new HonoDefaultErrorHandler(),
 });
