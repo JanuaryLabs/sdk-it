@@ -2,6 +2,7 @@ import {
   type BinaryExpression,
   type CallExpression,
   type Expression,
+  type Identifier,
   type NewExpression,
   type Node,
   NodeFlags,
@@ -137,6 +138,126 @@ const equalities = new Map<SyntaxKind, boolean>([
   [SyntaxKind.ExclamationEqualsToken, false],
 ]);
 
+/** A handler-local `const` a name refers to, with its initializer. */
+interface LocalConst {
+  readonly declaration: VariableDeclaration;
+  readonly initializer: Expression;
+}
+
+/**
+ * An error handler's error parameter, with what the checker answers about the
+ * nodes its bindings read. Every throw site binds the same handler, so each
+ * answer is asked once per node and checker, not once per site.
+ */
+class ErrorParameter {
+  readonly #name: Identifier;
+  readonly #symbol: TsSymbol;
+  readonly #checker: Checker;
+  readonly #isError: Answers<Identifier, boolean> = new WeakMap();
+  readonly #locals: Answers<Node, LocalConst | undefined> = new WeakMap();
+  readonly #types: Answers<Node, Type> = new WeakMap();
+  readonly #referenced: Answers<Node, TsSymbol | undefined> = new WeakMap();
+
+  constructor(parameter: ParameterDeclaration, checker: Checker) {
+    const symbol = isIdentifier(parameter.name)
+      ? checker.getSymbolAtLocation(parameter.name)
+      : undefined;
+    if (!isIdentifier(parameter.name) || !symbol) {
+      throw new Error(
+        `The error handler's parameter ${parameter.name.getText()} has no symbol`,
+      );
+    }
+    this.#name = parameter.name;
+    this.#symbol = symbol;
+    this.#checker = checker;
+  }
+
+  /** Whether `node` is an identifier that refers to the parameter. Only one that spells its name can. */
+  is(node: Node): boolean {
+    return (
+      isIdentifier(node) &&
+      node.text === this.#name.text &&
+      memo(
+        this.#isError,
+        node,
+        () => this.#checker.getSymbolAtLocation(node)?.id === this.#symbol.id,
+      )
+    );
+  }
+
+  /** The `const` that a name (`cause`, or the shorthand `{ cause }`) refers to. */
+  localConst(node: Node): LocalConst | undefined {
+    return memo(this.#locals, node, () => {
+      const symbol = isShorthandPropertyAssignment(node)
+        ? this.#checker.getShorthandAssignmentValueSymbol(node)
+        : isIdentifier(node)
+          ? this.#checker.getSymbolAtLocation(node)
+          : undefined;
+      const declaration = symbol?.valueDeclaration?.resolve();
+      if (
+        !declaration ||
+        !isVariableDeclaration(declaration) ||
+        !declaration.initializer ||
+        !isVariableDeclarationList(declaration.parent) ||
+        !(declaration.parent.flags & NodeFlags.Const)
+      ) {
+        return undefined;
+      }
+      return { declaration, initializer: declaration.initializer };
+    });
+  }
+
+  typeAt(node: Node): Type {
+    return memo(this.#types, node, () => this.#checker.getTypeAtLocation(node));
+  }
+
+  referenced(node: Node): TsSymbol | undefined {
+    return memo(this.#referenced, node, () =>
+      referencedSymbol(node, this.#checker),
+    );
+  }
+}
+
+/** The checker's answer for each node, an `undefined` answer included. */
+type Answers<K extends Node, V> = WeakMap<K, { readonly value: V }>;
+
+/** The answer `answers` holds for `node`, computed once. */
+function memo<K extends Node, V>(
+  answers: Answers<K, V>,
+  node: K,
+  compute: () => V,
+): V {
+  let answer = answers.get(node);
+  if (!answer) {
+    answer = { value: compute() };
+    answers.set(node, answer);
+  }
+  return answer.value;
+}
+
+const errorParameters = new WeakMap<
+  Checker,
+  WeakMap<ParameterDeclaration, ErrorParameter>
+>();
+
+/** The one `ErrorParameter` of `parameter` for `checker`, which every binding of its handler shares. */
+function errorParameter(
+  parameter: ParameterDeclaration,
+  checker: Checker,
+): ErrorParameter {
+  let parameters = errorParameters.get(checker);
+  if (!parameters) {
+    parameters = new WeakMap();
+    errorParameters.set(checker, parameters);
+  }
+  let shared = parameters.get(parameter);
+  if (!shared) {
+    shared = new ErrorParameter(parameter, checker);
+    parameters.set(parameter, shared);
+  }
+  return shared;
+}
+
 /**
  * Decides a condition on the error parameter for one throw site:
  * `error instanceof X` is true when X is in the site's class chain and false
@@ -144,20 +265,17 @@ const equalities = new Map<SyntaxKind, boolean>([
  * anything else is undecided.
  */
 class Narrowing {
-  readonly #error: TsSymbol;
+  readonly #error: ErrorParameter;
   readonly #chain: readonly TsSymbol[];
-  readonly #checker: Checker;
   readonly #equal: (comparison: BinaryExpression) => boolean | undefined;
 
   constructor(
-    error: TsSymbol,
+    error: ErrorParameter,
     chain: readonly TsSymbol[],
-    checker: Checker,
     equal: (comparison: BinaryExpression) => boolean | undefined,
   ) {
     this.#error = error;
     this.#chain = chain;
-    this.#checker = checker;
     this.#equal = equal;
   }
 
@@ -207,14 +325,11 @@ class Narrowing {
       expression,
       OuterExpressionKinds.Parentheses,
     );
-    return (
-      isIdentifier(operand) &&
-      this.#checker.getSymbolAtLocation(operand)?.id === this.#error.id
-    );
+    return this.#error.is(operand);
   }
 
   #inChain(name: Expression): boolean | undefined {
-    const symbol = referencedSymbol(name, this.#checker);
+    const symbol = this.#error.referenced(name);
     if (!symbol) {
       return undefined;
     }
@@ -232,7 +347,7 @@ class Narrowing {
 export class ThrownBinding {
   readonly site: ThrowSite;
   readonly #parameter: ParameterDeclaration;
-  readonly #error: TsSymbol;
+  readonly #error: ErrorParameter;
   readonly #members: ThrownMembers;
   readonly #narrowing: Narrowing;
   readonly #checker: Checker;
@@ -245,18 +360,12 @@ export class ThrownBinding {
     checker: Checker,
     members: ThrownMembers = site.members,
   ) {
-    const symbol = checker.getSymbolAtLocation(error.name);
-    if (!symbol) {
-      throw new Error(
-        `The error handler's parameter ${error.name.getText()} has no symbol`,
-      );
-    }
     this.site = site;
     this.#parameter = error;
-    this.#error = symbol;
+    this.#error = errorParameter(error, checker);
     this.#members = members;
     this.#checker = checker;
-    this.#narrowing = new Narrowing(symbol, site.chain, checker, (comparison) =>
+    this.#narrowing = new Narrowing(this.#error, site.chain, (comparison) =>
       this.#equal(comparison),
     );
   }
@@ -274,18 +383,12 @@ export class ThrownBinding {
       node.expression,
       OuterExpressionKinds.Parentheses,
     );
-    return isIdentifier(receiver) &&
-      this.#checker.getSymbolAtLocation(receiver)?.id === this.#error.id
-      ? node.name.text
-      : undefined;
+    return this.#error.is(receiver) ? node.name.text : undefined;
   }
 
   /** Whether `node` is the error parameter itself, which stands for the value the site throws. */
   isError(node: Node): boolean {
-    return (
-      isIdentifier(node) &&
-      this.#checker.getSymbolAtLocation(node)?.id === this.#error.id
-    );
+    return this.#error.is(node);
   }
 
   member(name: string): ThrownMember | undefined {
@@ -301,13 +404,10 @@ export class ThrownBinding {
     node: Node,
     expanding: ReadonlySet<VariableDeclaration>,
   ): boolean {
-    if (
-      isIdentifier(node) &&
-      this.#checker.getSymbolAtLocation(node)?.id === this.#error.id
-    ) {
+    if (this.#error.is(node)) {
       return true;
     }
-    const local = this.#localDeclaration(node);
+    const local = this.#error.localConst(node);
     if (local) {
       return (
         !expanding.has(local.declaration) &&
@@ -337,7 +437,7 @@ export class ThrownBinding {
   localConst(
     node: Node,
   ): { initializer: Expression; binding: ThrownBinding } | undefined {
-    const local = this.#localDeclaration(node);
+    const local = this.#error.localConst(node);
     if (
       !local ||
       this.#expanding.has(local.declaration) ||
@@ -354,39 +454,18 @@ export class ThrownBinding {
     };
   }
 
-  #localDeclaration(
-    node: Node,
-  ): { declaration: VariableDeclaration; initializer: Expression } | undefined {
-    const symbol = isShorthandPropertyAssignment(node)
-      ? this.#checker.getShorthandAssignmentValueSymbol(node)
-      : isIdentifier(node)
-        ? this.#checker.getSymbolAtLocation(node)
-        : undefined;
-    const declaration = symbol?.valueDeclaration?.resolve();
-    if (
-      !declaration ||
-      !isVariableDeclaration(declaration) ||
-      !declaration.initializer ||
-      !isVariableDeclarationList(declaration.parent) ||
-      !(declaration.parent.flags & NodeFlags.Const)
-    ) {
-      return undefined;
-    }
-    return { declaration, initializer: declaration.initializer };
-  }
-
   /** What a member read gives: its bound expression's type, its bound type or literal, else its own type at the read. */
   valueOfRead(read: Expression): ThrownValue {
     const name = this.memberRead(read);
     const member = name === undefined ? undefined : this.member(name);
     if (!member) {
-      return { kind: 'type', type: this.#checker.getTypeAtLocation(read) };
+      return { kind: 'type', type: this.#error.typeAt(read) };
     }
     switch (member.kind) {
       case 'expression':
         return {
           kind: 'type',
-          type: this.#checker.getTypeAtLocation(member.expression),
+          type: this.#error.typeAt(member.expression),
         };
       case 'type':
       case 'literal':
