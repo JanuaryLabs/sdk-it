@@ -56,6 +56,7 @@ import {
   type Type,
   TypeFlags,
   TypeFormatFlags,
+  type TypeParameter,
 } from '@typescript/native/sync';
 import { hash } from 'node:crypto';
 import type { SchemaObject } from 'openapi3-ts/oas31';
@@ -135,8 +136,8 @@ interface TraceContext {
 
 /**
  * What a component name stands for: one declaration (an interface, a class or
- * a recursive type alias), or a generic interface instantiation that is named
- * after its type arguments.
+ * a recursive type alias), or an instantiation of a generic interface or of a
+ * recursive generic type alias that is named after its type arguments.
  */
 type ComponentOwner =
   | { kind: 'declaration'; symbol: TsSymbol }
@@ -1225,11 +1226,47 @@ export class TypeDeriver {
    * declaration holds fails, as {@link claim} says.
    */
   private componentNameOf(type: Type, symbol: TsSymbol): string {
-    const declaration: ComponentOwner = { kind: 'declaration', symbol };
     if (!type.isTypeReference()) {
-      return this.claim(symbol.name, declaration);
+      return this.claim(symbol.name, { kind: 'declaration', symbol });
     }
-    const typeArguments = this.checker.getTypeArguments(type);
+    return this.nameInstantiation(
+      type,
+      symbol,
+      this.checker.getTypeArguments(type),
+      type.getTarget().getTypeParameters(),
+    );
+  }
+
+  /**
+   * The component name of a recursive type alias. Each instantiation of a
+   * generic alias has its own members, so it is named after its type
+   * arguments as {@link componentNameOf} names a generic interface's: Tree<'x'>
+   * is Tree_x, and two uses of Tree<'x'> are one component. The alias's own
+   * declared type, instantiated with its type parameters, keeps its name.
+   */
+  private nameAliasInstantiation(type: Type, alias: TsSymbol): string {
+    const declared = this.checker.getDeclaredTypeOfSymbol(alias);
+    if (declared.id === type.id) {
+      return this.claim(alias.name, { kind: 'declaration', symbol: alias });
+    }
+    const typeParameters = declared
+      .getAliasTypeArguments()
+      .filter((parameter) => parameter.isTypeParameter());
+    return this.nameInstantiation(
+      type,
+      alias,
+      type.getAliasTypeArguments(),
+      typeParameters,
+    );
+  }
+
+  private nameInstantiation(
+    type: Type,
+    symbol: TsSymbol,
+    typeArguments: readonly Type[],
+    typeParameters: readonly TypeParameter[],
+  ): string {
+    const declaration: ComponentOwner = { kind: 'declaration', symbol };
     if (typeArguments.length === 0) {
       return this.claim(symbol.name, declaration);
     }
@@ -1237,7 +1274,6 @@ export class TypeDeriver {
     if (known) {
       return known;
     }
-    const typeParameters = type.getTarget().getTypeParameters();
     const defaulted = typeArguments.every(
       (argument, index) =>
         typeParameters[index]?.getDefault()?.id === argument.id,
@@ -1328,13 +1364,14 @@ export class TypeDeriver {
     if (!aliasSymbol) {
       return this.serializeResolved(type, widening);
     }
-    const alias = aliasSymbol.name;
     if (this.activeAliases.has(type)) {
       this.activeAliases.set(type, true);
       return {
         [deriveSymbol]: true,
         optional: false,
-        [$types]: [`#/components/schemas/${alias}`],
+        [$types]: [
+          `#/components/schemas/${this.nameAliasInstantiation(type, aliasSymbol)}`,
+        ],
       };
     }
 
@@ -1342,11 +1379,7 @@ export class TypeDeriver {
     try {
       const result = this.serializeResolved(type, widening);
       if (this.activeAliases.get(type)) {
-        const name = this.claim(alias, {
-          kind: 'declaration',
-          symbol: aliasSymbol,
-        });
-        this.collector[name] = result;
+        this.collector[this.nameAliasInstantiation(type, aliasSymbol)] = result;
       }
       return result;
     } finally {

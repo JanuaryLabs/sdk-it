@@ -959,5 +959,34 @@ describe('Type Derivation', () => {
         await cleanup();
       }
     });
+
+    test('collects each instantiation of a recursive generic alias as its own component', async () => {
+      const { checker, sourceFile, cleanup } = await createTestProject(`
+        type Tree<T> = { value: T; children: Tree<T>[] };
+        type Forest = { a: Tree<'x'>; b: Tree<'y'> };
+      `);
+
+      try {
+        const declaration = sourceFile.statements
+          .filter(isTypeAliasDeclaration)
+          .find(({ name }) => name.text === 'Forest');
+        assert.ok(declaration);
+
+        const deriver = new TypeDeriver(checker, {});
+        deriver.serializeType(checker.getTypeAtLocation(declaration));
+        assert.deepStrictEqual(
+          {
+            x: toSchema(deriver.collector.Tree_x).properties.value,
+            y: toSchema(deriver.collector.Tree_y).properties.value,
+          },
+          {
+            x: { type: 'string', enum: ['x'] },
+            y: { type: 'string', enum: ['y'] },
+          },
+        );
+      } finally {
+        await cleanup();
+      }
+    });
   });
 });

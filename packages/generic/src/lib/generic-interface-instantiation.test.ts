@@ -592,3 +592,97 @@ app.get('/rows', validate(() => ({})), (c) => {
     assert.deepStrictEqual(specAgain.components, spec.components);
   });
 });
+
+describe('a recursive generic type alias used with different type arguments', () => {
+  test('each instantiation is its own component with its own members and self $ref, and one used twice is one component', async () => {
+    await using workspace = await analysisWorkspace(
+      'recursive-generic-alias-',
+      {
+        'route.ts': `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+
+type Tree<T> = { value: T; children: Tree<T>[] };
+
+export const app = new Hono();
+
+declare function load(): { a: Tree<'x'>; b: Tree<'y'>; c: Tree<'x'> };
+
+/** @openapi getTrees */
+app.get('/trees', validate(() => ({})), (c) => {
+  return c.json(load());
+});
+`,
+      },
+    );
+    using project = openAnalysisProject(workspace.tsconfig);
+    const spec = await analyze(project, { responseAnalyzer });
+    const schemas = spec.components.schemas ?? {};
+    const body: any =
+      spec.paths['/trees']?.get?.responses?.['200']?.content?.[
+        'application/json'
+      ]?.schema;
+
+    const tree = (name: string, value: string) => ({
+      type: 'object',
+      properties: {
+        children: {
+          type: 'array',
+          items: { $ref: `#/components/schemas/${name}` },
+        },
+        value: { type: 'string', enum: [value] },
+      },
+      required: ['children', 'value'],
+      additionalProperties: false,
+    });
+
+    assert.deepStrictEqual(body.properties, {
+      a: tree('Tree_x', 'x'),
+      b: tree('Tree_y', 'y'),
+      c: tree('Tree_x', 'x'),
+    });
+    assert.deepStrictEqual(schemas['Tree_x'], tree('Tree_x', 'x'));
+    assert.deepStrictEqual(schemas['Tree_y'], tree('Tree_y', 'y'));
+    assert.strictEqual(schemas['Tree'], undefined);
+  });
+
+  test('an instantiation whose type arguments are the defaults keeps the alias name', async () => {
+    await using workspace = await analysisWorkspace(
+      'recursive-generic-alias-',
+      {
+        'route.ts': `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+
+type Tree<T = string> = { value: T; children: Tree<T>[] };
+
+export const app = new Hono();
+
+declare function load(): { a: Tree; b: Tree<'x'> };
+
+/** @openapi getTrees */
+app.get('/trees', validate(() => ({})), (c) => {
+  return c.json(load());
+});
+`,
+      },
+    );
+    using project = openAnalysisProject(workspace.tsconfig);
+    const spec = await analyze(project, { responseAnalyzer });
+    const body: any =
+      spec.paths['/trees']?.get?.responses?.['200']?.content?.[
+        'application/json'
+      ]?.schema;
+
+    assert.deepStrictEqual(
+      Object.keys(spec.components.schemas ?? {})
+        .filter((name) => name.startsWith('Tree'))
+        .toSorted(),
+      ['Tree', 'Tree_x'],
+    );
+    assert.deepStrictEqual(body.properties.a.properties.children.items, {
+      $ref: '#/components/schemas/Tree',
+    });
+    assert.deepStrictEqual(body.properties.b.properties.children.items, {
+      $ref: '#/components/schemas/Tree_x',
+    });
+  });
+});
