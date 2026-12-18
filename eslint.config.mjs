@@ -58,8 +58,9 @@ export const sharedConfig = [
   ...manifest.configs.recommended,
   {
     // A relative import names the .ts or .tsx file, as Node.js and tsc's
-    // rewriteRelativeImportExtensions read it. zukhruf's base accepts ./x.js
-    // too. The resolver maps ./x.js to x.ts, so --fix rewrites it. A package
+    // rewriteRelativeImportExtensions read it. zukhruf's base (0.8.667) warns
+    // on ./x.js; this entry makes it an error until base does (#9353, #9354).
+    // The resolver maps ./x.js to x.ts, so --fix rewrites it. A package
     // subpath (@sdk-it/core/program.js) names a dist file and keeps .js.
     name: 'sdk-it/relative-imports-name-the-ts-file',
     files: ['**/*.ts', '**/*.tsx'],
