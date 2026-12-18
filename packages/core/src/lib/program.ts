@@ -90,11 +90,25 @@ export function preEmitDiagnostics(
   ];
 }
 
-/** The program's source files, declaration files excluded. */
+/**
+ * TypeScript's declaration-file name rule (`.d.ts`, `.d.mts`, `.d.cts`, and
+ * `.d.<ext>.ts`); the 7.1 API exports no such predicate.
+ */
+function isDeclarationFileName(fileName: string): boolean {
+  return /\.d\.(?:[mc]?ts|[^/]*\.ts)$/.test(fileName);
+}
+
+/**
+ * The program's source files, declaration files excluded. Each fetch is a
+ * round trip to the compiler process, so declaration files are skipped by name.
+ */
 export function* sourceFiles(program: AnalysisProgram): Generator<SourceFile> {
   for (const fileName of program.getSourceFileNames()) {
+    if (isDeclarationFileName(fileName)) {
+      continue;
+    }
     const sourceFile = program.getSourceFile(fileName);
-    if (sourceFile && !sourceFile.isDeclarationFile) {
+    if (sourceFile) {
       yield sourceFile;
     }
   }

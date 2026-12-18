@@ -241,6 +241,9 @@ describe('sourceFiles', () => {
           }),
           'src/routes.ts': 'export const routes = 1;\n',
           'src/env.d.ts': 'declare const ENV: string;\n',
+          'src/module.d.mts': 'export declare const MODULE: string;\n',
+          'src/common.d.cts': 'export declare const COMMON: string;\n',
+          'src/styles.d.css.ts': 'export declare const STYLES: string;\n',
         },
       },
     );
