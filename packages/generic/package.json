@@ -32,7 +32,7 @@
     "!**/*.test.*"
   ],
   "dependencies": {
-    "@typescript/native": "npm:typescript@7.1.1-rc",
+    "@typescript/native": "npm:typescript@~7.1.2",
     "@sdk-it/core": "0.51.10",
     "stringcase": "^4.3.1",
     "openapi3-ts": "^4.6.2"

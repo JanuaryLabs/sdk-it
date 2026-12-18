@@ -19,7 +19,7 @@ TypeScript 7.1 compiler. To use them, also install it under the
 `@typescript/native` name:
 
 ```bash
-npm install @typescript/native@npm:typescript@7.1.1-rc
+npm install @typescript/native@npm:typescript@~7.1.2
 ```
 
 Schema analysis requires Zod 4.3 or later within major version 4. Imported schemas

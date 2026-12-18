@@ -68,7 +68,7 @@
   },
   "peerDependencies": {
     "@nx/devkit": ">=23.0.0",
-    "@typescript/native": "npm:typescript@7.1.1-rc",
+    "@typescript/native": "npm:typescript@~7.1.2",
     "hono": "^5.0.3",
     "openapi3-ts": "^4.6.2"
   },

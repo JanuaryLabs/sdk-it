@@ -16,10 +16,10 @@ When other packages or repositories import the client, generate a package instea
 
 ```bash
 npm install zod fast-content-type-parse
-npm install --save-dev @sdk-it/content-mapper typescript@7.1.1-rc
+npm install --save-dev @sdk-it/content-mapper typescript@~7.1.2
 ```
 
-Content mappers need TypeScript 7.1, which is a release candidate (7.1.1-rc) until 7.1 ships. The module holds the client's runtime, which imports `zod` and `fast-content-type-parse`. Add `@sdk-it/vite` when the application uses Vite.
+Content mappers need TypeScript 7.1. The module holds the client's runtime, which imports `zod` and `fast-content-type-parse`. Add `@sdk-it/vite` when the application uses Vite.
 
 ## Name the document
 

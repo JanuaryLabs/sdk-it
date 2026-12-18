@@ -131,7 +131,7 @@ npx nx migrate --run-migrations
 `--from` makes Nx run the migration whatever version is installed: Nx runs a package's migrations only above the installed version, so without it a workspace that already moved `@sdk-it/hono` past 0.53.14, or never installed it, gets none. Switch a hand-copied `validate` to `@sdk-it/hono/runtime` first, since the migration rewrites only files that import it from `@sdk-it/hono`. `nx migrate` moves every `@sdk-it/*` package to the same version. The
 migration keeps the selector's parameter name, a destructured source's local
 name and the schema's text, and moves a comment of the field object above the
-field. It parses with the TypeScript 7.1 API, `@typescript/native` (`npm:typescript@7.1.1-rc`, which `@sdk-it/generic`,
+field. It parses with the TypeScript 7.1 API, `@typescript/native` (`npm:typescript@~7.1.2`, which `@sdk-it/generic`,
 `@sdk-it/openapi` and `@sdk-it/cli` install): a workspace that pins an older `@typescript/native` at its root moves it to 7.1 first. Each `{ select, against }` object it cannot rewrite (a
 selector passed by name, a whole `query`, a field object with a third
 property) stays, and its file and line are listed in the next steps that
