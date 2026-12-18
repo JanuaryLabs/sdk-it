@@ -7,8 +7,8 @@ import type {
 
 import { camelcase, isEmpty, isRef, resolveRef } from '@sdk-it/core';
 
-import { coerceTypes } from './is.js';
-import type { IR } from './types.js';
+import { coerceTypes } from './is.ts';
+import type { IR } from './types.ts';
 
 export type Varient = {
   name: string;

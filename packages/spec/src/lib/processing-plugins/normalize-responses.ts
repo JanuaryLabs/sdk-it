@@ -7,8 +7,8 @@ import type {
 import { isRef, parseRef, resolveRef } from '@sdk-it/core/ref.js';
 import { isEmpty, pascalcase } from '@sdk-it/core/utils.js';
 
-import { findUniqueSchemaName } from '../find-unique-schema-name.js';
-import { iterateOperations } from '../for-each-operation.js';
+import { findUniqueSchemaName } from '../find-unique-schema-name.ts';
+import { iterateOperations } from '../for-each-operation.ts';
 import {
   isBinaryContentType,
   isSseContentType,
@@ -16,10 +16,10 @@ import {
   isSuccessStatusCode,
   isTextContentType,
   parseJsonContentType,
-} from '../is.js';
-import type { ResponsesConfig } from '../options.js';
-import type { DocumentPlugin } from '../processing.js';
-import type { ProcessingDocument, ResponseBody } from '../types.js';
+} from '../is.ts';
+import type { ResponsesConfig } from '../options.ts';
+import type { DocumentPlugin } from '../processing.ts';
+import type { ProcessingDocument, ResponseBody } from '../types.ts';
 
 function normalizeOperationResponses(
   spec: ProcessingDocument,

@@ -7,9 +7,9 @@ import {
   resolveRef,
 } from '@sdk-it/core';
 
-import type { ProcessingDiagnostic } from './processing.js';
-import { determineGenericTag, sanitizeTag } from './tag.js';
-import type { ProcessingDocument } from './types.js';
+import type { ProcessingDiagnostic } from './processing.ts';
+import { determineGenericTag, sanitizeTag } from './tag.ts';
+import type { ProcessingDocument } from './types.ts';
 
 export interface GenerateSdkConfig {
   spec: OpenAPIDocument;

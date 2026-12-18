@@ -1,6 +1,6 @@
-import { forEachOperation } from '../for-each-operation.js';
-import { toPagination } from '../pagination/pagination.js';
-import type { IRPlugin } from '../processing.js';
+import { forEachOperation } from '../for-each-operation.ts';
+import { toPagination } from '../pagination/pagination.ts';
+import type { IRPlugin } from '../processing.ts';
 
 export function inferPagination(): IRPlugin {
   return {

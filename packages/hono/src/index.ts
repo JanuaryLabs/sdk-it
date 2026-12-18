@@ -1,1 +1,1 @@
-export * from './lib/response-analyzer.js';
+export * from './lib/response-analyzer.ts';

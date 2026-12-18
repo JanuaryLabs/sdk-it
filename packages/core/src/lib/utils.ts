@@ -11,7 +11,7 @@ import {
   spinalcase as _spinalcase,
 } from 'stringcase';
 
-import type { ThrownBinding } from './thrown.js';
+import type { ThrownBinding } from './thrown.ts';
 
 export function removeDuplicates<T>(
   data: T[],

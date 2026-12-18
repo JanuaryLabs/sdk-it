@@ -3,7 +3,7 @@ import { type ParseError, parse, printParseErrorCode } from 'jsonc-parser';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 
-import { isRecord } from './is-record.js';
+import { isRecord } from './is-record.ts';
 
 /** An Nx project as its project.json and package.json declare it. */
 interface NxProject {

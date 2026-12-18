@@ -1,4 +1,4 @@
-import { isJsonObject } from '../json.js';
+import { isJsonObject } from '../json.ts';
 
 type Node = Record<string, unknown>;
 

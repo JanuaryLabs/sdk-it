@@ -1,4 +1,4 @@
-import type { ConvertedSchema } from './zod-to-json-schema.js';
+import type { ConvertedSchema } from './zod-to-json-schema.ts';
 
 /** A binding an `against` reads, besides `z`, with its module resolved. */
 export interface Binding {

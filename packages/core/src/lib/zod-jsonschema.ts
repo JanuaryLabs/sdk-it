@@ -4,10 +4,10 @@ import type {
   Binding,
   EvaluationReply,
   EvaluationRequest,
-} from './zod-evaluation-protocol.js';
-import type { ConvertedSchema } from './zod-to-json-schema.js';
+} from './zod-evaluation-protocol.ts';
+import type { ConvertedSchema } from './zod-to-json-schema.ts';
 
-export type { ConvertedSchema } from './zod-to-json-schema.js';
+export type { ConvertedSchema } from './zod-to-json-schema.ts';
 
 type Request<R = EvaluationRequest> = R extends unknown ? Omit<R, 'id'> : never;
 

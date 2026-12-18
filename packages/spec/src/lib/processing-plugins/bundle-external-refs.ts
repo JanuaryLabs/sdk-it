@@ -1,6 +1,6 @@
-import { ExternalRefBundler } from '../bundling/external-ref-bundler.js';
-import { Documents } from '../documents/documents.js';
-import type { DocumentPlugin } from '../processing.js';
+import { ExternalRefBundler } from '../bundling/external-ref-bundler.ts';
+import { Documents } from '../documents/documents.ts';
+import type { DocumentPlugin } from '../processing.ts';
 
 /**
  * The IR holds only local `#/…` references; every later plugin relies on it.

@@ -1,8 +1,8 @@
 import type { OpenAPISecuritySchemeObject } from '@sdk-it/core';
 
-import { iterateOperations } from '../for-each-operation.js';
-import { isJsonObject } from '../json.js';
-import type { DocumentPlugin } from '../processing.js';
+import { iterateOperations } from '../for-each-operation.ts';
+import { isJsonObject } from '../json.ts';
+import type { DocumentPlugin } from '../processing.ts';
 
 export function normalizeSecurity(): DocumentPlugin {
   return {

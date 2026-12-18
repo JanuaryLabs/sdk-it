@@ -1,2 +1,2 @@
-export * from './lib/generator.js';
-export * from './lib/readme.js';
+export * from './lib/generator.ts';
+export * from './lib/readme.ts';

@@ -3,8 +3,8 @@ import pluralize from 'pluralize';
 
 import { isRef, resolveRef } from '@sdk-it/core/ref.js';
 
-import { coerceTypes } from '../is.js';
-import type { IR } from '../types.js';
+import { coerceTypes } from '../is.ts';
+import type { IR } from '../types.ts';
 
 export function getNextCursorName(
   schema: SchemaObject,

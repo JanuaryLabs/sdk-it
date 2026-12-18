@@ -8,10 +8,10 @@ import type {
 import { followRef, isRef, resolveRef } from '@sdk-it/core/ref.js';
 import { isEmpty } from '@sdk-it/core/utils.js';
 
-import { findUniqueSchemaName } from '../find-unique-schema-name.js';
-import { iterateOperations } from '../for-each-operation.js';
-import type { DocumentPlugin } from '../processing.js';
-import type { IR, OurRequestBodyObject, ProcessingDocument } from '../types.js';
+import { findUniqueSchemaName } from '../find-unique-schema-name.ts';
+import { iterateOperations } from '../for-each-operation.ts';
+import type { DocumentPlugin } from '../processing.ts';
+import type { IR, OurRequestBodyObject, ProcessingDocument } from '../types.ts';
 
 export function patchParameters(
   spec: Pick<IR, 'components'>,

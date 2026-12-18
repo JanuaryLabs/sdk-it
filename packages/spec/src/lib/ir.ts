@@ -1,6 +1,6 @@
-import { createDefaultIRPlugins } from './processing-plugins/create-default-processing-plugins.js';
-import { type ProcessSpecConfig, processSpec } from './processing.js';
-import type { IR } from './types.js';
+import { createDefaultIRPlugins } from './processing-plugins/create-default-processing-plugins.ts';
+import { type ProcessSpecConfig, processSpec } from './processing.ts';
+import type { IR } from './types.ts';
 
 export async function toIR(
   config: ProcessSpecConfig,

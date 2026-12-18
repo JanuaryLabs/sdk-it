@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
-import { DocumentReadError } from './errors.js';
+import { DocumentReadError } from './errors.ts';
 
 /** Reads the text of each document whose URL it can read. */
 export interface DocumentSource {

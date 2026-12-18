@@ -7,7 +7,7 @@ import {
   receiveMessageOnPort,
 } from 'node:worker_threads';
 
-import type { RenderedDocument } from './render-document.js';
+import type { RenderedDocument } from './render-document.ts';
 
 // Node's load hook is synchronous and renderDocument is async, so a worker
 // renders while this thread waits (zukhruf #4966 will own this bridge, sdk-it #4967).

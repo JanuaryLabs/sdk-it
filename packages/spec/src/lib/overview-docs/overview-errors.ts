@@ -2,10 +2,10 @@ import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 
 import { distillRef } from '@sdk-it/core';
 
-import { forEachOperation } from '../for-each-operation.js';
-import { isErrorStatusCode } from '../is.js';
-import type { NavItem } from '../sidebar.js';
-import type { IR } from '../types.js';
+import { forEachOperation } from '../for-each-operation.ts';
+import { isErrorStatusCode } from '../is.ts';
+import type { NavItem } from '../sidebar.ts';
+import type { IR } from '../types.ts';
 
 interface ErrorSchema {
   statusCode: string;

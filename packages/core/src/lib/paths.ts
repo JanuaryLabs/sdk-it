@@ -10,10 +10,10 @@ import type {
   SecurityRequirementObject,
 } from 'openapi3-ts/oas31';
 
-import { $types } from './derived-type.js';
-import { isRef } from './ref.js';
-import { sortArray, sortObjectKeys } from './utils.js';
-import type { ZodEvaluator } from './zod-jsonschema.js';
+import { $types } from './derived-type.ts';
+import { isRef } from './ref.ts';
+import { sortArray, sortObjectKeys } from './utils.ts';
+import type { ZodEvaluator } from './zod-jsonschema.ts';
 
 export type OperationInfo = {
   tool?: string;

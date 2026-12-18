@@ -4,7 +4,9 @@
     "rootDir": "src",
     "outDir": "dist",
     "tsBuildInfoFile": "dist/tsconfig.lib.tsbuildinfo",
-    "emitDeclarationOnly": true,
+    "emitDeclarationOnly": false,
+    "rewriteRelativeImportExtensions": true,
+    "sourceMap": true,
     "types": ["node"]
   },
   "include": ["src/**/*.ts"],

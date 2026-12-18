@@ -7,12 +7,12 @@ import {
   isRef,
 } from '@sdk-it/core';
 
-import type { Documents } from '../documents/documents.js';
-import { UnresolvedSecuritySchemeError } from '../documents/errors.js';
-import { Reference } from '../documents/reference.js';
-import { iterateOperations } from '../for-each-operation.js';
-import { isJsonObject } from '../json.js';
-import { availableName } from './available-name.js';
+import type { Documents } from '../documents/documents.ts';
+import { UnresolvedSecuritySchemeError } from '../documents/errors.ts';
+import { Reference } from '../documents/reference.ts';
+import { iterateOperations } from '../for-each-operation.ts';
+import { isJsonObject } from '../json.ts';
+import { availableName } from './available-name.ts';
 
 const securitySchemeTypes = [
   'apiKey',

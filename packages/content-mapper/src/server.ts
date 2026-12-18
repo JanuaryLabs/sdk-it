@@ -4,10 +4,10 @@ import { type OptionDiagnostic, runContentMapper } from 'ts-content-mapper';
 
 import { AnalysisSources } from '@sdk-it/openapi';
 
-import { type Derivation, declaredIn } from './derived-document.js';
-import { nxEdge } from './nx-edge.js';
-import { DiagnosticCode } from './render-document.js';
-import { transform } from './transform.js';
+import { type Derivation, declaredIn } from './derived-document.ts';
+import { nxEdge } from './nx-edge.ts';
+import { DiagnosticCode } from './render-document.ts';
+import { transform } from './transform.ts';
 
 interface Options {
   /** A document, relative to the tsconfig, and the backend's OpenAPI definition module that produces it. */

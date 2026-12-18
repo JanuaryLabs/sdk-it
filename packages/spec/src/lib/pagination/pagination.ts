@@ -6,14 +6,14 @@ import type {
 
 import { followRef, isRef } from '@sdk-it/core/ref.js';
 
-import { isSuccessStatusCode } from '../is.js';
+import { isSuccessStatusCode } from '../is.ts';
 import type {
   IR,
   OperationPagination,
   TunedOperationObject,
-} from '../types.js';
-import { guessPagination } from './guess-pagination.js';
-import { getNextCursorName } from './pagination-result.js';
+} from '../types.ts';
+import { guessPagination } from './guess-pagination.ts';
+import { getNextCursorName } from './pagination-result.ts';
 
 export function toPagination(
   spec: IR,

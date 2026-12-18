@@ -6,10 +6,10 @@ import type { AnalysisSources } from '@sdk-it/openapi';
 import { Documents, SpecLoader, UnresolvedReferenceError } from '@sdk-it/spec';
 import { renderModule } from '@sdk-it/typescript';
 
-import { DerivedDocument } from './derived-document.js';
-import { type Range, locate } from './locate.js';
+import { DerivedDocument } from './derived-document.ts';
+import { type Range, locate } from './locate.ts';
 
-export type { Range } from './locate.js';
+export type { Range } from './locate.ts';
 
 /** The code of each diagnostic a document can have. */
 export const DiagnosticCode = {

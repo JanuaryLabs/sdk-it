@@ -1,5 +1,5 @@
-import { getTextByCount, presetDocs } from './doc-text-utils.js';
-import type { SdkDoc, SdkLanguage } from './types.js';
+import { getTextByCount, presetDocs } from './doc-text-utils.ts';
+import type { SdkDoc, SdkLanguage } from './types.ts';
 
 interface SdkLanguageDocs {
   title: string;

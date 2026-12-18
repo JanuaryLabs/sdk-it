@@ -6,12 +6,8 @@
   "tags": [],
   "targets": {
     "build": {
-      "executor": "@nx/esbuild:esbuild",
-      "outputs": ["{options.outputPath}"],
-      "options": {
-        "main": "{projectRoot}/src/server.ts",
-        "bundle": false
-      }
+      "executor": "nx:noop",
+      "dependsOn": ["build-types"]
     }
   }
 }

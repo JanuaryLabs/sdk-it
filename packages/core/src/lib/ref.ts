@@ -8,12 +8,12 @@ import type {
   SchemaObject,
 } from 'openapi3-ts/oas31';
 
-import { pointerTokens, valueAtPointer } from './json-pointer.js';
+import { pointerTokens, valueAtPointer } from './json-pointer.ts';
 import type {
   OpenAPIDocument,
   OpenAPISecuritySchemeObject,
-} from './security.js';
-import { isEmpty } from './utils.js';
+} from './security.ts';
+import { isEmpty } from './utils.ts';
 
 export function isRef(obj: unknown): obj is ReferenceObject {
   return typeof obj === 'object' && obj !== null && '$ref' in obj;

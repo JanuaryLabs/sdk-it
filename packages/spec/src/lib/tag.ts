@@ -2,7 +2,7 @@ import type { OperationObject } from 'openapi3-ts/oas31';
 
 import { camelcase } from '@sdk-it/core';
 
-import { reservedKeywords, reservedSdkKeywords } from './reserved-keywords.js';
+import { reservedKeywords, reservedSdkKeywords } from './reserved-keywords.ts';
 
 export function sanitizeTag(tag: string): string {
   // Prepend underscore if starts with a number

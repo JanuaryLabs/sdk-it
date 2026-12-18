@@ -16,7 +16,7 @@ import { realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { memoizedChecker } from './memoized-checker.js';
+import { memoizedChecker } from './memoized-checker.ts';
 
 /** A program opened to read source. It never emits. */
 export type AnalysisProgram = Omit<

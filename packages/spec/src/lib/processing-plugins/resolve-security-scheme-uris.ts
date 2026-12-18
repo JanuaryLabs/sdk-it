@@ -1,6 +1,6 @@
-import { ExternalSecuritySchemes } from '../bundling/external-security-schemes.js';
-import { Documents } from '../documents/documents.js';
-import type { DocumentPlugin } from '../processing.js';
+import { ExternalSecuritySchemes } from '../bundling/external-security-schemes.ts';
+import { Documents } from '../documents/documents.ts';
+import type { DocumentPlugin } from '../processing.ts';
 
 /**
  * Registers the Security Scheme Object behind each OpenAPI 3.2 security

@@ -8,8 +8,8 @@ import type {
   Binding,
   EvaluationReply,
   EvaluationRequest,
-} from './zod-evaluation-protocol.js';
-import { convertZodSchema } from './zod-to-json-schema.js';
+} from './zod-evaluation-protocol.ts';
+import { convertZodSchema } from './zod-to-json-schema.ts';
 
 // The thread a ZodEvaluator starts: it resolves and loads the analyzed
 // project's modules with the project's customConditions, and converts each

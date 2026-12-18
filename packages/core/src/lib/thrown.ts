@@ -29,12 +29,12 @@ import {
   type Type,
 } from '@typescript/native/sync';
 
-import { referencedSymbol } from './deriver.js';
+import { referencedSymbol } from './deriver.ts';
 import {
   OuterExpressionKinds,
   skipOuterExpressions,
-} from './outer-expressions.js';
-import type { ModuleExportDeclaration } from './response-analyzer.js';
+} from './outer-expressions.ts';
+import type { ModuleExportDeclaration } from './response-analyzer.ts';
 
 /**
  * What a member read gives: a type, or a literal value that a library's run

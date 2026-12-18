@@ -8,13 +8,13 @@ import type {
 
 import { isEmpty, isRef, notRef, resolveRef, snakecase } from '@sdk-it/core';
 
-import { findVarients } from '../find-polymorphic-varients.js';
-import { formatName } from '../format-name.js';
-import { isPrimitiveSchema } from '../is-primitive-schema.js';
-import { coerceTypes } from '../is.js';
-import { isNullSchema } from '../null-schema.js';
-import type { IRPlugin } from '../processing.js';
-import type { IR } from '../types.js';
+import { findVarients } from '../find-polymorphic-varients.ts';
+import { formatName } from '../format-name.ts';
+import { isPrimitiveSchema } from '../is-primitive-schema.ts';
+import { coerceTypes } from '../is.ts';
+import { isNullSchema } from '../null-schema.ts';
+import type { IRPlugin } from '../processing.ts';
+import type { IR } from '../types.ts';
 
 /**
  * Where a schema sits: `merging` is the chain of components an allOf is

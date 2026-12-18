@@ -1,9 +1,9 @@
-import type { NavItem, SidebarData } from '../sidebar.js';
-import type { IR } from '../types.js';
-import { generateAuthOverview } from './overview-auth.js';
-import { generateErrorsOverview } from './overview-errors.js';
-import { generateOverviewPage } from './overview-page.js';
-import type { ResolvedDoc, SdkDoc } from './types.js';
+import type { NavItem, SidebarData } from '../sidebar.ts';
+import type { IR } from '../types.ts';
+import { generateAuthOverview } from './overview-auth.ts';
+import { generateErrorsOverview } from './overview-errors.ts';
+import { generateOverviewPage } from './overview-page.ts';
+import type { ResolvedDoc, SdkDoc } from './types.ts';
 
 export interface OverviewDocsInput {
   entries: ResolvedDoc[];

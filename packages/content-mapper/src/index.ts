@@ -1,5 +1,5 @@
 export { AnalysisSources } from '@sdk-it/openapi';
-export { DerivedDocument, type Derivation } from './derived-document.js';
+export { DerivedDocument, type Derivation } from './derived-document.ts';
 export {
   DiagnosticCode,
   type DocumentDiagnostic,
@@ -8,4 +8,4 @@ export {
   type RenderedDocument,
   renderDocument,
   renderImport,
-} from './render-document.js';
+} from './render-document.ts';

@@ -3,7 +3,7 @@ import type { PathItemObject, PathsObject } from 'openapi3-ts/oas31';
 import { methods } from '@sdk-it/core/paths.js';
 import { followRef } from '@sdk-it/core/ref.js';
 
-import type { DocumentPlugin } from '../processing.js';
+import type { DocumentPlugin } from '../processing.ts';
 
 export function normalizePaths(): DocumentPlugin {
   return {

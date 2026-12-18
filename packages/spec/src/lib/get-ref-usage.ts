@@ -2,7 +2,7 @@ import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 
 import { isEmpty, isRef, parseRef, pascalcase } from '@sdk-it/core';
 
-import type { IR } from './types.js';
+import type { IR } from './types.ts';
 
 export function getRefUsage(
   spec: IR,

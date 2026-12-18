@@ -61,15 +61,15 @@ import {
 import { hash } from 'node:crypto';
 import type { SchemaObject } from 'openapi3-ts/oas31';
 
-import { $types, deriveSymbol } from './derived-type.js';
+import { $types, deriveSymbol } from './derived-type.ts';
 import {
   OuterExpressionKinds,
   skipOuterExpressions,
-} from './outer-expressions.js';
-import { toSchema } from './paths.js';
-import type { ModuleExportDeclaration } from './response-analyzer.js';
-import type { ThrownBinding } from './thrown.js';
-import { sortObjectKeys } from './utils.js';
+} from './outer-expressions.ts';
+import { toSchema } from './paths.ts';
+import type { ModuleExportDeclaration } from './response-analyzer.ts';
+import type { ThrownBinding } from './thrown.ts';
+import { sortObjectKeys } from './utils.ts';
 
 type Collector = Record<string, any>;
 

@@ -3,8 +3,8 @@ import { camelcase } from 'stringcase';
 
 import { notNullOrUndefined } from '@sdk-it/core/file-system.js';
 
-import { forEachOperation } from './for-each-operation.js';
-import type { IR } from './types.js';
+import { forEachOperation } from './for-each-operation.ts';
+import type { IR } from './types.ts';
 
 export type ChildNavItem = {
   id: string;

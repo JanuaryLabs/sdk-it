@@ -1,5 +1,5 @@
-import type { NavItem } from '../sidebar.js';
-import type { IR } from '../types.js';
+import type { NavItem } from '../sidebar.ts';
+import type { IR } from '../types.ts';
 
 export function generatePaginationOverview(_spec: IR): NavItem {
   const markdown: string[] = [];

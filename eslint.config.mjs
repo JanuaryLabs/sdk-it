@@ -2,6 +2,7 @@ import nx from '@nx/eslint-plugin';
 import zukhruf from '@zukhruf/eslint';
 import modernNode from '@zukhruf/eslint/modern-node';
 import { manifest, moduleBoundaries } from '@zukhruf/eslint/nx';
+import { createNodeResolver } from 'eslint-plugin-import-x';
 import { defineConfig } from 'eslint/config';
 
 const typescriptMessage =
@@ -55,6 +56,39 @@ export const sharedConfig = [
   ...zukhruf.configs['nx-project-json'],
   ...zukhruf.configs['github-actions'],
   ...manifest.configs.recommended,
+  {
+    // A relative import names the .ts or .tsx file, as Node.js and tsc's
+    // rewriteRelativeImportExtensions read it. zukhruf's base accepts ./x.js
+    // too. The resolver maps ./x.js to x.ts, so --fix rewrites it. A package
+    // subpath (@sdk-it/core/program.js) names a dist file and keeps .js.
+    name: 'sdk-it/relative-imports-name-the-ts-file',
+    files: ['**/*.ts', '**/*.tsx'],
+    settings: {
+      'import-x/resolver-next': [
+        createNodeResolver({
+          extensions: ['.ts', '.tsx', '.js', '.mjs', '.json'],
+          extensionAlias: { '.js': ['.ts', '.tsx', '.js'] },
+        }),
+      ],
+    },
+    rules: {
+      'import-x/extensions': [
+        'error',
+        'ignorePackages',
+        {
+          checkTypeImports: true,
+          fix: true,
+          pattern: { js: 'never', ts: 'always', tsx: 'always' },
+          pathGroupOverrides: [
+            { pattern: '#*', action: 'ignore' },
+            { pattern: '#*/**', action: 'ignore' },
+            { pattern: '@*/**', action: 'ignore' },
+            { pattern: '[!.]*/**', action: 'ignore' },
+          ],
+        },
+      ],
+    },
+  },
   {
     ignores: [
       '**/dist',

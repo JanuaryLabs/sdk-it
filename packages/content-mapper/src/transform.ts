@@ -7,7 +7,7 @@ import {
   stringIndexToPosition,
 } from 'ts-content-mapper';
 
-import { type DocumentDiagnostic, renderLocatedIn } from './render-document.js';
+import { type DocumentDiagnostic, renderLocatedIn } from './render-document.ts';
 
 const navigation =
   SpanMapFeature.Definition |

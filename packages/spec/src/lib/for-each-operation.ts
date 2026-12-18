@@ -7,7 +7,7 @@ import type {
   OperationEntry,
   ProcessingDocument,
   TunedOperationObject,
-} from './types.js';
+} from './types.ts';
 
 export interface IteratedOperation {
   entry: Omit<OperationEntry, 'method' | 'tag'> & {

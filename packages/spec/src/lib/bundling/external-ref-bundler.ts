@@ -1,20 +1,20 @@
 import { type OpenAPIDocument, isRef, pointerTokens } from '@sdk-it/core';
 
-import type { Documents } from '../documents/documents.js';
+import type { Documents } from '../documents/documents.ts';
 import {
   type ReferenceLocation,
   UnresolvedReferenceError,
-} from '../documents/errors.js';
-import { Reference } from '../documents/reference.js';
-import { isJsonObject } from '../json.js';
-import { availableName } from './available-name.js';
+} from '../documents/errors.ts';
+import { Reference } from '../documents/reference.ts';
+import { isJsonObject } from '../json.ts';
+import { availableName } from './available-name.ts';
 import {
   type NodeKind,
   PathItem,
   type Slot,
   componentKinds,
   entries,
-} from './node-kinds.js';
+} from './node-kinds.ts';
 
 /**
  * Hoists each external `$ref` target into the components section its

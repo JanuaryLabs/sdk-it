@@ -1,2 +1,2 @@
-export * from './lib/rpc.js';
-export * from './lib/zod.js';
+export * from './lib/rpc.ts';
+export * from './lib/zod.ts';

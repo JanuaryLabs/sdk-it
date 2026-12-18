@@ -1,9 +1,9 @@
 import type { CallExpression, NewExpression } from '@typescript/native/ast';
 
-import type { TypeDeriver } from './deriver.js';
-import type { ResponseItem } from './paths.js';
-import type { ThrowSite, ThrownErrorReader } from './thrown.js';
-import type { ResponseScope } from './utils.js';
+import type { TypeDeriver } from './deriver.ts';
+import type { ResponseItem } from './paths.ts';
+import type { ThrowSite, ThrownErrorReader } from './thrown.ts';
+import type { ResponseScope } from './utils.ts';
 
 /** What a call or construction the scope's handler returns sends, such as `c.json(body, 201)`. */
 export type ReturnedValueAnalyzer = (

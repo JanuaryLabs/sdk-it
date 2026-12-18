@@ -1,8 +1,8 @@
-export * from './lib/derived-type.js';
-export * from './lib/json-pointer.js';
-export * from './lib/paths.js';
-export * from './lib/ref.js';
-export * from './lib/response-analyzer.js';
-export * from './lib/security.js';
-export * from './lib/utils.js';
-export { type ConvertedSchema, ZodEvaluator } from './lib/zod-jsonschema.js';
+export * from './lib/derived-type.ts';
+export * from './lib/json-pointer.ts';
+export * from './lib/paths.ts';
+export * from './lib/ref.ts';
+export * from './lib/response-analyzer.ts';
+export * from './lib/security.ts';
+export * from './lib/utils.ts';
+export { type ConvertedSchema, ZodEvaluator } from './lib/zod-jsonschema.ts';

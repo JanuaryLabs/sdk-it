@@ -28,7 +28,7 @@ import type {
   RequestBody,
   Url,
   Variable,
-} from './spec-types.js';
+} from './spec-types.ts';
 
 function descriptionToText(description?: Description) {
   if (!description) {

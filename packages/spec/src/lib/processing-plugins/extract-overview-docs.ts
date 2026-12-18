@@ -1,7 +1,7 @@
 import {
   GENERATED_DOC_IDS,
   extractOverviewDocs,
-} from '../overview-docs/overview-docs.js';
+} from '../overview-docs/overview-docs.ts';
 import {
   RESERVED_DOC_IDS,
   type ResolvedDoc,
@@ -9,9 +9,9 @@ import {
   isAuthoredDoc,
   isSdkDoc,
   slugify,
-} from '../overview-docs/types.js';
-import type { IRPlugin, ProcessingContext } from '../processing.js';
-import type { IR } from '../types.js';
+} from '../overview-docs/types.ts';
+import type { IRPlugin, ProcessingContext } from '../processing.ts';
+import type { IR } from '../types.ts';
 
 export function extractOverviewDocsPlugin(): IRPlugin {
   return {

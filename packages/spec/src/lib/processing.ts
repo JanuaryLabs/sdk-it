@@ -1,15 +1,15 @@
 import { untilAborted } from '@zukhruf/async';
 
-import { finalizeOperations } from './finalize-operations.js';
+import { finalizeOperations } from './finalize-operations.ts';
 import {
   type GenerateSdkConfig,
   coeraceConfig as coerceConfig,
-} from './options.js';
+} from './options.ts';
 import {
   createDefaultDocumentPlugins,
   createDefaultIRPlugins,
-} from './processing-plugins/create-default-processing-plugins.js';
-import type { IR, ProcessingDocument } from './types.js';
+} from './processing-plugins/create-default-processing-plugins.ts';
+import type { IR, ProcessingDocument } from './types.ts';
 
 export type ProcessingDiagnosticSeverity = 'info' | 'warning' | 'error';
 

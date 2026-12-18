@@ -2,8 +2,8 @@ import type { ParameterObject, PathItemObject } from 'openapi3-ts/oas31';
 
 import { resolveRef } from '@sdk-it/core/ref.js';
 
-import { iterateOperations } from '../for-each-operation.js';
-import type { DocumentPlugin } from '../processing.js';
+import { iterateOperations } from '../for-each-operation.ts';
+import type { DocumentPlugin } from '../processing.ts';
 
 export function normalizeParameters(): DocumentPlugin {
   return {

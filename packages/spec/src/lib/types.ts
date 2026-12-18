@@ -19,13 +19,13 @@ import type {
 } from '@sdk-it/core';
 import type { Method } from '@sdk-it/core/paths.js';
 
-import type { SdkDoc } from './overview-docs/types.js';
+import type { SdkDoc } from './overview-docs/types.ts';
 import type {
   CursorPaginationResult,
   OffsetPaginationResult,
   PagePaginationResult,
-} from './pagination/guess-pagination.js';
-import type { SidebarData } from './sidebar.js';
+} from './pagination/guess-pagination.ts';
+import type { SidebarData } from './sidebar.ts';
 
 type SpecDocument<Paths> = Omit<
   OpenAPIDocument,

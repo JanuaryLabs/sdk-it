@@ -1,6 +1,6 @@
 import { type MessagePort, workerData } from 'node:worker_threads';
 
-import { renderImport } from './render-document.js';
+import { renderImport } from './render-document.ts';
 
 const { signal, port }: { signal: Int32Array; port: MessagePort } = workerData;
 

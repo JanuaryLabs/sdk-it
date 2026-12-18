@@ -1,6 +1,6 @@
-import { iterateOperations } from '../for-each-operation.js';
-import { toResource } from '../guess/guess-resource.js';
-import type { DocumentPlugin } from '../processing.js';
+import { iterateOperations } from '../for-each-operation.ts';
+import { toResource } from '../guess/guess-resource.ts';
+import type { DocumentPlugin } from '../processing.ts';
 
 function findUniqueOperationId(
   usedOperationIds: Set<string>,

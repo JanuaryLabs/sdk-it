@@ -8,9 +8,9 @@ import {
   isTextContentType,
   isXmlContentType,
   parseJsonContentType,
-} from './is.js';
-import { withParameters } from './processing-plugins/normalize-request-bodies.js';
-import type { IR, TunedOperationObject } from './types.js';
+} from './is.ts';
+import { withParameters } from './processing-plugins/normalize-request-bodies.ts';
+import type { IR, TunedOperationObject } from './types.ts';
 
 /** How a client writes a request body, in the order a client prefers them. */
 const requestEncodings = [

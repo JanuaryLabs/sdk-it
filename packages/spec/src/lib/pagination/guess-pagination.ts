@@ -3,9 +3,9 @@ import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 import { isRef } from '@sdk-it/core/ref.js';
 import { isEmpty } from '@sdk-it/core/utils.js';
 
-import { coerceTypes } from '../is.js';
-import type { TunedOperationObject } from '../types.js';
-import { getHasMoreName, getItemsName } from './pagination-result.js';
+import { coerceTypes } from '../is.ts';
+import type { TunedOperationObject } from '../types.ts';
+import { getHasMoreName, getItemsName } from './pagination-result.ts';
 
 interface PaginationResultBase {
   type: 'offset' | 'page' | 'cursor' | 'none';

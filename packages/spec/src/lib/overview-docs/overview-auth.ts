@@ -2,13 +2,13 @@ import type { OAuthFlowsObject } from 'openapi3-ts/oas31';
 
 import { type OpenAPISecuritySchemeObject, resolveRef } from '@sdk-it/core';
 
-import type { NavItem } from '../sidebar.js';
-import type { IR } from '../types.js';
+import type { NavItem } from '../sidebar.ts';
+import type { IR } from '../types.ts';
 import {
   getAuthIntroText,
   getTextByCount,
   presetDocs,
-} from './doc-text-utils.js';
+} from './doc-text-utils.ts';
 
 function getSecuritySchemeDescription(
   scheme: OpenAPISecuritySchemeObject,

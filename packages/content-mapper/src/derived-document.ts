@@ -11,7 +11,7 @@ import {
   generateDocument,
 } from '@sdk-it/openapi';
 
-import { isRecord } from './is-record.js';
+import { isRecord } from './is-record.ts';
 
 /** A derived document as its backend produces it now. */
 export type Derivation =

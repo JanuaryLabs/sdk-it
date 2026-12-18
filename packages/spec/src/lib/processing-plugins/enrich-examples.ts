@@ -9,9 +9,9 @@ import type {
 
 import { resolveRef } from '@sdk-it/core/ref.js';
 
-import { iterateOperations } from '../for-each-operation.js';
-import type { DocumentPlugin, ProcessingDiagnostic } from '../processing.js';
-import type { ProcessingDocument } from '../types.js';
+import { iterateOperations } from '../for-each-operation.ts';
+import type { DocumentPlugin, ProcessingDiagnostic } from '../processing.ts';
+import type { ProcessingDocument } from '../types.ts';
 
 export interface ExampleEnrichmentInput {
   spec: ProcessingDocument;

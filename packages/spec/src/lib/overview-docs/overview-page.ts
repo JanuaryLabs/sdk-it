@@ -1,8 +1,8 @@
-import type { NavItem } from '../sidebar.js';
-import type { IR } from '../types.js';
-import { getTextByCount, presetDocs } from './doc-text-utils.js';
-import { generateSdkSection } from './overview-sdks.js';
-import type { SdkDoc } from './types.js';
+import type { NavItem } from '../sidebar.ts';
+import type { IR } from '../types.ts';
+import { getTextByCount, presetDocs } from './doc-text-utils.ts';
+import { generateSdkSection } from './overview-sdks.ts';
+import type { SdkDoc } from './types.ts';
 
 export function generateOverviewPage(spec: IR, sdks: SdkDoc[]): NavItem {
   const info = spec.info;

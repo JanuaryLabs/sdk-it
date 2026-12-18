@@ -23,15 +23,15 @@ import {
 import type { TypeDeriver } from '@sdk-it/core/deriver.js';
 import type { ThrownBinding } from '@sdk-it/core/thrown.js';
 
-import { EvlogErrorMembers } from './evlog.js';
+import { EvlogErrorMembers } from './evlog.ts';
 import {
   FetchResponse,
   getHeaderKeys,
   inferContentType,
-} from './fetch-response.js';
-import { HonoDefaultErrorHandler } from './hono-default-error-handler.js';
-import { HTTPExceptionMembers } from './http-exception-members.js';
-import { StatusResolver } from './status-resolver.js';
+} from './fetch-response.ts';
+import { HonoDefaultErrorHandler } from './hono-default-error-handler.ts';
+import { HTTPExceptionMembers } from './http-exception-members.ts';
+import { StatusResolver } from './status-resolver.ts';
 
 function resolveStatusCode(node: Node) {
   if (isNumericLiteral(node)) {

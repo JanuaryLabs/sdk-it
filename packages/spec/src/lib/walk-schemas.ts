@@ -2,7 +2,7 @@ import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 
 import { isRef } from '@sdk-it/core/ref.js';
 
-import type { IR } from './types.js';
+import type { IR } from './types.ts';
 
 export interface WalkedSchema {
   schema: SchemaObject;

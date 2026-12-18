@@ -2,10 +2,10 @@ import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 
 import { isEmpty, isRef, joinSkipDigits, pascalcase } from '@sdk-it/core';
 
-import type { Varient } from '../find-polymorphic-varients.js';
-import { findUniqueSchemaName } from '../find-unique-schema-name.js';
-import type { IRPlugin } from '../processing.js';
-import type { IR } from '../types.js';
+import type { Varient } from '../find-polymorphic-varients.ts';
+import { findUniqueSchemaName } from '../find-unique-schema-name.ts';
+import type { IRPlugin } from '../processing.ts';
+import type { IR } from '../types.ts';
 
 function extractInlineSchemaComponents(
   spec: IR,

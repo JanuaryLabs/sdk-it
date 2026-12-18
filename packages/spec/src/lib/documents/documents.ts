@@ -4,13 +4,13 @@ import {
   type DocumentParser,
   JsonParser,
   YamlParser,
-} from './document-parser.js';
+} from './document-parser.ts';
 import {
   type DocumentSource,
   FileSource,
   HttpSource,
-} from './document-source.js';
-import { DocumentParseError, DocumentReadError } from './errors.js';
+} from './document-source.ts';
+import { DocumentParseError, DocumentReadError } from './errors.ts';
 
 export interface DocumentsOptions {
   /** Tried in order; the first that can read a URL reads it. */

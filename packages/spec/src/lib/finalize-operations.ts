@@ -9,7 +9,7 @@ import type {
 import { methods } from '@sdk-it/core/paths.js';
 import { isRef } from '@sdk-it/core/ref.js';
 
-import { isJsonObject } from './json.js';
+import { isJsonObject } from './json.ts';
 import {
   type IR,
   type IRPaths,
@@ -20,7 +20,7 @@ import {
   type TunedOperationObject,
   type TunedResponseObject,
   responseBodies,
-} from './types.js';
+} from './types.ts';
 
 function isResponseBody(value: unknown): value is ResponseBody {
   return responseBodies.some((body) => body === value);

@@ -38,7 +38,7 @@ import {
 } from '@sdk-it/core/outer-expressions.js';
 import type { ThrownBinding } from '@sdk-it/core/thrown.js';
 
-import { getConstantValue } from './constant-value.js';
+import { getConstantValue } from './constant-value.ts';
 
 function normalizeContentType(value: string | undefined) {
   if (!value) {

@@ -1,7 +1,7 @@
 import type { SchemaObject } from 'openapi3-ts/oas31';
 
-import type { IRPlugin } from '../processing.js';
-import { walkSchemas } from '../walk-schemas.js';
+import type { IRPlugin } from '../processing.ts';
+import { walkSchemas } from '../walk-schemas.ts';
 
 function sortRecord<T>(record: Record<string, T>): Record<string, T> {
   return Object.fromEntries(

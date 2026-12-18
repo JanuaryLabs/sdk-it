@@ -2,13 +2,13 @@ import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
 import type { OpenAPIDocument } from '@sdk-it/core';
 
-import { ExternalRefBundler } from '../bundling/external-ref-bundler.js';
-import { ExternalSecuritySchemes } from '../bundling/external-security-schemes.js';
-import type { Documents } from '../documents/documents.js';
-import { DocumentParseError } from '../documents/errors.js';
-import { isJsonObject } from '../json.js';
-import { convertPostmanToOpenAPI } from './postman/postman-converter.js';
-import type { PostmanCollection } from './postman/spec-types.js';
+import { ExternalRefBundler } from '../bundling/external-ref-bundler.ts';
+import { ExternalSecuritySchemes } from '../bundling/external-security-schemes.ts';
+import type { Documents } from '../documents/documents.ts';
+import { DocumentParseError } from '../documents/errors.ts';
+import { isJsonObject } from '../json.ts';
+import { convertPostmanToOpenAPI } from './postman/postman-converter.ts';
+import type { PostmanCollection } from './postman/spec-types.ts';
 
 /** A format an entry document can be written in, read as an OpenAPI document. */
 interface SpecFormat {

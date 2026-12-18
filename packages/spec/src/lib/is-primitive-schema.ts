@@ -3,8 +3,8 @@ import type { SchemaObject } from 'openapi3-ts/oas31';
 import type { OpenAPIDocument } from '@sdk-it/core';
 import { followRef, isRef, resolveRef } from '@sdk-it/core/ref.js';
 
-import { coerceTypes } from './is.js';
-import { subschemas } from './walk-schemas.js';
+import { coerceTypes } from './is.ts';
+import { subschemas } from './walk-schemas.ts';
 
 export function isPrimitiveSchema(schema: SchemaObject): boolean {
   const types = coerceTypes(schema, false);

@@ -1,18 +1,18 @@
-import type { DocumentPlugin, IRPlugin } from '../processing.js';
-import { bundleExternalRefs } from './bundle-external-refs.js';
-import { canonicalizeSpec } from './canonicalize-spec.js';
-import { extractInlineSchemas } from './extract-inline-schemas.js';
-import { extractOverviewDocsPlugin } from './extract-overview-docs.js';
-import { inferPagination } from './infer-pagination.js';
-import { normalizeOperationIds } from './normalize-operation-ids.js';
-import { normalizeParameters } from './normalize-parameters.js';
-import { normalizePaths } from './normalize-paths.js';
-import { normalizeRequestBodies } from './normalize-request-bodies.js';
-import { normalizeResponses } from './normalize-responses.js';
-import { normalizeSchemas } from './normalize-schemas.js';
-import { normalizeSecurity } from './normalize-security.js';
-import { normalizeTags } from './normalize-tags.js';
-import { resolveSecuritySchemeUris } from './resolve-security-scheme-uris.js';
+import type { DocumentPlugin, IRPlugin } from '../processing.ts';
+import { bundleExternalRefs } from './bundle-external-refs.ts';
+import { canonicalizeSpec } from './canonicalize-spec.ts';
+import { extractInlineSchemas } from './extract-inline-schemas.ts';
+import { extractOverviewDocsPlugin } from './extract-overview-docs.ts';
+import { inferPagination } from './infer-pagination.ts';
+import { normalizeOperationIds } from './normalize-operation-ids.ts';
+import { normalizeParameters } from './normalize-parameters.ts';
+import { normalizePaths } from './normalize-paths.ts';
+import { normalizeRequestBodies } from './normalize-request-bodies.ts';
+import { normalizeResponses } from './normalize-responses.ts';
+import { normalizeSchemas } from './normalize-schemas.ts';
+import { normalizeSecurity } from './normalize-security.ts';
+import { normalizeTags } from './normalize-tags.ts';
+import { resolveSecuritySchemeUris } from './resolve-security-scheme-uris.ts';
 
 export function createDefaultDocumentPlugins(): DocumentPlugin[] {
   return [

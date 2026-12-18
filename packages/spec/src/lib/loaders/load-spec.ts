@@ -2,8 +2,8 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { Documents } from '../documents/documents.js';
-import { SpecLoader } from './spec-loader.js';
+import { Documents } from '../documents/documents.ts';
+import { SpecLoader } from './spec-loader.ts';
 
 /**
  * Loads the document at `location` and every document it references, bundled

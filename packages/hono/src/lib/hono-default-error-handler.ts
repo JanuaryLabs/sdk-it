@@ -9,7 +9,7 @@ import {
   literalOf,
 } from '@sdk-it/core/thrown.js';
 
-import { FetchResponse, responseConstruction } from './fetch-response.js';
+import { FetchResponse, responseConstruction } from './fetch-response.ts';
 
 /**
  * What Hono sends for an error when the app registers no `app.onError`

@@ -2,8 +2,8 @@ import type { TagObject } from 'openapi3-ts/oas32';
 
 import { snakecase } from '@sdk-it/core/utils.js';
 
-import { iterateOperations } from '../for-each-operation.js';
-import type { DocumentPlugin } from '../processing.js';
+import { iterateOperations } from '../for-each-operation.ts';
+import type { DocumentPlugin } from '../processing.ts';
 
 /**
  * Gives each operation one group tag, and keeps every group defined: an
