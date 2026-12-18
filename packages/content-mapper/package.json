@@ -49,14 +49,14 @@
     "@sdk-it/spec": "0.51.10",
     "@sdk-it/typescript": "0.51.10",
     "@typescript/native": "npm:typescript@~7.1.2",
-    "@zukhruf/fs": "^0.8.668",
+    "@zukhruf/fs": "^0.8.669",
     "jsonc-parser": "^3.3.1",
     "ts-content-mapper": "^0.1.1",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@sdk-it/testing": "*",
-    "@zukhruf/process": "^0.8.668",
+    "@zukhruf/process": "^0.8.669",
     "vscode-jsonrpc": "^10.0.0"
   }
 }
