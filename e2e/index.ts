@@ -3,7 +3,7 @@ import { Command, StartError } from '@zukhruf/process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
-import { styleText } from 'node:util';
+import { parseArgs, styleText } from 'node:util';
 
 import { workspaceDirectory } from '@sdk-it/testing';
 import { clientName } from '@sdk-it/typescript';
@@ -218,7 +218,7 @@ const specs = [
   },
 ];
 
-const filterName = process.argv[2];
+const [filterName] = parseArgs({ allowPositionals: true }).positionals;
 const filtered = filterName
   ? specs.filter((s) => s.name.toLowerCase() === filterName.toLowerCase())
   : specs;
