@@ -2,6 +2,7 @@ import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { type Document, parseDocument } from 'yaml';
 
+import type { AnalysisSources } from '@sdk-it/openapi';
 import { Documents, SpecLoader, UnresolvedReferenceError } from '@sdk-it/spec';
 import { renderModule } from '@sdk-it/typescript';
 
@@ -188,16 +189,19 @@ function reason(error: unknown) {
  * backend first, in memory (the committed file is never written), and its
  * `documents` include every file the analysis read, so a host that watches
  * them reloads on a backend edit; any other document renders as written.
+ * A host that renders again and again passes the {@link AnalysisSources} it
+ * keeps open.
  */
 export async function renderImport(
   fileName: string,
   content: string,
+  sources?: AnalysisSources,
 ): Promise<RenderedDocument> {
   const derived = await DerivedDocument.at(fileName);
   if (!derived) {
     return renderDocument(fileName, content);
   }
-  const state = await derived.derive();
+  const state = await derived.derive(sources);
   const watched = state.sources.map((file) => pathToFileURL(file).href);
   if (state.kind === 'failed') {
     return {

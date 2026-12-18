@@ -5,6 +5,7 @@ import type { OpenAPIObject, TagObject } from 'openapi3-ts/oas31';
 import { methods } from '@sdk-it/core';
 import {
   type AnalysisProject,
+  type AnalysisSources,
   openAnalysisProject,
   sourceFiles,
 } from '@sdk-it/core/program.js';
@@ -42,11 +43,20 @@ export class PrismaClientNotGeneratedError extends Error {
   }
 }
 
-/** The backend's OpenAPI document, from its definition. Writes nothing. */
+/**
+ * The backend's OpenAPI document, from its definition. Writes nothing. A host
+ * that derives the document again and again passes the {@link AnalysisSources}
+ * it keeps, so the backend's TypeScript process stays open between analyses;
+ * without them, the analysis opens a process of its own and closes it.
+ */
 export async function generateDocument(
   definition: OpenApiDefinition,
+  sources?: AnalysisSources,
 ): Promise<GeneratedDocument> {
-  using project = openAnalysisProject(fileURLToPath(definition.tsconfig));
+  const tsconfig = fileURLToPath(definition.tsconfig);
+  using project = sources
+    ? sources.open(tsconfig)
+    : openAnalysisProject(tsconfig);
   const prisma = importsPrisma(project);
   let analysis: Awaited<ReturnType<typeof analyze>>;
   try {

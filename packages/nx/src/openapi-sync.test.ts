@@ -198,3 +198,72 @@ app.get('/books', validate(() => ({})), (c) => c.json(missing));
     'A document whose backend does not analyze is left as committed',
   );
 });
+
+/**
+ * The Nx daemon's run of a global sync generator, twice in one process: the
+ * daemon loads the generator module once and runs it through nx's own
+ * runSyncGenerator after each project graph recompute (ADR 0002). Between the
+ * runs it writes `edit` to `file`. It prints the document each run derived.
+ */
+const daemonRuns = `
+import { writeFile } from 'node:fs/promises';
+import { createProjectGraphAsync, readProjectsConfigurationFromProjectGraph } from 'nx/src/project-graph/project-graph.js';
+import { FsTree } from 'nx/src/generators/tree.js';
+import { runSyncGenerator } from 'nx/src/utils/sync-generators.js';
+
+const [root, file, edit] = process.argv.slice(1);
+async function run() {
+  const { projects } = readProjectsConfigurationFromProjectGraph(await createProjectGraphAsync());
+  const tree = new FsTree(root, false, 'daemon-like run');
+  const result = await runSyncGenerator(tree, '@sdk-it/nx:openapi-sync', projects);
+  if ('error' in result) throw new Error(result.error.message);
+  return tree.read('web/src/backend.openapi', 'utf8');
+}
+const first = await run();
+await writeFile(file, edit);
+const second = await run();
+process.stdout.write(JSON.stringify({ first, second }));
+`;
+
+test('the generator run again in one process, as the Nx daemon runs it, derives after a backend edit the document a fresh nx sync writes', async (t) => {
+  await using workspace = await workspaceDirectory('nx-openapi-sync-daemon-');
+  await writeWorkspace(workspace.path);
+  const root = workspace.path;
+
+  const daemon = await new Command(
+    process.execPath,
+    [
+      '--input-type=module',
+      '--eval',
+      daemonRuns,
+      root,
+      join(root, 'backend/src/app.ts'),
+      route('/shelves'),
+    ],
+    {
+      cwd: root,
+      env: {
+        ...process.env,
+        NX_WORKSPACE_ROOT_PATH: root,
+        NX_CACHE_DIRECTORY: join(root, '.nx/cache'),
+        NX_WORKSPACE_DATA_DIRECTORY: join(root, '.nx/workspace-data'),
+        NX_DAEMON: 'false',
+        NX_NO_CLOUD: 'true',
+      },
+      clock: globalThis,
+    },
+  ).run({ signal: t.signal });
+  const fresh = await nx(t.signal, root, 'sync');
+
+  assert.equal(daemon.exitCode, 0, daemon.stdout + daemon.stderr);
+  assert.equal(fresh.exitCode, 0, fresh.stdout + fresh.stderr);
+  const runs: { first: string; second: string } = JSON.parse(daemon.stdout);
+  assert.deepStrictEqual(Object.keys(JSON.parse(runs.first).paths), ['/books']);
+  assert.equal(
+    runs.second,
+    await readFile(join(root, 'web/src/backend.openapi'), 'utf8'),
+  );
+  assert.deepStrictEqual(Object.keys(JSON.parse(runs.second).paths), [
+    '/shelves',
+  ]);
+});

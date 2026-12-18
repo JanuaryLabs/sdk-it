@@ -4,6 +4,10 @@
 
 ```ts
 
+import { AnalysisSources } from '@sdk-it/openapi';
+
+export { AnalysisSources }
+
 // @public
 export type Derivation = {
     readonly kind: 'derived';
@@ -21,7 +25,7 @@ export class DerivedDocument {
     static at(path: string): Promise<DerivedDocument | undefined>;
     static declaredBy(tsconfig: string): Promise<DerivedDocument[]>;
     readonly definition: string;
-    derive(): Promise<Derivation>;
+    derive(sources?: AnalysisSources): Promise<Derivation>;
     readonly path: string;
 }
 
@@ -83,7 +87,7 @@ export type RenderedDocument = {
 };
 
 // @public
-export function renderImport(fileName: string, content: string): Promise<RenderedDocument>;
+export function renderImport(fileName: string, content: string, sources?: AnalysisSources): Promise<RenderedDocument>;
 
 // (No @packageDocumentation comment for this package)
 

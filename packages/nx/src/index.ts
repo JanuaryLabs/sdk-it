@@ -1,7 +1,16 @@
 import { type Tree, createProjectGraphAsync } from '@nx/devkit';
 import { join, relative } from 'node:path';
 
-import { DerivedDocument } from '@sdk-it/content-mapper';
+import { AnalysisSources, DerivedDocument } from '@sdk-it/content-mapper';
+
+/**
+ * The backend's TypeScript process of each derived document, by its path. The
+ * Nx daemon loads this module once and runs the generator after every project
+ * graph recompute, so the processes stay open between runs; a run closes the
+ * process of each document that no tsconfig declares any more.
+ * Nx gives a sync generator no close hook: the processes end with the daemon.
+ */
+const sources = new Map<string, AnalysisSources>();
 
 /**
  * The `openapi-sync` sync generator: writes each derived OpenAPI document
@@ -33,11 +42,20 @@ export default async function openapiSync(tree: Tree): Promise<{
     }
   }
 
+  for (const [path, analysis] of sources) {
+    if (!documents.has(path)) {
+      analysis[Symbol.dispose]();
+      sources.delete(path);
+    }
+  }
+
   const stale: string[] = [];
   const failed: string[] = [];
   for (const document of documents.values()) {
     const path = relative(tree.root, document.path);
-    const derivation = await document.derive();
+    const derivation = await document.derive(
+      sources.getOrInsertComputed(document.path, () => new AnalysisSources()),
+    );
     if (derivation.kind === 'failed') {
       failed.push(`${path}: ${derivation.message}`);
     } else if (tree.read(path, 'utf8') !== derivation.text) {

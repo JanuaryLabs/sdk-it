@@ -2,7 +2,11 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { type Plugin, type Rolldown, normalizePath } from 'vite';
 
-import { type DocumentDiagnostic, renderImport } from '@sdk-it/content-mapper';
+import {
+  AnalysisSources,
+  type DocumentDiagnostic,
+  renderImport,
+} from '@sdk-it/content-mapper';
 
 /** The extensions an imported OpenAPI document ends with: YAML, and JSON under a name TypeScript accepts for a mapped file. */
 const extensions = ['.openapi.yaml', '.openapi'];
@@ -26,10 +30,18 @@ function documentOf(source: string): string | undefined {
  * Serves an imported OpenAPI document as its SDK module, rendered by
  * `@sdk-it/content-mapper` as the TypeScript content mapper renders it:
  * `import { store } from './store.openapi.yaml'`. The module's id is the
- * document's path with `.ts` added, so Vite strips its types.
+ * document's path with `.ts` added, so Vite strips its types. A derived
+ * document's backend keeps its TypeScript process open between renders, until
+ * Vite closes the bundle (the end of a build, or the dev server's close).
  */
 export class DocumentImports {
+  readonly #sources = new AnalysisSources();
+
   toPlugin(): Plugin {
+    const sources = this.#sources;
+    async function load(this: Rolldown.PluginContext, id: string) {
+      return loadDocument(this, id, sources);
+    }
     return {
       name: 'sdk-it:imports',
       enforce: 'pre',
@@ -40,7 +52,7 @@ export class DocumentImports {
       configEnvironment: () => ({
         optimizeDeps: {
           rolldownOptions: {
-            plugins: [{ name: 'sdk-it:imports:scan', load: loadDocument }],
+            plugins: [{ name: 'sdk-it:imports:scan', load }],
           },
         },
       }),
@@ -58,7 +70,8 @@ export class DocumentImports {
         if (subpath && !isDocument(resolved.id)) return resolved;
         return `${resolved.id}.ts`;
       },
-      load: loadDocument,
+      load,
+      closeBundle: () => sources[Symbol.dispose](),
       // A change to a file the document references reloads the module through
       // addWatchFile, but the module's id is not the document's own path, so
       // Vite does not tie a change of the document itself to it.
@@ -74,16 +87,20 @@ export class DocumentImports {
 }
 
 /** Renders the document of the module id `<document>.ts` as its SDK module. */
-async function loadDocument(this: Rolldown.PluginContext, id: string) {
+async function loadDocument(
+  context: Rolldown.PluginContext,
+  id: string,
+  sources: AnalysisSources,
+) {
   const file = id.slice(0, -'.ts'.length);
   if (!id.endsWith('.ts') || !isDocument(file)) return null;
   const content = await readFile(file, 'utf8');
-  const document = await renderImport(file, content);
+  const document = await renderImport(file, content, sources);
   for (const uri of document.documents) {
-    if (uri.startsWith('file:')) this.addWatchFile(fileURLToPath(uri));
+    if (uri.startsWith('file:')) context.addWatchFile(fileURLToPath(uri));
   }
   const fail = (problem: DocumentDiagnostic) =>
-    this.error({
+    context.error({
       message: problem.message,
       id: file,
       loc: { file, ...position(content, problem.range.start) },

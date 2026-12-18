@@ -4,6 +4,7 @@
 
 ```ts
 
+import { AnalysisSources } from '@sdk-it/core/program.js';
 import type { ExternalDocumentationObject } from 'openapi3-ts/oas31';
 import type { InfoObject } from 'openapi3-ts/oas31';
 import type { Method } from '@sdk-it/core';
@@ -15,6 +16,8 @@ import type { SecurityRequirementObject } from 'openapi3-ts/oas31';
 import type { SecuritySchemeObject } from 'openapi3-ts/oas31';
 import type { ServerObject } from 'openapi3-ts/oas31';
 import type { TagObject } from 'openapi3-ts/oas31';
+
+export { AnalysisSources }
 
 // @public
 export interface BaseDocument {
@@ -49,7 +52,7 @@ export interface GeneratedDocument {
 }
 
 // @public
-export function generateDocument(definition: OpenApiDefinition): Promise<GeneratedDocument>;
+export function generateDocument(definition: OpenApiDefinition, sources?: AnalysisSources): Promise<GeneratedDocument>;
 
 // @public
 export interface MiddlewareSecurityRule {

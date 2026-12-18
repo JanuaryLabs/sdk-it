@@ -1,3 +1,4 @@
+export { AnalysisSources } from '@sdk-it/openapi';
 export { DerivedDocument, type Derivation } from './derived-document.js';
 export {
   DiagnosticCode,

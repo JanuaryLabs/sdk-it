@@ -5,7 +5,11 @@ import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { type OpenApiDefinition, generateDocument } from '@sdk-it/openapi';
+import {
+  type AnalysisSources,
+  type OpenApiDefinition,
+  generateDocument,
+} from '@sdk-it/openapi';
 
 import { isRecord } from './is-record.js';
 
@@ -90,8 +94,11 @@ export class DerivedDocument {
     }
   }
 
-  /** The document as the backend's code produces it now. */
-  async derive(): Promise<Derivation> {
+  /**
+   * The document as the backend's code produces it now. A host that derives
+   * again and again passes the {@link AnalysisSources} it keeps open.
+   */
+  async derive(sources?: AnalysisSources): Promise<Derivation> {
     try {
       // A query makes each derivation evaluate the definition module again, so
       // an edit to it is read; the files the analysis reads are read anew anyway.
@@ -99,7 +106,10 @@ export class DerivedDocument {
         `${pathToFileURL(this.definition).href}?derive=${randomUUID()}`
       );
       const definition: OpenApiDefinition = loaded.default;
-      const { document, sourceFiles } = await generateDocument(definition);
+      const { document, sourceFiles } = await generateDocument(
+        definition,
+        sources,
+      );
       return {
         kind: 'derived',
         text: `${JSON.stringify(document, null, 2)}\n`,
