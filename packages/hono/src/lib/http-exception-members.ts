@@ -12,7 +12,10 @@ import { findPackageJSON } from 'node:module';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { skipParentheses } from '@sdk-it/core/deriver.js';
+import {
+  OuterExpressionKinds,
+  skipOuterExpressions,
+} from '@sdk-it/core/outer-expressions.js';
 import type {
   ConstructedErrorReader,
   Construction,
@@ -57,7 +60,9 @@ export class HTTPExceptionMembers implements ConstructedErrorReader {
         });
       }
     };
-    const literal = options && skipParentheses(options);
+    const literal =
+      options &&
+      skipOuterExpressions(options, OuterExpressionKinds.Parentheses);
     if (
       !literal ||
       (isObjectLiteralExpression(literal) &&

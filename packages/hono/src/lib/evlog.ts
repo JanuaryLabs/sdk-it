@@ -7,7 +7,10 @@ import {
 } from '@typescript/native/ast/is';
 import type { Checker } from '@typescript/native/sync';
 
-import { skipParentheses } from '@sdk-it/core/deriver.js';
+import {
+  OuterExpressionKinds,
+  skipOuterExpressions,
+} from '@sdk-it/core/outer-expressions.js';
 import type {
   FactoryErrorReader,
   ThrownMember,
@@ -84,7 +87,9 @@ export class EvlogErrorMembers implements FactoryErrorReader {
 function callOverrides(call: CallExpression): Map<string, Expression> {
   const overrides = new Map<string, Expression>();
   const [firstArgument] = call.arguments;
-  const options = firstArgument && skipParentheses(firstArgument);
+  const options =
+    firstArgument &&
+    skipOuterExpressions(firstArgument, OuterExpressionKinds.Parentheses);
   if (!options || !isObjectLiteralExpression(options)) {
     return overrides;
   }

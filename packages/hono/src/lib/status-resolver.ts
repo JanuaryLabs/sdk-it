@@ -13,11 +13,11 @@ import {
 } from '@typescript/native/sync';
 
 import type { FunctionWithBody } from '@sdk-it/core';
+import { nodeLocation, referencedSymbol } from '@sdk-it/core/deriver.js';
 import {
-  nodeLocation,
-  referencedSymbol,
-  skipParentheses,
-} from '@sdk-it/core/deriver.js';
+  OuterExpressionKinds,
+  skipOuterExpressions,
+} from '@sdk-it/core/outer-expressions.js';
 import {
   type ThrownBinding,
   type ThrownValue,
@@ -74,7 +74,10 @@ export class StatusResolver {
   }
 
   #valueOf(status: Expression): ThrownValue | undefined {
-    const expression = skipParentheses(status);
+    const expression = skipOuterExpressions(
+      status,
+      OuterExpressionKinds.Parentheses,
+    );
     if (isNumericLiteral(expression)) {
       return this.#typed(this.#checker.getTypeAtLocation(expression));
     }

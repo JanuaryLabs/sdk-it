@@ -31,7 +31,6 @@ import {
   isNamespaceImport,
   isObjectBindingPattern,
   isObjectLiteralExpression,
-  isParenthesizedExpression,
   isPropertyAccessExpression,
   isPropertyAssignment,
   isReturnStatement,
@@ -40,6 +39,11 @@ import {
 } from '@typescript/native/ast/is';
 import { API } from '@typescript/native/sync';
 import { join } from 'node:path';
+
+import {
+  OuterExpressionKinds,
+  skipOuterExpressions,
+} from '@sdk-it/core/outer-expressions.js';
 
 const name = 'use-field-builder';
 
@@ -269,7 +273,7 @@ function selectorFields(
   const fields = new Map<ObjectLiteralExpression, Rewrite>();
   const last = call.arguments.at(-1);
   if (last === undefined) return fields;
-  const selector = unwrap(last);
+  const selector = skipOuterExpressions(last, OuterExpressionKinds.Parentheses);
   if (!isArrowFunction(selector) && !isFunctionExpression(selector)) {
     return fields;
   }
@@ -277,7 +281,10 @@ function selectorFields(
   for (const returned of returnedObjects(selector)) {
     for (const property of returned.properties) {
       if (!isPropertyAssignment(property)) continue;
-      const field = unwrap(property.initializer);
+      const field = skipOuterExpressions(
+        property.initializer,
+        OuterExpressionKinds.Parentheses,
+      );
       if (!isObjectLiteralExpression(field) || !isSelectAgainst(field)) {
         continue;
       }
@@ -329,14 +336,17 @@ function returnedObjects(
 ): ObjectLiteralExpression[] {
   const body = selector.body;
   if (!isBlock(body)) {
-    const value = unwrap(body);
+    const value = skipOuterExpressions(body, OuterExpressionKinds.Parentheses);
     return isObjectLiteralExpression(value) ? [value] : [];
   }
   const objects: ObjectLiteralExpression[] = [];
   const visit = (node: Node): void => {
     if (isFunctionLike(node)) return;
     if (isReturnStatement(node) && node.expression !== undefined) {
-      const value = unwrap(node.expression);
+      const value = skipOuterExpressions(
+        node.expression,
+        OuterExpressionKinds.Parentheses,
+      );
       if (isObjectLiteralExpression(value)) objects.push(value);
     }
     node.forEachChild(visit);
@@ -445,10 +455,4 @@ function propertyKey(property: ObjectLiteralElementLike): string | undefined {
 
 function isSource(text: string): text is Source {
   return SOURCES.has(text);
-}
-
-function unwrap(expression: Expression): Expression {
-  return isParenthesizedExpression(expression)
-    ? unwrap(expression.expression)
-    : expression;
 }

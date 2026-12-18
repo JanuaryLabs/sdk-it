@@ -1,22 +1,7 @@
 import type { Expression } from '@typescript/native/ast';
-import {
-  isAsExpression,
-  isParenthesizedExpression,
-  isTypeAssertion,
-} from '@typescript/native/ast/is';
 import type { Checker, Type } from '@typescript/native/sync';
 
-function unwrapExpression(node: Expression): Expression {
-  let current = node;
-  while (
-    isAsExpression(current) ||
-    isTypeAssertion(current) ||
-    isParenthesizedExpression(current)
-  ) {
-    current = current.expression;
-  }
-  return current;
-}
+import { skipOuterExpressions } from '@sdk-it/core/outer-expressions.js';
 
 function literalValue(type: Type): string | number | boolean | undefined {
   if (
@@ -33,7 +18,7 @@ export function getConstantValue(
   checker: Checker,
   expression: Expression,
 ): string | number | boolean | undefined {
-  const unwrapped = unwrapExpression(expression);
+  const unwrapped = skipOuterExpressions(expression);
 
   const constant = checker.getConstantValue(unwrapped);
   if (constant !== undefined) {

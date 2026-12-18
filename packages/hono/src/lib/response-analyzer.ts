@@ -6,7 +6,6 @@ import type {
 } from '@typescript/native/ast';
 import {
   isArrowFunction,
-  isAsExpression,
   isBlock,
   isCallExpression,
   isComputedPropertyName,
@@ -17,13 +16,11 @@ import {
   isNullLiteral,
   isNumericLiteral,
   isObjectLiteralExpression,
-  isParenthesizedExpression,
   isPropertyAccessExpression,
   isPropertyAssignment,
   isReturnStatement,
   isShorthandPropertyAssignment,
   isStringLiteral,
-  isTypeAssertion,
   isVariableDeclaration,
 } from '@typescript/native/ast/is';
 import type { Checker } from '@typescript/native/sync';
@@ -36,6 +33,10 @@ import {
   type ReturnedValueAnalyzer,
 } from '@sdk-it/core';
 import type { TypeDeriver } from '@sdk-it/core/deriver.js';
+import {
+  isOuterExpression,
+  skipOuterExpressions,
+} from '@sdk-it/core/outer-expressions.js';
 import type { ThrownBinding } from '@sdk-it/core/thrown.js';
 
 import { getConstantValue } from './constant-value.js';
@@ -109,25 +110,13 @@ function resolveHeadersObject(
   const unwrapObjectLiteral = (
     expression: Expression,
   ): ObjectLiteralExpression | undefined => {
-    if (isObjectLiteralExpression(expression)) {
-      return expression;
-    }
-    if (
-      isParenthesizedExpression(expression) &&
-      isObjectLiteralExpression(expression.expression)
-    ) {
-      return expression.expression;
-    }
-    return undefined;
+    const value = skipOuterExpressions(expression);
+    return isObjectLiteralExpression(value) ? value : undefined;
   };
   if (isObjectLiteralExpression(headersNode)) {
     return headersNode;
   }
-  if (
-    isAsExpression(headersNode) ||
-    isTypeAssertion(headersNode) ||
-    isParenthesizedExpression(headersNode)
-  ) {
+  if (isOuterExpression(headersNode)) {
     return resolveHeadersObject(headersNode.expression, checker);
   }
   if (isNewExpression(headersNode)) {
@@ -138,10 +127,7 @@ function resolveHeadersObject(
     }
   }
   if (isCallExpression(headersNode)) {
-    let callee: Expression = headersNode.expression;
-    if (isParenthesizedExpression(callee)) {
-      callee = callee.expression;
-    }
+    const callee = skipOuterExpressions(headersNode.expression);
     if (isArrowFunction(callee) || isFunctionExpression(callee)) {
       if (isExpression(callee.body)) {
         const bodyLiteral = unwrapObjectLiteral(callee.body);
