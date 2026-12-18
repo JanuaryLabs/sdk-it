@@ -1060,6 +1060,117 @@ app.get('/item', validate(() => ({})), () => {
   });
 });
 
+test('an HTTPException thrown with a res in an app with no app.onError documents what that Response sends, its body, content type and headers, not the message', async () => {
+  const { sent, responses } = await sentAndDocumented(
+    `import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { validate } from '@sdk-it/hono/runtime';
+export const app = new Hono();
+/** @openapi getVault */
+app.get('/vault', validate(() => ({})), () => {
+  throw new HTTPException(401, {
+    message: 'Sign in first',
+    res: new Response('Unauthorized', {
+      status: 401,
+      headers: { 'WWW-Authenticate': 'Bearer' },
+    }),
+  });
+});
+`,
+    '/vault',
+  );
+
+  assert.deepStrictEqual(sent, {
+    status: 401,
+    mediaType: 'text/plain',
+    body: 'Unauthorized',
+  });
+  assert.deepStrictEqual(responses['401'], {
+    description: 'Response for 401',
+    content: {
+      'text/plain': { schema: { type: 'string', enum: ['Unauthorized'] } },
+    },
+    headers: { 'WWW-Authenticate': { schema: { type: 'string' } } },
+  });
+});
+
+test("an HTTPException thrown with a res whose status differs documents the exception's status, which getResponse sends with the res body", async () => {
+  const { sent, responses } = await sentAndDocumented(
+    `import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { validate } from '@sdk-it/hono/runtime';
+export const app = new Hono();
+/** @openapi getVault */
+app.get('/vault', validate(() => ({})), () => {
+  throw new HTTPException(403, {
+    res: new Response('Forbidden', { status: 401 }),
+  });
+});
+`,
+    '/vault',
+  );
+
+  assert.deepStrictEqual(sent, {
+    status: 403,
+    mediaType: 'text/plain',
+    body: 'Forbidden',
+  });
+  assert.equal(responses['401'], undefined, 'Hono never sends the res status');
+  assert.deepStrictEqual(responses['403'].content, {
+    'text/plain': { schema: { type: 'string', enum: ['Forbidden'] } },
+  });
+});
+
+test('an HTTPException whose res is no Response construction, thrown in an app with no app.onError, fails analyze naming the throw and the fix', async () => {
+  await assert.rejects(
+    documented(`import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { validate } from '@sdk-it/hono/runtime';
+export const app = new Hono();
+declare const unauthorized: Response;
+/** @openapi getVault */
+app.get('/vault', validate(() => ({})), () => {
+  throw new HTTPException(401, { res: unauthorized });
+});
+`),
+    /Hono's default error handler sends the res of the HTTPException thrown at \S*route\.ts:8:\d+, and unauthorized is no new Response\(body, init\)\. Construct the Response in the HTTPException's options, res: new Response\(body, init\), at \S*route\.ts:8:\d+\./,
+  );
+});
+
+test("an HTTPException thrown with a res in an app with app.onError documents app.onError's response, not the res", async () => {
+  const { paths } = await documented(`import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { validate } from '@sdk-it/hono/runtime';
+export const app = new Hono();
+/** @openapi getVault */
+app.get('/vault', validate(() => ({})), () => {
+  throw new HTTPException(401, {
+    message: 'Sign in first',
+    res: new Response('Unauthorized', {
+      status: 401,
+      headers: { 'WWW-Authenticate': 'Bearer' },
+    }),
+  });
+});
+app.onError((error, c) => {
+  if (error instanceof HTTPException) {
+    return c.json({ message: error.message }, error.status);
+  }
+  return c.json({ message: 'Internal Server Error' }, 500);
+});
+`);
+
+  const { responses } = paths['/vault'].get;
+  assert.deepStrictEqual(Object.keys(responses['401'].content), [
+    'application/json',
+  ]);
+  assert.equal(responses['401'].headers, undefined);
+  assert.deepStrictEqual(bodyOf(responses, '401').properties.message, {
+    type: 'string',
+    enum: ['Sign in first'],
+  });
+});
+
 test('an HTTPException whose status is not one literal, thrown in an app with no app.onError, fails analyze naming the throw', async () => {
   await assert.rejects(
     documented(`import { Hono } from 'hono';

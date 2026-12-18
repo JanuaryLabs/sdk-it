@@ -354,7 +354,7 @@ return c.json({ code: error.code }, statusOf[error.code]);
 
 Each code the throw site can produce gets its own status. Any other status fails the analysis, naming the throw site, the handler and the fix.
 
-An app with no `app.onError` documents Hono's default handler: an `HTTPException` is its message as `text/plain` at its status, and any other error is 500 `text/plain` `Internal Server Error`.
+An app with no `app.onError` documents Hono's default handler: an `HTTPException` is its message as `text/plain` at its status, and any other error is 500 `text/plain` `Internal Server Error`. An `HTTPException` built with `res: new Response(body, init)` is that Response's body, content type and headers at the exception's status, as its `getResponse` sends them; a `res` that is not such a construction fails the analysis, naming the throw site.
 
 The analysis reads what a throw carries from its construction: `HTTPException`'s status and its `message`, `cause` and `res` options, and the constructor of an error class the program reads as source. A program registers one `app.onError`; a second fails the analysis.
 

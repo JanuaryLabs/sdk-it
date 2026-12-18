@@ -10,7 +10,7 @@ import { ResponseAnalyzer } from '@sdk-it/core';
 import { ResponseItem } from '@sdk-it/core';
 import { ResponseScope } from '@sdk-it/core';
 import { ReturnedValueAnalyzer } from '@sdk-it/core';
-import { TypeDeriver } from '@sdk-it/core/deriver.js';
+import type { TypeDeriver } from '@sdk-it/core/deriver.js';
 
 // @public
 export function defaultResponseAnalyzer(scope: ResponseScope, deriver: TypeDeriver, returned: CallExpression | NewExpression): ResponseItem[];

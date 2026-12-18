@@ -9,18 +9,31 @@ import {
   literalOf,
 } from '@sdk-it/core/thrown.js';
 
+import { FetchResponse, responseConstruction } from './fetch-response.js';
+
 /**
  * What Hono sends for an error when the app registers no `app.onError`
  * (hono/dist/hono-base.js `errorHandler`): an error with `getResponse`, an
- * HTTPException, is its message as text at its status, and any other error is
+ * HTTPException, is the body and headers of the `res` it was built with, else
+ * its message as text, at its status, and any other error is
  * `Internal Server Error` at 500. The status follows the strict rule of an
  * error handler's: the throw site gives it as one number literal, or the
  * analysis fails.
  */
 export class HonoDefaultErrorHandler implements ErrorResponder {
-  responsesFor(site: ThrowSite, { checker }: TypeDeriver): ResponseItem[] {
+  responsesFor(site: ThrowSite, deriver: TypeDeriver): ResponseItem[] {
+    const { checker } = deriver;
     if (!checker.getPropertyOfType(site.type, 'getResponse')) {
       return [text('500', 'Internal Server Error')];
+    }
+    const res = site.members.get('res');
+    if (res) {
+      return [
+        new FetchResponse(constructedRes(site, res, checker), checker).sentAt(
+          status(site, checker),
+          deriver,
+        ),
+      ];
     }
     const message = site.members.get('message');
     const literal = message && literalOf(valueOf(message, checker));
@@ -43,6 +56,23 @@ function text(statusCode: string, body: string | undefined): ResponseItem {
         ? { type: 'string' }
         : { type: 'string', enum: [body] },
   };
+}
+
+/** The `new Response(body, init)` an HTTPException's `res` is; getResponse sends its body and headers at the exception's status. */
+function constructedRes(site: ThrowSite, res: ThrownMember, checker: Checker) {
+  const construction =
+    res.kind === 'expression'
+      ? responseConstruction(res.expression, checker)
+      : undefined;
+  if (construction) {
+    return construction;
+  }
+  const at = nodeLocation(site.thrown);
+  const given =
+    res.kind === 'expression' ? res.expression.getText() : 'its res';
+  throw new Error(
+    `Hono's default error handler sends the res of the HTTPException thrown at ${at}, and ${given} is no new Response(body, init). Construct the Response in the HTTPException's options, res: new Response(body, init), at ${at}.`,
+  );
 }
 
 function valueOf(member: ThrownMember, checker: Checker): ThrownValue {

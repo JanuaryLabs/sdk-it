@@ -3,26 +3,15 @@ import type {
   Expression,
   NewExpression,
   Node,
-  ObjectLiteralExpression,
 } from '@typescript/native/ast';
 import {
-  isArrowFunction,
-  isBlock,
   isCallExpression,
-  isExpression,
-  isFunctionExpression,
   isIdentifier,
   isNewExpression,
   isNullLiteral,
   isNumericLiteral,
-  isObjectLiteralExpression,
   isPropertyAccessExpression,
-  isPropertyAssignment,
-  isReturnStatement,
-  isShorthandPropertyAssignment,
-  isVariableDeclaration,
 } from '@typescript/native/ast/is';
-import { type Checker, SymbolFlags } from '@typescript/native/sync';
 
 import {
   $types,
@@ -31,19 +20,15 @@ import {
   type ResponseScope,
   type ReturnedValueAnalyzer,
 } from '@sdk-it/core';
-import {
-  type TypeDeriver,
-  propertyKey,
-  referencedSymbol,
-} from '@sdk-it/core/deriver.js';
-import {
-  isOuterExpression,
-  skipOuterExpressions,
-} from '@sdk-it/core/outer-expressions.js';
+import type { TypeDeriver } from '@sdk-it/core/deriver.js';
 import type { ThrownBinding } from '@sdk-it/core/thrown.js';
 
-import { getConstantValue } from './constant-value.js';
 import { EvlogErrorMembers } from './evlog.js';
+import {
+  FetchResponse,
+  getHeaderKeys,
+  inferContentType,
+} from './fetch-response.js';
 import { HonoDefaultErrorHandler } from './hono-default-error-handler.js';
 import { HTTPExceptionMembers } from './http-exception-members.js';
 import { StatusResolver } from './status-resolver.js';
@@ -76,197 +61,19 @@ function variantsOf(
   return binding ? binding.distribute(body, status) : [binding];
 }
 
-function normalizeContentType(value: string | undefined) {
-  if (!value) {
-    return undefined;
-  }
-  return value.split(';')[0]?.trim();
-}
-
-function resolveHeadersObject(
-  headersNode: Node | undefined,
-  checker: Checker,
-): ObjectLiteralExpression | undefined {
-  if (!headersNode) {
-    return undefined;
-  }
-  const unwrapObjectLiteral = (
-    expression: Expression,
-  ): ObjectLiteralExpression | undefined => {
-    const value = skipOuterExpressions(expression);
-    return isObjectLiteralExpression(value) ? value : undefined;
-  };
-  if (isObjectLiteralExpression(headersNode)) {
-    return headersNode;
-  }
-  if (isOuterExpression(headersNode)) {
-    return resolveHeadersObject(headersNode.expression, checker);
-  }
-  if (
-    isNewExpression(headersNode) &&
-    referencedSymbol(headersNode.expression, checker) ===
-      checker.resolveName('Headers', SymbolFlags.Value, undefined, false)
-  ) {
-    const [init] = headersNode.arguments ?? [];
-    return init ? resolveHeadersObject(init, checker) : undefined;
-  }
-  if (isCallExpression(headersNode)) {
-    const callee = skipOuterExpressions(headersNode.expression);
-    if (isArrowFunction(callee) || isFunctionExpression(callee)) {
-      if (isExpression(callee.body)) {
-        const bodyLiteral = unwrapObjectLiteral(callee.body);
-        if (bodyLiteral) {
-          return bodyLiteral;
-        }
-      }
-      if (isBlock(callee.body)) {
-        for (const statement of callee.body.statements) {
-          const returned =
-            isReturnStatement(statement) && statement.expression
-              ? unwrapObjectLiteral(statement.expression)
-              : undefined;
-          if (returned) {
-            return returned;
-          }
-        }
-      }
-    }
-  }
-  if (isShorthandPropertyAssignment(headersNode)) {
-    const symbol = checker.getShorthandAssignmentValueSymbol(headersNode);
-    const decl = (
-      symbol?.valueDeclaration ?? symbol?.declarations[0]
-    )?.resolve();
-    if (decl && isVariableDeclaration(decl) && decl.initializer) {
-      return resolveHeadersObject(decl.initializer, checker);
-    }
-  }
-  if (isIdentifier(headersNode)) {
-    const symbol = checker.getSymbolAtLocation(headersNode);
-    const decl = (
-      symbol?.valueDeclaration ?? symbol?.declarations[0]
-    )?.resolve();
-    if (decl && isVariableDeclaration(decl) && decl.initializer) {
-      return resolveHeadersObject(decl.initializer, checker);
-    }
-  }
-  return undefined;
-}
-
-function getHeaderValue(
-  headersNode: Node | undefined,
-  headerName: string,
-  checker: Checker,
-) {
-  const headersObject = resolveHeadersObject(headersNode, checker);
-  if (!headersObject) {
-    return undefined;
-  }
-  for (const prop of headersObject.properties) {
-    if (!isPropertyAssignment(prop)) {
-      continue;
-    }
-    const key = propertyKey(prop.name, checker);
-    if (!key || key.toLowerCase() !== headerName.toLowerCase()) {
-      continue;
-    }
-    const value = getConstantValue(checker, prop.initializer);
-    return typeof value === 'string' ? value : undefined;
-  }
-  return undefined;
-}
-
-function isJsonContentType(contentType: string) {
-  return contentType.endsWith('/json') || contentType.endsWith('+json');
-}
-
-function isTextContentTypeValue(contentType: string) {
-  return contentType.startsWith('text/');
-}
-
-function inferContentType(
-  body: Node | undefined,
-  headers: Node | undefined,
-  defaultContentType: string,
-  checker: Checker,
-) {
-  if (!body) {
-    return 'empty';
-  }
-  const headerContentType = normalizeContentType(
-    getHeaderValue(headers, 'Content-Type', checker),
-  );
-  if (headerContentType) {
-    return headerContentType;
-  }
-  return defaultContentType;
-}
-
-function getHeaderKeys(headersNode: Node | undefined, checker: Checker) {
-  if (!headersNode) {
-    return [];
-  }
-  const type = checker.getTypeAtLocation(
-    resolveHeadersObject(headersNode, checker) ?? headersNode,
-  );
-  return checker.getPropertiesOfType(type).map((prop) => prop.name);
-}
-
 /** The response a returned `new Response(body, init)` of the Fetch API's Response sends. */
 export const newResponse: ReturnedValueAnalyzer = (scope, deriver, node) => {
   if (!isNewExpression(node)) {
     return [];
   }
-  const [argument, init] = node.arguments ?? [];
-  // A body of null sends nothing, as for c.body(null) in defaultResponseAnalyzer.
-  const body = argument && isNullLiteral(argument) ? undefined : argument;
-  let statusNode: Expression | undefined;
-  let headersNode: Node | undefined;
-  if (init && isObjectLiteralExpression(init)) {
-    for (const prop of init.properties) {
-      if (!isPropertyAssignment(prop)) {
-        if (isShorthandPropertyAssignment(prop)) {
-          const key = prop.name.getText();
-          if (key === 'headers') {
-            headersNode = prop;
-          }
-        }
-        continue;
-      }
-      const key = propertyKey(prop.name, deriver.checker);
-      if (!key) {
-        continue;
-      }
-      if (key === 'status') {
-        statusNode = prop.initializer;
-      } else if (key === 'headers') {
-        headersNode = prop.initializer;
-      }
-    }
-  }
-
-  const contentType = inferContentType(
-    body,
-    headersNode,
-    'application/octet-stream',
-    deriver.checker,
+  const sent = new FetchResponse(node, deriver.checker);
+  return variantsOf(scope.binding, sent.body, sent.status).map((binding) =>
+    sent.sentAt(
+      sent.status ? statusOf(scope, deriver, sent.status, binding) : '200',
+      deriver,
+      binding,
+    ),
   );
-
-  const normalized = contentType.toLowerCase();
-  const shouldSerialize =
-    !!body &&
-    (isJsonContentType(normalized) || isTextContentTypeValue(normalized));
-
-  return variantsOf(scope.binding, body, statusNode).map((binding) => ({
-    headers: getHeaderKeys(headersNode, deriver.checker),
-    contentType,
-    statusCode: statusNode
-      ? statusOf(scope, deriver, statusNode, binding)
-      : '200',
-    response: shouldSerialize
-      ? deriver.serializeNode(body, binding)
-      : undefined,
-  }));
 };
 
 /** The context methods that send their first argument as the raw body. */
@@ -327,7 +134,7 @@ export function defaultResponseAnalyzer(
   }
   const rawBody = rawBodyMethods.has(method.name.text);
   // A raw body of null sends nothing; c.json(null) still sends the JSON text null.
-  // newResponse repeats this rule for new Response(null).
+  // FetchResponse repeats this rule for new Response(null).
   const body =
     rawBody && argument && isNullLiteral(argument) ? undefined : argument;
   let sentAs = defaultMediaTypes.get(method.name.text) ?? 'application/json';
