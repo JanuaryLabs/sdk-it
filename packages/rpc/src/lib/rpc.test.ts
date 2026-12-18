@@ -163,21 +163,23 @@ describe('toAgents', () => {
       baseUrl: 'http://localhost:3000',
     });
 
-    const toolDef = agents.users.tools.getUsers;
+    const toolDef = agents.users?.tools.getUsers;
+
+    assert.ok(toolDef);
     const jsonSchema = await advertisedSchema(toolDef.inputSchema);
 
     assert.equal(
-      jsonSchema.properties.query.description,
+      jsonSchema.properties.query?.description,
       'Search query',
       'string param description preserved',
     );
     assert.equal(
-      jsonSchema.properties.activeOn.description,
+      jsonSchema.properties.activeOn?.description,
       'DO NOT include unless user explicitly asks about active date',
       'coerce-date param description preserved',
     );
     assert.equal(
-      jsonSchema.properties.limit.description,
+      jsonSchema.properties.limit?.description,
       'Max results to return',
       'integer param description preserved',
     );
@@ -249,14 +251,16 @@ describe('toAgents', () => {
       baseUrl: 'http://localhost:3000',
     });
 
-    const toolDef = agents.users.tools.listItems;
+    const toolDef = agents.users?.tools.listItems;
+
+    assert.ok(toolDef);
     const jsonSchema = await advertisedSchema(toolDef.inputSchema);
 
-    assert.equal(jsonSchema.properties.name.type, 'string');
-    assert.equal(jsonSchema.properties.count.type, 'integer');
-    assert.equal(jsonSchema.properties.active.type, 'boolean');
-    assert.deepEqual(jsonSchema.properties.sort.enum, ['asc', 'desc']);
-    assert.equal(jsonSchema.properties.limit.default, 10);
+    assert.equal(jsonSchema.properties.name?.type, 'string');
+    assert.equal(jsonSchema.properties.count?.type, 'integer');
+    assert.equal(jsonSchema.properties.active?.type, 'boolean');
+    assert.deepEqual(jsonSchema.properties.sort?.enum, ['asc', 'desc']);
+    assert.equal(jsonSchema.properties.limit?.default, 10);
     // required: name and count are required, others optional
     assert.ok(jsonSchema.required, 'schema lists required properties');
     assert.ok(jsonSchema.required.includes('name'), 'name is required');
@@ -393,8 +397,8 @@ describe('toAgents', () => {
       baseUrl: 'http://localhost:3000',
     });
 
-    assert.ok(agents.users.tools.getUsers, 'getUsers present');
-    assert.ok(agents.users.tools.createUser, 'createUser present');
+    assert.ok(agents.users?.tools.getUsers, 'getUsers present');
+    assert.ok(agents.users?.tools.createUser, 'createUser present');
     assert.equal(Object.keys(agents).length, 1, 'only one group');
   });
 
@@ -406,13 +410,14 @@ describe('toAgents', () => {
       baseUrl: 'http://localhost:3000',
     });
 
+    assert.ok(agents.users);
     assert.deepEqual(Object.keys(agents.users).sort(), [
       'id',
       'instructions',
       'tools',
     ]);
-    assert.equal(agents.users.id, 'User Agent');
-    assert.equal(agents.users.instructions, 'Handle user queries');
+    assert.equal(agents.users?.id, 'User Agent');
+    assert.equal(agents.users?.instructions, 'Handle user queries');
   });
 
   test('useTools: "defined" only includes operations with x-tool', async () => {
@@ -469,9 +474,9 @@ describe('toAgents', () => {
       baseUrl: 'http://localhost:3000',
       useTools: 'defined',
     });
-    assert.ok(agentsFiltered.users.tools.getUsers, 'x-tool op included');
+    assert.ok(agentsFiltered.users?.tools.getUsers, 'x-tool op included');
     assert.equal(
-      agentsFiltered.users.tools.createUser,
+      agentsFiltered.users?.tools.createUser,
       undefined,
       'non-x-tool op excluded',
     );
@@ -479,8 +484,8 @@ describe('toAgents', () => {
     const agentsAll = await toAgents(path, {
       baseUrl: 'http://localhost:3000',
     });
-    assert.ok(agentsAll.users.tools.getUsers, 'x-tool op included');
-    assert.ok(agentsAll.users.tools.createUser, 'non-x-tool op also included');
+    assert.ok(agentsAll.users?.tools.getUsers, 'x-tool op included');
+    assert.ok(agentsAll.users?.tools.createUser, 'non-x-tool op also included');
   });
 
   test('description falls back from x-tool → operation.description → summary', async () => {
@@ -551,17 +556,17 @@ describe('toAgents', () => {
     });
 
     assert.equal(
-      agents.users.tools.toolA.description,
+      agents.users?.tools.toolA?.description,
       'From x-tool',
       'x-tool.description takes priority',
     );
     assert.equal(
-      agents.users.tools.toolB.description,
+      agents.users?.tools.toolB?.description,
       'Description B',
       'falls back to operation.description',
     );
     assert.equal(
-      agents.users.tools.toolC.description,
+      agents.users?.tools.toolC?.description,
       'Summary C',
       'falls back to operation.summary',
     );
@@ -596,11 +601,11 @@ describe('toAgents', () => {
     });
 
     assert.ok(
-      agents.users.tools.listUsers,
+      agents.users?.tools.listUsers,
       'tool keyed by x-fn-name when x-tool.name is absent',
     );
     assert.equal(
-      agents.users.tools.listUsers.description,
+      agents.users?.tools.listUsers.description,
       'List users but no tool name',
     );
   });
@@ -643,6 +648,7 @@ describe('toAgents', () => {
     const agents = await toAgents(path, {
       baseUrl: 'http://localhost:3000',
     });
+    assert.ok(agents.nonexistent);
     assert.deepEqual(Object.keys(agents.nonexistent.tools), ['orphan']);
   });
 
@@ -681,7 +687,9 @@ describe('toAgents', () => {
       baseUrl: 'http://localhost:3000',
     });
 
-    const toolDef = agents.users.tools.getUser;
+    const toolDef = agents.users?.tools.getUser;
+
+    assert.ok(toolDef);
     const jsonSchema = await advertisedSchema(toolDef.inputSchema);
     assert.ok(jsonSchema.properties.userId, 'path param in schema');
     assert.equal(
@@ -710,7 +718,9 @@ describe('toAgents', () => {
       fetch: mockFetch,
     });
 
-    const toolDef = agents.users.tools.getUsers;
+    const toolDef = agents.users?.tools.getUsers;
+
+    assert.ok(toolDef);
     assert.ok(toolDef.execute, 'the tool runs');
     const result = await toolDef.execute(
       { query: 'test' },
@@ -755,7 +765,7 @@ describe('toAgents', () => {
       fetch: mockFetch,
     });
 
-    const getUsers = agents.users.tools.getUsers.execute;
+    const getUsers = agents.users?.tools.getUsers?.execute;
     assert.ok(getUsers, 'the tool runs');
     await getUsers(
       {},
@@ -865,16 +875,17 @@ describe('toAgents — ai SDK schema serialization', () => {
     await using workspace = await writeSpec(spec);
     const path = workspace.specPath;
     const agents = await toAgents(path, { baseUrl: 'http://localhost:3000' });
-    const toolDef = agents.users.tools.getLedger;
+    const toolDef = agents.users?.tools.getLedger;
+    assert.ok(toolDef);
 
     // asSchema(...).jsonSchema is exactly what generateText/streamText do
     // when preparing the provider request.
     const serialized = await advertisedSchema(toolDef.inputSchema);
     // int64 is a plain integer now; the date (unrepresentable to JSON
     // schema) is what toToolSchema must keep from throwing.
-    assert.equal(serialized.properties.accountId.type, 'integer');
-    assert.equal(serialized.properties.since.type, 'string');
-    assert.equal(serialized.properties.since.format, 'date-time');
+    assert.equal(serialized.properties.accountId?.type, 'integer');
+    assert.equal(serialized.properties.since?.type, 'string');
+    assert.equal(serialized.properties.since?.format, 'date-time');
     assert.equal(
       'x-sdkit-tool-coerce' in serialized.properties.since,
       false,
@@ -886,7 +897,8 @@ describe('toAgents — ai SDK schema serialization', () => {
     await using workspace = await writeSpec(makeSpec());
     const path = workspace.specPath;
     const agents = await toAgents(path, { baseUrl: 'http://localhost:3000' });
-    const toolDef = agents.users.tools.getUsers;
+    const toolDef = agents.users?.tools.getUsers;
+    assert.ok(toolDef);
 
     const schema = asSchema(toolDef.inputSchema);
     assert.equal(schema.validate === undefined, false, 'validator preserved');

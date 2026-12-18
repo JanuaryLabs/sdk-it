@@ -34,7 +34,11 @@ async function typescriptSample(title: string | undefined) {
     request: new Request(url),
     params: {},
   });
-  return operationsMap['listBooks'].entry.snippets.find(
+  const listBooks = operationsMap['listBooks'];
+  if (!listBooks) {
+    throw new Error('The loader gives no listBooks operation.');
+  }
+  return listBooks.entry.snippets.find(
     ({ language }) => language === 'TypeScript',
   )?.code;
 }

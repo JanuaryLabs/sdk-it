@@ -14,8 +14,8 @@ export function titleClientName(title: string | undefined): string {
   const name = (title.match(/[\p{L}\p{N}]+/gu) ?? [])
     .map((word) =>
       word === word.toUpperCase()
-        ? `${word[0]}${word.slice(1).toLowerCase()}`
-        : `${word[0].toUpperCase()}${word.slice(1)}`,
+        ? `${word.charAt(0)}${word.slice(1).toLowerCase()}`
+        : `${word.charAt(0).toUpperCase()}${word.slice(1)}`,
     )
     .join('');
   return /^\p{N}/u.test(name) ? `Api${name}` : name;

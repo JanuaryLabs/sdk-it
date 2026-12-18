@@ -58,7 +58,7 @@ void test.each(['anyOf', 'oneOf'] as const, (composition) =>
         },
       },
     });
-    const pagination = ir.paths['/items'].get?.['x-pagination'];
+    const pagination = ir.paths['/items']?.get?.['x-pagination'];
     assert.ok(pagination?.type === 'cursor');
     assert.equal(pagination.nextCursor, undefined);
   }),
@@ -278,7 +278,7 @@ void test.each(['full', 'minimal'] as const, (mode) =>
           };
           const ir = await toIR({ spec });
           const pagination =
-            ir.paths['/items'][transport === 'query' ? 'get' : 'post']?.[
+            ir.paths['/items']?.[transport === 'query' ? 'get' : 'post']?.[
               'x-pagination'
             ];
           assert.ok(pagination?.type === 'cursor');

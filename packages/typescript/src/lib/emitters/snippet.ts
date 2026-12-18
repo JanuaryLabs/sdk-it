@@ -188,13 +188,15 @@ export class SnippetEmitter {
   }
 
   public anyOf(schemas: (SchemaObject | ReferenceObject)[]): unknown {
-    if (schemas.length === 0) return {};
-    return this.handle(schemas[0]);
+    const [first] = schemas;
+    if (first === undefined) return {};
+    return this.handle(first);
   }
 
   public oneOf(schemas: (SchemaObject | ReferenceObject)[]): unknown {
-    if (schemas.length === 0) return {};
-    return this.handle(schemas[0]);
+    const [first] = schemas;
+    if (first === undefined) return {};
+    return this.handle(first);
   }
 
   public enum(schema: SchemaObject): unknown {

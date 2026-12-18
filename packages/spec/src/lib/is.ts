@@ -89,7 +89,7 @@ export function isBinaryContentType(
 export function isXmlContentType(
   contentType: string | null | undefined,
 ): boolean {
-  const mainType = contentType?.split(';')[0].trim().toLowerCase();
+  const mainType = contentType?.replace(/;.*$/s, '').trim().toLowerCase();
   return !!mainType && (mainType.endsWith('/xml') || mainType.endsWith('+xml'));
 }
 

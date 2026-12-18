@@ -67,7 +67,8 @@ test('schema normalization preserves the established recursive IR repairs', asyn
 
   const dictionary = spec.components.schemas.Dictionary;
   assert.ok(
-    !isRef(dictionary) &&
+    dictionary &&
+      !isRef(dictionary) &&
       typeof dictionary.additionalProperties === 'object' &&
       !('$ref' in dictionary.additionalProperties),
   );

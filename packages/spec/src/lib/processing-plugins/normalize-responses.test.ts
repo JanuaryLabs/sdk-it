@@ -13,7 +13,7 @@ function schemaForRef(spec: ProcessingDocument, ref: string | undefined) {
   const name = ref.split('/').at(-1);
   assert.ok(name);
   const schema = spec.components.schemas[name];
-  assert.ok(!('$ref' in schema));
+  assert.ok(schema && !('$ref' in schema));
   return schema;
 }
 
@@ -48,9 +48,9 @@ test('response media types receive independent component schemas', async () => {
   });
 
   const response: ResponseObject =
-    spec.paths['/events'].get?.responses?.['200'];
-  const jsonSchema = response.content?.['application/json'].schema;
-  const eventSchema = response.content?.['text/event-stream'].schema;
+    spec.paths['/events']?.get?.responses?.['200'];
+  const jsonSchema = response.content?.['application/json']?.schema;
+  const eventSchema = response.content?.['text/event-stream']?.schema;
   assert.ok(jsonSchema && '$ref' in jsonSchema);
   assert.ok(eventSchema && '$ref' in eventSchema);
   assert.notStrictEqual(jsonSchema.$ref, eventSchema.$ref);
@@ -81,7 +81,7 @@ test('success response ranges and default responses are preserved', async () => 
     plugins: [normalizeResponses()],
   });
 
-  const responses = spec.paths['/jobs'].get?.responses ?? {};
+  const responses = spec.paths['/jobs']?.get?.responses ?? {};
   assert.deepStrictEqual(Object.keys(responses), ['2XX', 'default']);
   assert.strictEqual(diagnostics.length, 0);
 });
@@ -117,8 +117,9 @@ test('flattenErrorResponses normalizes error payloads through the plugin options
     plugins: [normalizeResponses()],
   });
 
-  const response: ResponseObject = spec.paths['/jobs'].post?.responses?.['400'];
-  const schemaRef = response.content?.['application/json'].schema;
+  const response: ResponseObject =
+    spec.paths['/jobs']?.post?.responses?.['400'];
+  const schemaRef = response.content?.['application/json']?.schema;
   assert.ok(schemaRef && '$ref' in schemaRef);
   assert.deepStrictEqual(schemaForRef(spec, schemaRef.$ref), {
     type: 'object',

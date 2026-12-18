@@ -43,7 +43,13 @@ export function OperationsList() {
                 <div className="grid gap-6">
                   {group.items?.map((item) => {
                     const operationId = item.url.split('/').pop() || '';
-                    const { entry, operation } = operationsMap[operationId];
+                    const found = operationsMap[operationId];
+                    if (!found) {
+                      throw new Error(
+                        `The sidebar links ${item.url}, which names no operation.`,
+                      );
+                    }
+                    const { entry, operation } = found;
                     return (
                       <motion.div
                         key={operationId}

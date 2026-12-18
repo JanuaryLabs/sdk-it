@@ -28,19 +28,17 @@ export function cleanRef(ref: string): string {
 
 export function parseRef(ref: string): {
   model: string;
-  namespace: string;
+  namespace: string | undefined;
   path: string;
 } {
   const parts = ref.split('/');
-  const names: string[] = [];
-  const [model] = parts.splice(-1);
-  names.push(model);
+  // A segment is missing when `properties` leads the ref; join() writes it as ''.
+  const names: (string | undefined)[] = [parts.pop()];
   while (parts.lastIndexOf('properties') !== -1) {
     parts.splice(parts.lastIndexOf('properties'), 1);
-    const [model] = parts.splice(-1);
-    names.push(model);
+    names.push(parts.pop());
   }
-  const [namespace] = parts.splice(-1);
+  const namespace = parts.pop();
   return {
     model: names.reverse().join(' '),
     namespace,

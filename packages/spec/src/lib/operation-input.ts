@@ -26,7 +26,7 @@ export type RequestEncoding = (typeof requestEncodings)[number];
 
 /** The encoding a client sends a body of media type `contentType` with. */
 function requestEncoding(contentType: string): RequestEncoding {
-  const mainType = contentType.split(';')[0].trim().toLowerCase();
+  const mainType = contentType.replace(/;.*$/s, '').trim().toLowerCase();
   if (mainType === 'application/empty') {
     return 'empty';
   }
@@ -101,10 +101,13 @@ function requestObject(
   contentType: string,
   encoding: RequestEncoding,
 ): SchemaObject {
-  const schema = resolveRef<SchemaObject>(
-    ir,
-    operation.requestBody.content[contentType].schema,
-  );
+  const media = operation.requestBody.content[contentType];
+  if (!media) {
+    throw new Error(
+      `${operation.operationId} has no ${contentType} request body.`,
+    );
+  }
+  const schema = resolveRef<SchemaObject>(ir, media.schema);
   const parameters = {
     'x-properties': schema['x-properties'],
     'x-required': schema['x-required'],
@@ -214,7 +217,7 @@ function toInput(
 export function operationInputs(
   ir: IR,
   operation: TunedOperationObject,
-): OperationInput[] {
+): [preferred: OperationInput, ...variants: OperationInput[]] {
   const contentTypes = new Map<RequestEncoding, string>();
   for (const contentType of Object.keys(operation.requestBody.content)) {
     contentTypes.getOrInsert(requestEncoding(contentType), contentType);
@@ -228,7 +231,12 @@ export function operationInputs(
       );
     }
   }
-  return inputs;
+  // normalize-request-bodies gives every operation at least one content type.
+  const [preferred, ...variants] = inputs;
+  if (preferred === undefined) {
+    throw new Error(`${operation.operationId} has no request content type.`);
+  }
+  return [preferred, ...variants];
 }
 
 function holdsBinary(

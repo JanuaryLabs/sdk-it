@@ -74,7 +74,13 @@ function normalizeOperationResponses(
       }
       if (isRef(mediaType.schema)) {
         const { model } = parseRef(mediaType.schema.$ref);
-        Object.assign(spec.components.schemas[model], {
+        const component = spec.components.schemas[model];
+        if (!component) {
+          throw new Error(
+            `${mediaType.schema.$ref} names no schema in components.schemas.`,
+          );
+        }
+        Object.assign(component, {
           'x-responsebody': true,
         });
         responseName ??= model;
@@ -165,7 +171,7 @@ function mediaBody(
 }
 
 function normalizeContentType(contentType: string) {
-  return contentType.split(';')[0].trim().toLowerCase();
+  return contentType.replace(/;.*$/s, '').trim().toLowerCase();
 }
 
 function hasHeader(headers: ResponseObject['headers'], name: string) {

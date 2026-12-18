@@ -55,9 +55,10 @@ export class ResponseAnalyzer {
     returned: Node,
   ): ResponseItem[] {
     // A token such as `toString` is no analyzer the prototype holds.
-    const analyzer = Object.hasOwn(this.#returns, token)
+    const own = Object.hasOwn(this.#returns, token)
       ? this.#returns[token]
-      : this.#returns.default;
+      : undefined;
+    const analyzer = own ?? this.#returns.default;
     return analyzer(scope, deriver, returned);
   }
 }

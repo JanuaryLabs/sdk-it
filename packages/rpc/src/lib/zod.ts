@@ -106,23 +106,20 @@ export class RuntimeZodConverter {
     });
   }
 
-  #toIntersection(schemas: ZodType[]): ZodType {
-    const [left, ...right] = schemas;
-    if (!right.length) {
+  #toIntersection(left: ZodType, right: ZodType[]): ZodType {
+    const [next, ...rest] = right;
+    if (next === undefined) {
       return left;
     }
-    return z.intersection(left, this.#toIntersection(right));
+    return z.intersection(left, this.#toIntersection(next, rest));
   }
 
   allOf(schemas: (SchemaObject | ReferenceObject)[]): ZodType {
-    const allOfSchemas = schemas.map((sub) => this.handle(sub, true));
-    if (allOfSchemas.length === 0) {
+    const [first, ...rest] = schemas.map((sub) => this.handle(sub, true));
+    if (first === undefined) {
       return z.unknown();
     }
-    if (allOfSchemas.length === 1) {
-      return allOfSchemas[0];
-    }
-    return this.#toIntersection(allOfSchemas);
+    return this.#toIntersection(first, rest);
   }
 
   anyOf(schema: SchemaObject): ZodType {
@@ -155,8 +152,9 @@ export class RuntimeZodConverter {
     kind: 'anyOf' | 'oneOf',
     branches: ZodType[],
   ): ZodType {
-    if (branches.length === 1) {
-      return branches[0];
+    const [only, ...others] = branches;
+    if (only !== undefined && others.length === 0) {
+      return only;
     }
     const discriminated = this.#discriminatedUnion(schema, branches);
     if (discriminated) {
@@ -401,16 +399,22 @@ export class RuntimeZodConverter {
       }
 
       // If no explicit "type", fallback to unknown
-      if (!types.length) {
+      const [firstType, ...otherTypes] = types;
+      if (firstType === undefined) {
         result = required ? z.unknown() : z.unknown().optional();
       }
 
       // Handle union types
-      else if (types.length > 1) {
+      else if (otherTypes.length > 0) {
         const realTypes = types.filter((t) => t !== 'null');
-        if (realTypes.length === 1 && types.includes('null')) {
+        const [realType, ...otherRealTypes] = realTypes;
+        if (
+          realType !== undefined &&
+          otherRealTypes.length === 0 &&
+          types.includes('null')
+        ) {
           // Single real type + "null"
-          result = this.normal(realTypes[0], schema, required, true);
+          result = this.normal(realType, schema, required, true);
         } else {
           // A union of several types, its null checked first as in #union.
           result = z.union(realTypes.map((t) => this.normal(t, schema, true)));
@@ -422,7 +426,7 @@ export class RuntimeZodConverter {
           }
         }
       } else {
-        result = this.normal(types[0], schema, required, false);
+        result = this.normal(firstType, schema, required, false);
       }
     }
 

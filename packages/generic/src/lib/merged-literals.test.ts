@@ -12,7 +12,11 @@ import { responseAnalyzer } from '@sdk-it/hono';
 import { analysisWorkspace, typecheck } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
-async function prove(route: string, urls: string[], consumer: string) {
+async function prove(
+  route: string,
+  urls: [string, ...string[]],
+  consumer: string,
+) {
   await using dir = await analysisWorkspace('merged-literals-', {
     'route.ts': `import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';

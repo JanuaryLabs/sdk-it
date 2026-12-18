@@ -50,15 +50,15 @@ required: [id]
   const response = ir.paths['/pets/{id}']?.get?.responses?.['200'];
   assert.ok(response);
 
-  assert.deepEqual(response.content?.['application/json'].schema, {
+  assert.deepEqual(response.content?.['application/json']?.schema, {
     $ref: '#/components/schemas/pet',
   });
   const pet = ir.components.schemas['pet'];
   assert.ok(!isRef(pet));
-  const id = pet.properties?.['id'];
+  const id = pet?.properties?.['id'];
   assert.ok(id && !isRef(id));
   assert.equal(id.type, 'string');
-  assert.deepEqual(pet.required, ['id']);
+  assert.deepEqual(pet?.required, ['id']);
 });
 
 test('a reference inside an external file resolves against that file', async () => {
@@ -105,20 +105,20 @@ Owner:
   const pet = ir.components.schemas['pet'];
   assert.ok(!isRef(pet));
 
-  assert.deepEqual(pet.properties?.['owner'], {
+  assert.deepEqual(pet?.properties?.['owner'], {
     $ref: '#/components/schemas/Owner',
   });
-  assert.deepEqual(pet.properties?.['tag'], {
+  assert.deepEqual(pet?.properties?.['tag'], {
     $ref: '#/components/schemas/Tag',
   });
   const owner = ir.components.schemas['Owner'];
   assert.ok(!isRef(owner));
-  const name = owner.properties?.['name'];
+  const name = owner?.properties?.['name'];
   assert.ok(name && !isRef(name));
   assert.equal(name.type, 'string');
   const tag = ir.components.schemas['Tag'];
   assert.ok(!isRef(tag));
-  assert.deepEqual(tag.enum, ['cat', 'dog']);
+  assert.deepEqual(tag?.enum, ['cat', 'dog']);
 });
 
 test('one external schema referenced from two operations becomes one component', async () => {
@@ -223,10 +223,10 @@ properties:
       { signal: t.signal },
     );
 
-    assert.deepEqual(schemas['node'].properties?.['parent'], {
+    assert.deepEqual(schemas?.['node']?.properties?.['parent'], {
       $ref: '#/components/schemas/edge',
     });
-    assert.deepEqual(schemas['edge'].properties?.['node'], {
+    assert.deepEqual(schemas?.['edge']?.properties?.['node'], {
       $ref: '#/components/schemas/node',
     });
   } finally {
@@ -301,7 +301,7 @@ get:
     ),
     JSON.stringify(listPets.parameters),
   );
-  assert.equal(listPets.responses?.['404'].description, 'Not found');
+  assert.equal(listPets.responses?.['404']?.description, 'Not found');
   assert.equal(ir.paths['/health']?.get?.operationId, 'getHealth');
 });
 
@@ -346,7 +346,7 @@ properties:
 
   const wrapper = ir.components.schemas['wrapper'];
   assert.ok(!isRef(wrapper));
-  assert.deepEqual(wrapper.properties?.['shared'], {
+  assert.deepEqual(wrapper?.properties?.['shared'], {
     $ref: '#/components/schemas/Shared',
   });
   assert.deepEqual(

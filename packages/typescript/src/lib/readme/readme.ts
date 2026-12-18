@@ -60,9 +60,13 @@ export function toReadme(spec: IR, generator: Generator): string {
     const [preferred] = operationInputs(spec, operation);
     const input = propEmitter.parameters(operation.parameters);
     if (preferred.encoding === 'empty') {
-      bodylessInputs.add(
-        operation.requestBody.content[preferred.contentType].schema.$ref,
-      );
+      const media = operation.requestBody.content[preferred.contentType];
+      if (!media) {
+        throw new Error(
+          `${operation.operationId} has no ${preferred.contentType} request body.`,
+        );
+      }
+      bodylessInputs.add(media.schema.$ref);
     } else {
       input.push(...propEmitter.requestBody(operation.requestBody));
     }
@@ -71,14 +75,13 @@ export function toReadme(spec: IR, generator: Generator): string {
     }
 
     markdown.push(`#### Output`);
-    for (const status in operation.responses) {
-      const response = operation.responses[status];
-
+    for (const [status, response] of Object.entries(operation.responses)) {
       if (!isEmpty(response.content)) {
         const contentEntries = Object.entries(response.content);
+        const [onlyEntry, ...otherEntries] = contentEntries;
 
-        if (contentEntries.length === 1) {
-          const [contentType, mediaType] = contentEntries[0];
+        if (onlyEntry && otherEntries.length === 0) {
+          const [contentType, mediaType] = onlyEntry;
           markdown.push(`**${status}** - ${response.description}`);
           markdown.push(`\n**Content Type:** \`${contentType}\``);
 

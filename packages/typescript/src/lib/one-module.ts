@@ -127,8 +127,10 @@ export function assembleModule(parts: ModuleParts): {
         const start = text.length;
         text += located;
         spans.push({ start, end: text.length, location: JSON.parse(location) });
-      } else {
+      } else if (name !== undefined) {
         text += nameOf(name, global !== undefined);
+      } else {
+        throw new Error(`The mark ${JSON.stringify(mark[0])} names nothing.`);
       }
       cursor = mark.index + mark[0].length;
     }
@@ -150,11 +152,10 @@ function runtimeNames(specNames: ReadonlySet<string>) {
   const ownNames = new Set(runtime.bindings.map(({ name }) => name));
   const taken = new Set(specNames);
   const names = runtime.bindings.map(({ name }) => name);
-  const order = [...runtime.bindings.keys()].sort(
-    (a, b) => rank(runtime.bindings[a]) - rank(runtime.bindings[b]),
+  const order = [...runtime.bindings.entries()].sort(
+    ([, a], [, b]) => rank(a) - rank(b),
   );
-  for (const index of order) {
-    const own = runtime.bindings[index].name;
+  for (const [index, { name: own }] of order) {
     let name = own;
     while (taken.has(name) || (name !== own && ownNames.has(name))) {
       name = `__${name}`;
@@ -186,6 +187,9 @@ function runtimeText(names: readonly string[], specNames: ReadonlySet<string>) {
   const edits: { at: number; length: number; text: string }[] = [];
   for (const [index, binding] of runtime.bindings.entries()) {
     const name = names[index];
+    if (name === undefined) {
+      throw new Error(`The runtime binding ${binding.name} has no name.`);
+    }
     if (name === binding.name) continue;
     const length = binding.name.length;
     for (const at of binding.occurrences)

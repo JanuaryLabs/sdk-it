@@ -338,9 +338,9 @@ function andSecurity(
  */
 function requirementKey(requirement: SecurityRequirementObject) {
   return JSON.stringify(
-    Object.keys(requirement)
-      .sort()
-      .map((scheme) => [scheme, requirement[scheme].toSorted()]),
+    Object.entries(requirement)
+      .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([scheme, scopes]) => [scheme, scopes.toSorted()]),
   );
 }
 
@@ -661,7 +661,7 @@ function visit(
   }
 
   const [pathNode] = node.arguments;
-  if (!isStringLiteral(pathNode)) {
+  if (!pathNode || !isStringLiteral(pathNode)) {
     return moveOn();
   }
   const method = node.expression.name.text;
@@ -696,7 +696,7 @@ function visit(
   } else {
     selector = validate.arguments[0];
   }
-  if (!isArrowFunction(selector)) {
+  if (!selector || !isArrowFunction(selector)) {
     return moveOn();
   }
   if (

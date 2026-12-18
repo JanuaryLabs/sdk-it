@@ -12,7 +12,8 @@ import { characterEntities } from 'character-entities';
  *   Decoded reference.
  */
 export function decodeNamedCharacterReference(value: string): string | false {
-  return Object.hasOwn(characterEntities, value)
+  const character = Object.hasOwn(characterEntities, value)
     ? characterEntities[value]
-    : false;
+    : undefined;
+  return character ?? false;
 }

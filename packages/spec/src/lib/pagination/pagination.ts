@@ -101,11 +101,11 @@ function getResponseContentSchema(
   if (!content) {
     return undefined;
   }
-  for (const contentType in content) {
+  for (const [contentType, { schema }] of Object.entries(content)) {
     if (contentType.toLowerCase() === type.toLowerCase()) {
-      return isRef(content[contentType].schema)
-        ? followRef<SchemaObject>(spec, content[contentType].schema.$ref)
-        : content[contentType].schema;
+      return isRef(schema)
+        ? followRef<SchemaObject>(spec, schema.$ref)
+        : schema;
     }
   }
   return undefined;
@@ -120,11 +120,11 @@ function getRequestContentSchema(
   if (!content) {
     return undefined;
   }
-  for (const contentType in content) {
+  for (const [contentType, { schema }] of Object.entries(content)) {
     if (contentType.toLowerCase() === type.toLowerCase()) {
-      return isRef(content[contentType].schema)
-        ? followRef<SchemaObject>(spec, content[contentType].schema.$ref)
-        : content[contentType].schema;
+      return isRef(schema)
+        ? followRef<SchemaObject>(spec, schema.$ref)
+        : schema;
     }
   }
   return undefined;

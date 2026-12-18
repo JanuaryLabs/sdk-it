@@ -201,9 +201,9 @@ test('the generated client sends a whole-body selection as the request body', as
   });
 
   const [update, create, logs] = requests;
-  assert.equal(update.url, 'https://example.test/schedules/t1');
-  assert.deepEqual(await update.json(), { name: 'nightly' });
-  assert.equal(create.headers.get('idempotency-key'), 'k1');
-  assert.deepEqual(await create.json(), { name: 'nightly' });
-  assert.deepEqual(await logs.json(), [{ level: 'info', message: 'hi' }]);
+  assert.equal(update?.url, 'https://example.test/schedules/t1');
+  assert.deepEqual(await update?.json(), { name: 'nightly' });
+  assert.equal(create?.headers.get('idempotency-key'), 'k1');
+  assert.deepEqual(await create?.json(), { name: 'nightly' });
+  assert.deepEqual(await logs?.json(), [{ level: 'info', message: 'hi' }]);
 });

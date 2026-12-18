@@ -154,8 +154,8 @@ export async function loader({
       const schema = resolveRef(spec, body.content['application/json'].schema);
       const example: Record<string, unknown> = {};
       schema.properties ??= {};
-      for (const key in schema.properties) {
-        const property = resolveRef(spec, schema.properties[key]);
+      for (const [key, schemaProperty] of Object.entries(schema.properties)) {
+        const property = resolveRef(spec, schemaProperty);
         example[key] = property.type || key;
       }
       return JSON.stringify(example, null, 2);

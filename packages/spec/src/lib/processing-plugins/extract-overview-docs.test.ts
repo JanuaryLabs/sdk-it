@@ -45,7 +45,7 @@ test('generates overview, authorization, and errors pages whose urls agree with 
       ['errors', '/errors'],
     ],
   );
-  const overview = items[0].content ?? '';
+  const overview = items[0]?.content ?? '';
   assert.match(
     overview,
     /^# Acme API\n\nAcme lets you ship\.\n\n\*\*Version:\*\* 2\.0\.0/,
@@ -80,17 +80,17 @@ test('an authored x-docs entry seeds the generated page it matches', async () =>
     ['overview', 'authorization', 'errors'],
   );
   const [overview, authorization] = items;
-  assert.equal(overview.title, 'Getting started');
-  assert.equal(overview.description, 'Start here.');
-  assert.equal(overview.url, '/');
+  assert.equal(overview?.title, 'Getting started');
+  assert.equal(overview?.description, 'Start here.');
+  assert.equal(overview?.url, '/');
   assert.match(
-    overview.content ?? '',
+    overview?.content ?? '',
     /^# Getting started\n\nStart here\.\n\nAcme lets you ship\./,
   );
-  assert.doesNotMatch(overview.content ?? '', /# Acme API/);
-  assert.match(overview.content ?? '', /https:\/\/api\.acme\.dev/);
+  assert.doesNotMatch(overview?.content ?? '', /# Acme API/);
+  assert.match(overview?.content ?? '', /https:\/\/api\.acme\.dev/);
   assert.match(
-    authorization.content ?? '',
+    authorization?.content ?? '',
     /^# Authorization\n\nKeys live in the dashboard\.\n\nThis API does not require authentication\./,
   );
   assert.deepEqual(diagnostics, []);
@@ -118,10 +118,10 @@ test('an authored x-docs entry without a generated match becomes its own page', 
       ['changelog', '/changelog'],
     ],
   );
-  assert.equal(items[3].title, 'Rate Limits & Quotas');
-  assert.equal(items[3].content, '100 requests per minute.');
-  assert.equal(items[4].content, 'What changed and when.');
-  assert.match(items[0].content ?? '', /^# Acme API/);
+  assert.equal(items[3]?.title, 'Rate Limits & Quotas');
+  assert.equal(items[3]?.content, '100 requests per minute.');
+  assert.equal(items[4]?.content, 'What changed and when.');
+  assert.match(items[0]?.content ?? '', /^# Acme API/);
   assert.deepEqual(diagnostics, []);
 });
 
@@ -136,7 +136,7 @@ test('x-sdks renders an install box with a registry link per SDK', async () => {
     irPlugins: [extractOverviewDocsPlugin()],
   });
 
-  const overview = pages(spec)[0].content ?? '';
+  const overview = pages(spec)[0]?.content ?? '';
   assert.match(overview, /## Official API Clients\n\n/);
   assert.match(
     overview,
@@ -166,7 +166,7 @@ test('a single SDK reads in the singular', async () => {
     irPlugins: [extractOverviewDocsPlugin()],
   });
 
-  const overview = pages(spec)[0].content ?? '';
+  const overview = pages(spec)[0]?.content ?? '';
   assert.match(overview, /## Official API Client\n\n/);
   assert.match(
     overview,
@@ -213,7 +213,7 @@ test('invalid, reserved, and duplicate entries are reported and skipped', async 
     pages(spec).map((item) => item.id),
     ['overview', 'authorization', 'errors', 'guide'],
   );
-  assert.equal(pages(spec)[3].content, 'first');
+  assert.equal(pages(spec)[3]?.content, 'first');
   assert.deepEqual(spec['x-sdks'], [
     { language: 'typescript', package: '@acme/sdk' },
   ]);
@@ -274,7 +274,7 @@ test('an API without a title gets no invented heading or name', async () => {
     irPlugins: [extractOverviewDocsPlugin()],
   });
 
-  const overview = pages(spec)[0].content ?? '';
+  const overview = pages(spec)[0]?.content ?? '';
   assert.match(overview, /^Acme lets you ship\.\n\n\*\*Version:\*\* 2\.0\.0/);
   assert.match(
     overview,
@@ -316,7 +316,7 @@ test('an error response heads its section with its own description', async () =>
     irPlugins: [extractOverviewDocsPlugin()],
   });
 
-  const errors = pages(spec)[2].content ?? '';
+  const errors = pages(spec)[2]?.content ?? '';
   assert.match(errors, /### 404 - Pet not found\n\nPet not found\n\n/);
   assert.match(
     errors,

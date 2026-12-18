@@ -1395,10 +1395,12 @@ export class TypeDeriver {
 
     if (
       isArrayLiteralExpression(expression) &&
-      expression.elements.length === 1 &&
-      isSpreadElement(expression.elements[0])
+      expression.elements.length === 1
     ) {
-      return this.typeOfExpression(expression.elements[0].expression, seen);
+      const [element] = expression.elements;
+      if (element && isSpreadElement(element)) {
+        return this.typeOfExpression(element.expression, seen);
+      }
     }
 
     return this.checker.getTypeAtLocation(expression);

@@ -19,8 +19,7 @@ export function generateOpenAIAgentTools(
 ): string {
   const groups: Record<string, string[]> = {};
   forEachOperation(spec, (entry, operation) => {
-    groups[entry.tag] ??= [];
-    groups[entry.tag].push(...createTools(spec, entry, operation));
+    (groups[entry.tag] ??= []).push(...createTools(spec, entry, operation));
   });
   const imports = [
     `import { z } from 'zod';`,

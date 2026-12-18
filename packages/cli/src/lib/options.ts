@@ -76,8 +76,12 @@ export function parseDotConfig(
   const pairs = incoming.split(',');
 
   for (const pair of pairs) {
-    if (pair.includes('=')) {
-      const [key, val] = pair.split('=', 2);
+    const separator = pair.indexOf('=');
+    if (separator !== -1) {
+      const key = pair.slice(0, separator);
+      const rest = pair.slice(separator + 1);
+      const end = rest.indexOf('=');
+      const val = end === -1 ? rest : rest.slice(0, end);
       if (val === 'true') {
         config[key] = true;
         continue;

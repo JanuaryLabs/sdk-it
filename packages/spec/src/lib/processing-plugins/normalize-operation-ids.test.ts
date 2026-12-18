@@ -24,7 +24,7 @@ test('custom operation ID formatting preserves the previous two-pass behavior', 
 
   assert.deepStrictEqual(seenOperationIds, ['getUser', 'getUserSdk']);
   assert.strictEqual(
-    spec.paths['/users/{userId}'].get?.operationId,
+    spec.paths['/users/{userId}']?.get?.operationId,
     'getUserSdkSdk',
   );
 });

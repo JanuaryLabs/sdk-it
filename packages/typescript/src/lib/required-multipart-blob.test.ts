@@ -139,8 +139,8 @@ void test.each(variants, ({ variant, path, endpoint, params, parameters }) =>
       ...params,
       file: new Blob(['audio']),
     });
-    const form = await requests[0].formData();
-    const file = form.get('file');
+    const form = await requests[0]?.formData();
+    const file = form?.get('file');
     assert.ok(file instanceof Blob);
     assert.equal(await file.text(), 'audio');
   }),

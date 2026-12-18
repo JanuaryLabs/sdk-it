@@ -39,7 +39,7 @@ test('pagination inference uses the actual successful response status', async ()
     irPlugins: [inferPagination()],
   });
 
-  assert.deepStrictEqual(spec.paths['/users'].get?.['x-pagination'], {
+  assert.deepStrictEqual(spec.paths['/users']?.get?.['x-pagination'], {
     type: 'offset',
     offsetParamName: 'offset',
     offsetKeyword: 'offset',
@@ -95,12 +95,10 @@ test("a paging parameter's spec default becomes the pagination start", async () 
     irPlugins: [inferPagination()],
   });
 
-  assert.equal(spec.paths['/datacenters'].get?.['x-pagination']?.type, 'page');
+  const pagination = spec.paths['/datacenters']?.get?.['x-pagination'];
+  assert.equal(pagination?.type, 'page');
   assert.equal(
-    spec.paths['/datacenters'].get?.['x-pagination'] &&
-      'start' in spec.paths['/datacenters'].get['x-pagination']
-      ? spec.paths['/datacenters'].get['x-pagination'].start
-      : undefined,
+    pagination && 'start' in pagination ? pagination.start : undefined,
     1,
   );
 });
@@ -150,7 +148,7 @@ test("a JSON body offset's spec default becomes the pagination start", async () 
     irPlugins: [inferPagination()],
   });
 
-  const pagination = spec.paths['/listFiles'].post?.['x-pagination'];
+  const pagination = spec.paths['/listFiles']?.post?.['x-pagination'];
   assert.equal(pagination?.type, 'offset');
   assert.equal(
     pagination && 'start' in pagination ? pagination.start : undefined,

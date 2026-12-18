@@ -99,10 +99,15 @@ const document: OpenAPIObject = {
 
 async function operations() {
   const ir = await toIR({ spec: document });
-  const byId: Record<string, TunedOperationObject> = {};
+  const operations = new Map<string, TunedOperationObject>();
   forEachOperation(ir, (_entry, operation) => {
-    byId[operation.operationId] = operation;
+    operations.set(operation.operationId, operation);
   });
+  const byId = (operationId: string) => {
+    const operation = operations.get(operationId);
+    assert.ok(operation, `The document has no operation ${operationId}`);
+    return operation;
+  };
   return { ir, byId };
 }
 
@@ -121,7 +126,7 @@ function sending({ schema: _schema, ...input }: OperationInput) {
 test('operationInputs prefers JSON over XML, offers XML as a text variant, and places each input where the request carries it', async () => {
   const { ir, byId } = await operations();
 
-  const [preferred, ...variants] = operationInputs(ir, byId.updateChat);
+  const [preferred, ...variants] = operationInputs(ir, byId('updateChat'));
 
   assert.deepStrictEqual(sending(preferred), {
     preferred: true,
@@ -145,7 +150,7 @@ test('operationInputs prefers JSON over XML, offers XML as a text variant, and p
 test('the input schema folds parameters into the body fields and keeps every required name', async () => {
   const { ir, byId } = await operations();
 
-  const [{ schema }] = operationInputs(ir, byId.updateChat);
+  const [{ schema }] = operationInputs(ir, byId('updateChat'));
 
   assert.deepStrictEqual(propertyNames(schema), [
     'chatId',
@@ -164,8 +169,8 @@ test('the input schema folds parameters into the body fields and keeps every req
 test('a non-object body is the $body input, required only when the request body is', async () => {
   const { ir, byId } = await operations();
 
-  const [required] = operationInputs(ir, byId.writeLogs);
-  const [optional] = operationInputs(ir, byId.writeDrafts);
+  const [required] = operationInputs(ir, byId('writeLogs'));
+  const [optional] = operationInputs(ir, byId('writeDrafts'));
 
   assert.deepStrictEqual(propertyNames(required.schema), ['$body']);
   const body = required.schema.properties?.$body;
@@ -179,7 +184,7 @@ test('a non-object body is the $body input, required only when the request body 
 test('an operation without a body sends an empty request and accepts any input', async () => {
   const { ir, byId } = await operations();
 
-  const inputs = operationInputs(ir, byId.ping);
+  const inputs = operationInputs(ir, byId('ping'));
 
   assert.deepStrictEqual(inputs.map(sending), [
     {
@@ -198,7 +203,7 @@ test('an operation without a body sends an empty request and accepts any input',
 test('a body in a binary media type is the $body Blob input, sent with that media type', async () => {
   const { ir, byId } = await operations();
 
-  const inputs = operationInputs(ir, byId.upload);
+  const inputs = operationInputs(ir, byId('upload'));
 
   assert.deepStrictEqual(inputs.map(sending), [
     {

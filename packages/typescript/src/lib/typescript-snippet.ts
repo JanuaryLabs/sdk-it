@@ -64,9 +64,11 @@ export class TypeScriptSnippet implements Generator {
   #invalidInput(operation: TunedOperationObject) {
     const [preferred] = operationInputs(this.#spec, operation);
     const [field] = preferred.schema.required ?? [];
-    const property =
-      field === undefined ? undefined : preferred.schema.properties?.[field];
     const example = this.#example(operation);
+    if (field === undefined) {
+      return undefined;
+    }
+    const property = preferred.schema.properties?.[field];
     if (property === undefined || !isRecord(example)) {
       return undefined;
     }
@@ -207,8 +209,8 @@ export class TypeScriptSnippet implements Generator {
     }
 
     const authOptions = this.#authentication();
-    if (!isEmpty(authOptions)) {
-      const [firstAuth] = authOptions;
+    const [firstAuth] = authOptions;
+    if (firstAuth) {
       options.credentials = {
         [firstAuth.name]: this.#credentialExample(firstAuth.scheme),
       };
@@ -606,8 +608,8 @@ export class TypeScriptSnippet implements Generator {
       baseUrl: 'https://api.production-service.com',
     };
 
-    if (!isEmpty(authOptions)) {
-      const [primaryAuth] = authOptions;
+    const [primaryAuth] = authOptions;
+    if (primaryAuth) {
       initialClientOptions.credentials = {
         [primaryAuth.name]: this.#credentialExample(primaryAuth.scheme),
       };
@@ -626,8 +628,7 @@ export class TypeScriptSnippet implements Generator {
       "  baseUrl: 'https://api.staging-service.com',",
     ];
 
-    if (!isEmpty(authOptions)) {
-      const [primaryAuth] = authOptions;
+    if (primaryAuth) {
       configurationUpdateCode.push(
         `  credentials: ${JSON.stringify({
           [primaryAuth.name]: this.#credentialExample(primaryAuth.scheme),

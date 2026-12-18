@@ -233,7 +233,8 @@ void test('every span covers the declared name or key as written, in order and a
     const name = text.slice(start, end);
     const value = valueAt(spec, location);
     assert.ok(start < end, JSON.stringify(location));
-    assert.ok(index === 0 || spans[index - 1].end <= start, 'sorted, apart');
+    const previous = spans[index - 1];
+    assert.ok(previous === undefined || previous.end <= start, 'sorted, apart');
     assert.match(name, /^(?:"[^"]+"|[A-Za-z_$][\w$]*)$/);
     if (location.join('/') === 'info/title') {
       assert.equal(value, 'Pet Store', name);

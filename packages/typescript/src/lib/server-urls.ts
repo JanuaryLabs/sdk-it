@@ -7,23 +7,17 @@ export function expandServerUrls(servers: ServerObject[]): string[] {
       return [server.url];
     }
 
-    const entries = Object.entries(variables);
-    const valueSets = entries.map(([, variable]) => {
-      const enumValues = variable.enum?.map(String);
-      return enumValues?.length ? enumValues : [String(variable.default)];
-    });
-
-    const combinations = valueSets.reduce<string[][]>(
-      (acc, values) => acc.flatMap((combo) => values.map((v) => [...combo, v])),
-      [[]],
+    return Object.entries(variables).reduce<string[]>(
+      (urls, [name, variable]) => {
+        const enumValues = variable.enum?.map(String);
+        const values = enumValues?.length
+          ? enumValues
+          : [String(variable.default)];
+        return urls.flatMap((url) =>
+          values.map((value) => url.replaceAll(`{${name}}`, value)),
+        );
+      },
+      [server.url],
     );
-
-    return combinations.map((combo) => {
-      let url = server.url;
-      for (let i = 0; i < entries.length; i++) {
-        url = url.replaceAll(`{${entries[i][0]}}`, combo[i]);
-      }
-      return url;
-    });
   });
 }

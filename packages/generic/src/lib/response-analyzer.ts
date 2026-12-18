@@ -16,7 +16,7 @@ import {
   type ResponseItem,
   type ResponseScope,
 } from '@sdk-it/core';
-import type { TypeDeriver } from '@sdk-it/core/deriver.js';
+import { type TypeDeriver, nodeLocation } from '@sdk-it/core/deriver.js';
 import type { ThrowSite } from '@sdk-it/core/thrown.js';
 
 function resolveStatusCode(node: Node) {
@@ -102,11 +102,17 @@ class ProblemDetailsResponder implements ErrorResponder {
       },
       {},
     );
+    const { status } = properties;
+    if (status === undefined) {
+      throw new Error(
+        `ProblemDetailsException ${problem.getText()} sets no status, so its response has no status code. Give the problem details a status, such as status: 404.\n  at ${nodeLocation(thrown) ?? thrown.getSourceFile().fileName}`,
+      );
+    }
     return [
       {
         contentType: 'application/problem+json',
         headers: [],
-        statusCode: properties.status,
+        statusCode: status,
         response: deriver.serializeNode(problem),
       },
     ];

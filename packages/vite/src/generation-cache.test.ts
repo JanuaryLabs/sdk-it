@@ -166,8 +166,10 @@ test('concurrent different specs serialize writes and formatting for one output'
     completed.at(-1),
   );
   const client = await readFile(join(output, 'api', 'example.ts'), 'utf8');
+  const last = completed[2];
+  assert.ok(last !== undefined);
   assert.ok(
-    client.includes(completed[2]),
+    client.includes(last),
     'final client must match the last complete generation',
   );
 });
@@ -237,7 +239,7 @@ void test.each([false, true], (failFirst) =>
         'fulfilled',
       ],
     );
-    if (results[0].status === 'rejected')
+    if (results[0]?.status === 'rejected')
       assert.match(results[0].reason.message, /first formatter failed/);
     await buildWith(alpha, workspace.path);
     assert.deepEqual(

@@ -132,8 +132,8 @@ function processItems(
         );
       }
 
-      paths[operation.path] ??= {};
-      Object.assign(paths[operation.path], {
+      const pathItem = (paths[operation.path] ??= {});
+      Object.assign(pathItem, {
         [operation.method]: {
           tags: parentTags.length ? parentTags : undefined,
           ...operation.operation,

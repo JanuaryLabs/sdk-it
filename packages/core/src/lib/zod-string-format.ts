@@ -21,16 +21,17 @@ type Candidate = [code: string, schema: () => z.ZodString | z.ZodStringFormat];
  * format for several schemas (z.uuid() and z.guid() both write uuid), each
  * with its own pattern.
  */
+// RFC 3339 date-time allows numeric zone offsets, which z.iso.datetime()
+// rejects by default.
+const dateTime: [Candidate, ...Candidate[]] = [
+  ['z.iso.datetime({ offset: true })', () => z.iso.datetime({ offset: true })],
+  ['z.iso.datetime()', () => z.iso.datetime()],
+];
+const url: [Candidate, ...Candidate[]] = [['z.url()', () => z.url()]];
+
 const formats: Record<string, [Candidate, ...Candidate[]]> = {
-  // RFC 3339 date-time allows numeric zone offsets, which z.iso.datetime()
-  // rejects by default.
-  'date-time': [
-    [
-      'z.iso.datetime({ offset: true })',
-      () => z.iso.datetime({ offset: true }),
-    ],
-    ['z.iso.datetime()', () => z.iso.datetime()],
-  ],
+  'date-time': dateTime,
+  datetime: dateTime,
   date: [['z.iso.date()', () => z.iso.date()]],
   time: [
     [`z.string().regex(/${isoTime.source}/)`, () => z.string().regex(isoTime)],
@@ -41,14 +42,13 @@ const formats: Record<string, [Candidate, ...Candidate[]]> = {
     ['z.uuid()', () => z.uuid()],
     ['z.guid()', () => z.guid()],
   ],
-  url: [['z.url()', () => z.url()]],
+  url,
+  uri: url,
   ipv4: [['z.ipv4()', () => z.ipv4()]],
   ipv6: [['z.ipv6()', () => z.ipv6()]],
   cidrv4: [['z.cidrv4()', () => z.cidrv4()]],
   cidrv6: [['z.cidrv6()', () => z.cidrv6()]],
 };
-formats['datetime'] = formats['date-time'];
-formats['uri'] = formats['url'];
 
 /**
  * The zod schema for a string `format` with an optional `pattern`, or
@@ -72,5 +72,9 @@ export function zodStringFormat(
   const own = built.find(
     ({ schema }) => z.toJSONSchema(schema).pattern === pattern,
   );
-  return own ? { ...own, pattern: undefined } : { ...built[0], pattern };
+  if (own) {
+    return { ...own, pattern: undefined };
+  }
+  const [[code, schema]] = candidates;
+  return { code, schema: schema(), pattern };
 }

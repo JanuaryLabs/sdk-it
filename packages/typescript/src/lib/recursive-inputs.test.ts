@@ -113,7 +113,7 @@ test('a generated client validates and sends recursive inputs, a self-referencin
 
   assert.deepEqual(diagnostics, []);
   assert.equal(sent.length, 1);
-  assert.deepEqual(await sent[0].json(), input);
+  assert.deepEqual(await sent[0]?.json(), input);
 });
 
 test('a recursive input may omit a required readOnly property at every depth and must send a required writeOnly one', async () => {

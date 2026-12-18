@@ -181,6 +181,9 @@ async function emitRemote(
   }
   const packResult = execSync('npm pack --pack-destination .', { cwd: path });
   const [tgzName] = packResult.toString().trim().split('\n');
+  if (tgzName === undefined) {
+    throw new Error(`npm pack in ${path} printed no tarball name.`);
+  }
   await publish(manifest, await readFile(join(path, tgzName)), {
     registry,
     defaultTag: 'latest',

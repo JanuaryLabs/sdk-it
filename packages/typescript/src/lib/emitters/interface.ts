@@ -122,7 +122,8 @@ export class TypeScriptEmitter {
   allOf(schemas: (SchemaObject | ReferenceObject)[]): string {
     // For TypeScript we use intersection types for allOf
     const allOfTypes = schemas.map((sub) => this.handle(sub, true));
-    return allOfTypes.length > 1 ? `${allOfTypes.join(' & ')}` : allOfTypes[0];
+    // spec's normalize-schemas drops an empty allOf; an empty one constrains nothing.
+    return allOfTypes.length === 0 ? 'unknown' : allOfTypes.join(' & ');
   }
 
   oneOf(
@@ -153,8 +154,9 @@ export class TypeScriptEmitter {
       seen.add(part);
       oneOfTypes.push(part);
     }
+    // spec's normalize-schemas drops an empty oneOf or anyOf; an empty one constrains nothing.
     return appendOptional(
-      oneOfTypes.length > 1 ? `${oneOfTypes.join(' | ')}` : oneOfTypes[0],
+      oneOfTypes.length === 0 ? 'unknown' : oneOfTypes.join(' | '),
       required,
     );
   }
@@ -255,8 +257,9 @@ export class TypeScriptEmitter {
         ? [schema.type]
         : [];
 
+    const [firstType, ...otherTypes] = types;
     // If no explicit "type", fallback to any
-    if (!types.length) {
+    if (firstType === undefined) {
       // unless properties are defined then assume object
       if ('properties' in schema) {
         return this.object(schema, required);
@@ -265,11 +268,15 @@ export class TypeScriptEmitter {
     }
 
     // Handle union types (multiple types)
-    if (types.length > 1) {
-      const realTypes = types.filter((t) => t !== 'null');
-      if (realTypes.length === 1 && types.includes('null')) {
+    if (otherTypes.length > 0) {
+      const [realType, ...otherRealTypes] = types.filter((t) => t !== 'null');
+      if (
+        realType !== undefined &&
+        otherRealTypes.length === 0 &&
+        types.includes('null')
+      ) {
         // Single real type + "null"
-        const tsType = this.normal(realTypes[0], schema, true);
+        const tsType = this.normal(realType, schema, true);
         return appendOptional(`${tsType} | null`, required);
       }
 
@@ -279,7 +286,7 @@ export class TypeScriptEmitter {
     }
 
     // Single type
-    return this.normal(types[0], schema, required);
+    return this.normal(firstType, schema, required);
   }
 }
 

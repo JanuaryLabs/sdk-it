@@ -94,10 +94,9 @@ ${['/first', '/second'].map((path) => `app.get('${path}', validate(() => ({})), 
         responseAnalyzer,
       });
       for (const path of ['/first', '/second']) {
-        assert.equal(
-          Boolean(spec.paths[path].get?.responses?.['409']),
-          documented,
-        );
+        const pathItem = spec.paths[path];
+        assert.ok(pathItem, `${path} is documented`);
+        assert.equal(Boolean(pathItem.get?.responses?.['409']), documented);
       }
     }),
 );
@@ -190,7 +189,7 @@ app.get('/items', validate((payload) => ({
           responseAnalyzer,
         });
         assert.ok(
-          spec.paths['/items'].get?.responses?.[status],
+          spec.paths['/items']?.get?.responses?.[status],
           `The real HTTP ${status} must be documented`,
         );
         const output = join(workspace.path, 'client');

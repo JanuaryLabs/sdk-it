@@ -30,8 +30,8 @@ export function generateAISDKTools(ir: IR, makeImport: MakeImportFn): string {
       throw new Error(`The IR defines no tag ${entry.tag}`);
     }
 
-    groups[entry.tag] ??= { tools: [], definition: tagDef };
-    groups[entry.tag].tools.push(...createTools(ir, entry, operation));
+    const group = (groups[entry.tag] ??= { tools: [], definition: tagDef });
+    group.tools.push(...createTools(ir, entry, operation));
   });
   const imports = [
     `import { z } from 'zod';`,

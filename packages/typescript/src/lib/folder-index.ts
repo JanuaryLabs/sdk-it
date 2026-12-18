@@ -70,8 +70,10 @@ function folderExports(
   const entries = new Map<string, Entry>();
   for (const path of paths) {
     if (!path.startsWith(prefix)) continue;
-    const [name, ...rest] = path.slice(prefix.length).split('/');
-    entries.set(name, { name, isFolder: rest.length > 0 });
+    const relative = path.slice(prefix.length);
+    const slash = relative.indexOf('/');
+    const name = slash === -1 ? relative : relative.slice(0, slash);
+    entries.set(name, { name, isFolder: slash !== -1 });
   }
   const exports: string[] = [];
   for (const entry of [...entries.values()].sort((a, b) =>

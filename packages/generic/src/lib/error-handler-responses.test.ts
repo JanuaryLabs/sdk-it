@@ -602,7 +602,7 @@ void test.each(
       '{ error: error.message, status: error.status }',
     ],
   ],
-  ([reads, body]) =>
+  ([reads, body]: [string, string]) =>
     test(`an HTTPException whose status is a helper's ContentfulStatusCode parameter fails analyze, naming the throw site and asking for a literal status there${reads}`, async () => {
       await using workspace = await analysisWorkspace('error-handler-status-', {
         'route.ts': helperStatus(body),

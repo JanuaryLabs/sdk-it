@@ -165,8 +165,8 @@ describe('Client options: baseUrl resolution', () => {
     current = 'http://b.example.com';
     await client.request('GET /users', {});
 
-    assert.ok(urls[0].startsWith('http://a.example.com/users'));
-    assert.ok(urls[1].startsWith('http://b.example.com/users'));
+    assert.ok(urls[0]?.startsWith('http://a.example.com/users'));
+    assert.ok(urls[1]?.startsWith('http://b.example.com/users'));
   });
 
   test('baseUrl as async function: awaited', async () => {

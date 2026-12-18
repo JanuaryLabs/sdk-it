@@ -20,7 +20,7 @@ interface SdkTab {
 
 export default function SdksTabs({ tabs }: { tabs: SdkTab[] }) {
   return (
-    <Tabs defaultValue={tabs[0].value} className="w-full">
+    <Tabs defaultValue={firstTab(tabs).value} className="w-full">
       {/* use bg-muted/50 */}
       <TabsList className="bg-background w-full justify-start rounded-none border-b p-0">
         {tabs.map((tab) => (
@@ -47,6 +47,14 @@ export default function SdksTabs({ tabs }: { tabs: SdkTab[] }) {
   );
 }
 
+function firstTab(tabs: SdkTab[]): SdkTab {
+  const [first] = tabs;
+  if (!first) {
+    throw new Error('A tab list needs at least one tab.');
+  }
+  return first;
+}
+
 export const langIconMap: Record<string, ReactNode> = {
   typescript: <BiLogoTypescript size={20} />,
   dart: <BiLogoFlutter size={20} />,
@@ -61,7 +69,9 @@ export function EditorTabs({
   className?: string;
   tabs: SdkTab[];
 }) {
-  const [activeLanguage, setActiveLanguage] = useState(tabs[0].value);
+  const [activeLanguage, setActiveLanguage] = useState(
+    () => firstTab(tabs).value,
+  );
   return (
     <Tabs value={activeLanguage} onValueChange={setActiveLanguage}>
       <ScrollArea>

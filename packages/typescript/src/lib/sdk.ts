@@ -50,8 +50,8 @@ export function toEndpoint(
 ): { schemas: string[] } {
   const schemas: string[] = [];
   specOperation.responses ??= {};
-  const outputs = Object.keys(specOperation.responses).map((status) =>
-    toHttpOutput(status, specOperation.responses[status], modelName, refs),
+  const outputs = Object.entries(specOperation.responses).map(
+    ([status, response]) => toHttpOutput(status, response, modelName, refs),
   );
 
   for (const route of operation.inputs) {

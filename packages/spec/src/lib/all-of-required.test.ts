@@ -93,10 +93,10 @@ test('allOf keeps the required properties of every part', async () => {
   });
   const { Space, Member, Team } = ir.components.schemas;
   assert.ok(!isRef(Space) && !isRef(Member) && !isRef(Team));
-  const owner = Team.properties?.['owner'];
+  const owner = Team?.properties?.['owner'];
   assert.ok(owner && !isRef(owner));
 
-  assert.deepEqual(Space.required?.toSorted(), ['_count', 'id', 'name']);
-  assert.deepEqual(Member.required?.toSorted(), ['createdAt', 'email']);
+  assert.deepEqual(Space?.required?.toSorted(), ['_count', 'id', 'name']);
+  assert.deepEqual(Member?.required?.toSorted(), ['createdAt', 'email']);
   assert.deepEqual(owner.required?.toSorted(), ['email', 'id']);
 });

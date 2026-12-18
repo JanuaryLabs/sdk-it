@@ -37,10 +37,12 @@ test('operation parameters override path parameters with the same location and n
     plugins: [normalizeParameters()],
   });
 
-  const parameters = spec.paths['/users/{userId}'].get?.parameters ?? [];
+  const parameters = spec.paths['/users/{userId}']?.get?.parameters ?? [];
   assert.strictEqual(parameters.length, 1);
+  const [parameter] = parameters;
+  assert.ok(parameter);
   assert.strictEqual(
-    '$ref' in parameters[0] ? undefined : parameters[0].description,
+    '$ref' in parameter ? undefined : parameter.description,
     'Operation override',
   );
 });

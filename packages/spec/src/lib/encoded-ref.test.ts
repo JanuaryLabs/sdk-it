@@ -20,5 +20,7 @@ void test('toIR follows a path item reference that encodes / as ~1', async () =>
 
   const ir = await toIR({ spec });
 
-  assert.deepEqual(Object.keys(ir.paths['/a']), ['get']);
+  const pathItem = ir.paths['/a'];
+  assert.ok(pathItem);
+  assert.deepEqual(Object.keys(pathItem), ['get']);
 });

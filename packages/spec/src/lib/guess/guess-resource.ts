@@ -20,7 +20,7 @@ const HTTP_METHOD_ACTIONS = {
 function extractResourceInfo(path: string): {
   resourceName: string;
   isSingleResource: boolean;
-  resourceHierarchy: string[];
+  group: string;
 } {
   const pathSegments = path.split('/').filter(Boolean);
 
@@ -30,7 +30,7 @@ function extractResourceInfo(path: string): {
     return {
       resourceName: 'root',
       isSingleResource: false,
-      resourceHierarchy: ['root'],
+      group: 'root',
     };
   }
 
@@ -72,16 +72,13 @@ function extractResourceInfo(path: string): {
   return {
     resourceName: cleanResourceName || 'resource',
     isSingleResource,
-    resourceHierarchy: [hierarchicalName],
+    group: hierarchicalName,
   };
 }
 
 function guessOperationName(
   method: Method,
-  {
-    isSingleResource,
-    resourceHierarchy,
-  }: ReturnType<typeof extractResourceInfo>,
+  { isSingleResource, group }: ReturnType<typeof extractResourceInfo>,
 ): { name: string; group: string } {
   const methodAction = HTTP_METHOD_ACTIONS[method];
 
@@ -92,7 +89,7 @@ function guessOperationName(
       : `${method.toLowerCase()}All`;
     return {
       name: camelcase(fallbackAction),
-      group: camelcase(resourceHierarchy[0]),
+      group: camelcase(group),
     };
   }
 
@@ -100,15 +97,9 @@ function guessOperationName(
     ? methodAction.single
     : methodAction.collection;
 
-  // Create more descriptive names for complex paths
-  const operationName =
-    resourceHierarchy.length > 1 && !isSingleResource
-      ? `${actionName} ${resourceHierarchy.slice(-1)[0]}` // e.g., "list activeUsers"
-      : actionName;
-
   return {
-    name: camelcase(operationName),
-    group: camelcase(resourceHierarchy[0]),
+    name: camelcase(actionName),
+    group: camelcase(group),
   };
 }
 

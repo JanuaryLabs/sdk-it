@@ -12,7 +12,7 @@ function schemaForRef(spec: ProcessingDocument, ref: string | undefined) {
   const name = ref.split('/').at(-1);
   assert.ok(name);
   const schema = spec.components.schemas[name];
-  assert.ok(!('$ref' in schema));
+  assert.ok(schema && !('$ref' in schema));
   return schema;
 }
 
@@ -50,10 +50,10 @@ test('request body media types receive independent component schemas', async () 
     plugins: [normalizeRequestBodies()],
   });
 
-  const content = spec.paths['/documents'].post?.requestBody;
+  const content = spec.paths['/documents']?.post?.requestBody;
   assert.ok(content && !('$ref' in content));
-  const jsonSchema = content.content['application/json'].schema;
-  const xmlSchema = content.content['application/xml'].schema;
+  const jsonSchema = content.content['application/json']?.schema;
+  const xmlSchema = content.content['application/xml']?.schema;
   assert.ok(jsonSchema && '$ref' in jsonSchema);
   assert.ok(xmlSchema && '$ref' in xmlSchema);
   assert.notStrictEqual(jsonSchema.$ref, xmlSchema.$ref);
@@ -110,12 +110,12 @@ test('referenced request bodies are isolated per operation', async () => {
     plugins: [normalizeRequestBodies()],
   });
 
-  const firstBody = spec.paths['/first'].post?.requestBody;
-  const secondBody = spec.paths['/second'].post?.requestBody;
+  const firstBody = spec.paths['/first']?.post?.requestBody;
+  const secondBody = spec.paths['/second']?.post?.requestBody;
   assert.ok(firstBody && !('$ref' in firstBody));
   assert.ok(secondBody && !('$ref' in secondBody));
-  const firstSchema = firstBody.content['application/json'].schema;
-  const secondSchema = secondBody.content['application/json'].schema;
+  const firstSchema = firstBody.content['application/json']?.schema;
+  const secondSchema = secondBody.content['application/json']?.schema;
   assert.ok(firstSchema && '$ref' in firstSchema);
   assert.ok(secondSchema && '$ref' in secondSchema);
 
@@ -179,9 +179,9 @@ test('operations without bodies keep security credentials out of input schemas',
     plugins: [normalizeRequestBodies()],
   });
 
-  const requestBody = spec.paths['/users/{id}'].post?.requestBody;
+  const requestBody = spec.paths['/users/{id}']?.post?.requestBody;
   assert.ok(requestBody && !('$ref' in requestBody));
-  const schemaRef = requestBody.content['application/empty'].schema;
+  const schemaRef = requestBody.content['application/empty']?.schema;
   assert.ok(schemaRef && '$ref' in schemaRef);
   assert.deepStrictEqual(schemaForRef(spec, schemaRef.$ref), {
     'x-inputname': 'UpdateUser',
@@ -233,7 +233,7 @@ test('a referenced request body whose schema is already an input schema is inlin
     plugins: [normalizeRequestBodies()],
   });
 
-  assert.deepStrictEqual(spec.paths['/notes'].post?.requestBody, {
+  assert.deepStrictEqual(spec.paths['/notes']?.post?.requestBody, {
     required: true,
     content: {
       'application/json': {

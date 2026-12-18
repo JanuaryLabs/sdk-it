@@ -117,9 +117,9 @@ app.post('/users/:id/profile', validate((payload) => ({
         }
       >;
     } = JSON.parse(JSON.stringify(result1));
-    const profile = paths['/users/{id}/profile'].post;
+    const profile = paths['/users/{id}/profile']?.post;
     assert.deepStrictEqual(
-      profile.parameters.map(({ in: location, name, required }) => [
+      profile?.parameters.map(({ in: location, name, required }) => [
         location,
         name,
         required,
@@ -130,7 +130,7 @@ app.post('/users/:id/profile', validate((payload) => ({
       ],
     );
     assert.deepStrictEqual(
-      profile.requestBody.content['application/json'].schema.properties,
+      profile?.requestBody.content['application/json']?.schema.properties,
       { name: { type: 'string' } },
     );
   });

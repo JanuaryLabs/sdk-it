@@ -465,8 +465,7 @@ function serializeModels(spec: IR, modelName: ModelNamer) {
       `\n${model.doc}`,
       `export type ${model.typeName} = ${model.type};`,
     ];
-    filesMap[model.file] ??= [];
-    filesMap[model.file].push(fileContent.join('\n'));
+    (filesMap[model.file] ??= []).push(fileContent.join('\n'));
   }
 
   for (const [group, contents] of Object.entries(filesMap)) {

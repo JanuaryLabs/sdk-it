@@ -9,24 +9,25 @@ import { responseAnalyzer } from '@sdk-it/hono';
 import { analysisWorkspace, typecheck } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
-const variants: Record<string, Record<string, string>> = {
-  'local interface': {
-    'route.ts': `interface Ticket {
+const variants: Record<string, { 'route.ts': string; [file: string]: string }> =
+  {
+    'local interface': {
+      'route.ts': `interface Ticket {
   id: string;
   createdAt: Date;
 }`,
-  },
-  'interface imported from another module': {
-    'route.ts': `import type { Ticket } from './models.ts';`,
-    'models.ts': `export interface Ticket {
+    },
+    'interface imported from another module': {
+      'route.ts': `import type { Ticket } from './models.ts';`,
+      'models.ts': `export interface Ticket {
   id: string;
   createdAt: Date;
 }
 `,
-  },
-  'Prisma-style payload model imported from a generated client': {
-    'route.ts': `import type { Ticket } from './generated/client.ts';`,
-    'generated/client.ts': `export type $TicketPayload = {
+    },
+    'Prisma-style payload model imported from a generated client': {
+      'route.ts': `import type { Ticket } from './generated/client.ts';`,
+      'generated/client.ts': `export type $TicketPayload = {
   name: 'Ticket';
   objects: {};
   scalars: {
@@ -37,8 +38,8 @@ const variants: Record<string, Record<string, string>> = {
 export type DefaultSelection<P extends { scalars: object }> = P['scalars'];
 export type Ticket = DefaultSelection<$TicketPayload>;
 `,
-  },
-};
+    },
+  };
 
 function route(head: string) {
   return `import { Hono } from 'hono';
@@ -58,7 +59,7 @@ app.get('/tickets/current', validate(() => ({})), (c) => {
 `;
 }
 
-function filesOf(variant: Record<string, string>) {
+function filesOf(variant: { 'route.ts': string; [file: string]: string }) {
   const { 'route.ts': head, ...rest } = variant;
   return { 'route.ts': route(head), ...rest };
 }

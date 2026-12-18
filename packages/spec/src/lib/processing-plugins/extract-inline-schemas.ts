@@ -166,8 +166,14 @@ function extractInlineUnion(
       `No varients found for ${name}. This might be an error in the OpenAPI spec.`,
     );
   }
+  const branches = schema[kind];
   varients.forEach((varient) => {
-    const varientSchema = schema[kind]![varient.position];
+    const varientSchema = branches?.[varient.position];
+    if (!branches || varientSchema === undefined) {
+      throw new Error(
+        `${name}'s ${kind} has no branch at position ${varient.position}.`,
+      );
+    }
     if (isRef(varientSchema)) return;
     const refName = findUniqueSchemaName(
       spec,
@@ -178,7 +184,7 @@ function extractInlineUnion(
     if (varientSchema.type === 'object') {
       spec.components.schemas[refName] = varientSchema;
       extractInlineSchemaComponents(spec, { [refName]: varientSchema });
-      schema[kind]![varient.position] = {
+      branches[varient.position] = {
         $ref: `#/components/schemas/${refName}`,
       };
     } else {

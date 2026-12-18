@@ -140,14 +140,17 @@ void test.each(['generate', 'validate'] as const, (phase) =>
         await rejected;
       }
       await setImmediate();
-      const operation = observed[0].paths['/example'].get;
+      const [document] = observed;
+      assert.ok(document);
+      const operation = document.paths['/example']?.get;
       assert.ok(operation?.responses);
       const response = resolveRef<ResponseObject>(
-        observed[0],
+        document,
         operation.responses['200'],
       );
-      assert.ok(response.content);
-      assert.equal(response.content['application/json'].example, undefined);
+      const media = response.content?.['application/json'];
+      assert.ok(media);
+      assert.equal(media.example, undefined);
       assert.deepEqual(diagnostics, []);
       assert.equal(validations, phase === 'validate' ? 1 : 0);
       assert.equal(nextPluginRan, false);

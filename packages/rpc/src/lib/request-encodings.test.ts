@@ -107,10 +107,10 @@ void test.each(singleBodies, ({ media, schema, input, body }) =>
     await client.request('POST /notes', input());
 
     assert.equal(sent.length, 1);
-    assert.equal(sent[0].method, 'POST');
-    assert.equal(sent[0].url, 'https://api.test/notes');
-    assert.equal(sent[0].headers.get('content-type'), media);
-    assert.equal(await sent[0].text(), body);
+    assert.equal(sent[0]?.method, 'POST');
+    assert.equal(sent[0]?.url, 'https://api.test/notes');
+    assert.equal(sent[0]?.headers.get('content-type'), media);
+    assert.equal(await sent[0]?.text(), body);
   }),
 );
 
@@ -172,15 +172,15 @@ test('rpc sends each encoding of an operation through its own key, the preferred
       ['POST', 'https://api.test/notes', 'application/octet-stream'],
     ],
   );
-  assert.equal(await sent[0].text(), '{"title":"json"}');
-  assert.equal(await sent[1].text(), 'title=form');
-  const form = await sent[2].formData();
-  assert.equal(form.get('title'), 'upload');
-  const file = form.get('file');
+  assert.equal(await sent[0]?.text(), '{"title":"json"}');
+  assert.equal(await sent[1]?.text(), 'title=form');
+  const form = await sent[2]?.formData();
+  assert.equal(form?.get('title'), 'upload');
+  const file = form?.get('file');
   assert.ok(file instanceof Blob);
   assert.equal(await file.text(), 'bytes');
-  assert.equal(await sent[3].text(), 'plain');
-  assert.equal(await sent[4].text(), 'raw');
+  assert.equal(await sent[3]?.text(), 'plain');
+  assert.equal(await sent[4]?.text(), 'raw');
 });
 
 test('rpc agents get a tool for every input a JSON tool call can send, each advertising and sending its own input', async () => {
@@ -192,12 +192,13 @@ test('rpc agents get a tool for every input a JSON tool call can send, each adve
     await specFile(directory.path, notesSpec(everyEncoding)),
     { baseUrl: 'https://api.test', fetch },
   );
+  assert.ok(agents.notes);
   const tools: Record<string, Tool> = agents.notes.tools;
   const call = { toolCallId: 'call-1', messages: [], context: {} };
 
-  await tools.createNote.execute?.({ title: 'json' }, call);
-  await tools.createNoteUrlencoded.execute?.({ title: 'form' }, call);
-  await tools.createNoteText.execute?.({ $body: 'plain' }, call);
+  await tools.createNote?.execute?.({ title: 'json' }, call);
+  await tools.createNoteUrlencoded?.execute?.({ title: 'form' }, call);
+  await tools.createNoteText?.execute?.({ $body: 'plain' }, call);
 
   assert.deepEqual(Object.keys(tools), [
     'createNote',
@@ -253,7 +254,9 @@ test('rpc sends a multipart array of files as one part per file', async () => {
     files: [new Blob(['a']), new Blob(['b'])],
   });
 
-  const files = (await sent[0].formData()).getAll('files');
+  const [request] = sent;
+  assert.ok(request);
+  const files = (await request.formData()).getAll('files');
   assert.deepEqual(
     await Promise.all(
       files.map((file) => (typeof file === 'string' ? file : file.text())),
@@ -275,7 +278,7 @@ test('rpc sends a multipart array of strings as one part per string', async () =
 
   await client.request('POST /notes', { files: [], tags: ['x', 'y'] });
 
-  assert.deepEqual((await sent[0].formData()).getAll('tags'), ['x', 'y']);
+  assert.deepEqual((await sent[0]?.formData())?.getAll('tags'), ['x', 'y']);
 });
 
 test('rpc sends no multipart part for a field the caller leaves out or an empty array', async () => {
@@ -292,8 +295,10 @@ test('rpc sends no multipart part for a field the caller leaves out or an empty 
   await client.request('POST /notes', { files: [new Blob(['a'])] });
   await client.request('POST /notes', { files: [new Blob(['a'])], tags: [] });
 
-  assert.deepEqual([...(await sent[0].formData()).keys()], ['files']);
-  assert.deepEqual([...(await sent[1].formData()).keys()], ['files']);
+  const [first, second] = sent;
+  assert.ok(first && second);
+  assert.deepEqual([...(await first.formData()).keys()], ['files']);
+  assert.deepEqual([...(await second.formData()).keys()], ['files']);
 });
 
 const form: SchemaObject = {
@@ -320,8 +325,8 @@ test('rpc sends no urlencoded entry for a field the caller leaves out, and one e
   await client.request('POST /notes', { title: 't' });
   await client.request('POST /notes', { title: 't', tags: ['x', 'y'] });
 
-  assert.equal(await sent[0].text(), 'title=t');
-  assert.deepEqual(new URLSearchParams(await sent[1].text()).getAll('tags'), [
+  assert.equal(await sent[0]?.text(), 'title=t');
+  assert.deepEqual(new URLSearchParams(await sent[1]?.text()).getAll('tags'), [
     'x',
     'y',
   ]);
@@ -357,7 +362,9 @@ test('rpc sends a query array as one entry per item under its key', async () => 
 
   await client.request('GET /notes', { tags: ['x', 'y'] });
 
-  assert.equal(new URL(sent[0].url).search, '?tags=x&tags=y');
+  const [request] = sent;
+  assert.ok(request);
+  assert.equal(new URL(request.url).search, '?tags=x&tags=y');
 });
 
 test('rpc agents keep every group: a spaced, a digit-leading and an untagged one', async () => {
@@ -401,6 +408,7 @@ test('rpc agents keep every group: a spaced, a digit-leading and an untagged one
     { baseUrl: 'https://api.test', fetch: capture().fetch },
   );
 
+  assert.ok(agents.user_profiles && agents._2fa && agents.billing);
   assert.deepEqual(Object.keys(agents.user_profiles.tools), ['listProfiles']);
   assert.deepEqual(Object.keys(agents._2fa.tools), ['enableTwoFactor']);
   assert.deepEqual(Object.keys(agents.billing.tools), ['listInvoices']);
@@ -462,10 +470,11 @@ test("an rpc agent takes the tag's authored x-name and x-instructions first, els
     { baseUrl: 'https://api.test', fetch: capture().fetch },
   );
 
-  assert.equal(agents.billing.id, "Billing 'Agent'");
-  assert.equal(agents.billing.instructions, 'Handle invoices');
-  assert.equal(agents.notes.id, 'Notes');
-  assert.equal(agents.notes.instructions, 'Use `notes` and ${x}\nthen stop');
+  assert.equal(agents.billing?.id, "Billing 'Agent'");
+  assert.equal(agents.billing?.instructions, 'Handle invoices');
+  assert.equal(agents.notes?.id, 'Notes');
+  assert.equal(agents.notes?.instructions, 'Use `notes` and ${x}\nthen stop');
+  assert.ok(agents.plain);
   assert.deepEqual(Object.keys(agents.plain).sort(), ['id', 'tools']);
-  assert.equal(agents.plain.id, 'plain');
+  assert.equal(agents.plain?.id, 'plain');
 });

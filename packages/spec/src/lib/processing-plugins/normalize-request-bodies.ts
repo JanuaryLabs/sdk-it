@@ -91,8 +91,7 @@ function normalizeRequestBody(
     return normalized;
   }
   const content: OurRequestBodyObject['content'] = {};
-  for (const contentType in requestBody.content) {
-    const mediaType = requestBody.content[contentType];
+  for (const [contentType, mediaType] of Object.entries(requestBody.content)) {
     const inputName = findUniqueSchemaName(spec, operationId, [
       'input',
       'payload',

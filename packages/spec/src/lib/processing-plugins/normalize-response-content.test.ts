@@ -50,11 +50,11 @@ function getResponseArtifacts(
   spec: Awaited<ReturnType<typeof toIR>>,
   contentType: string,
 ) {
-  const response = spec.paths['/text'].get?.responses?.['200'];
+  const response = spec.paths['/text']?.get?.responses?.['200'];
   assert.ok(response);
   const outputName = response['x-response-name'];
   assert.ok(outputName);
-  const schemaRef = response.content[contentType].schema;
+  const schemaRef = response.content[contentType]?.schema;
   const schema = spec.components.schemas[outputName];
   assert.ok(!isRef(schema));
   return { response, outputName, schemaRef, schema };
@@ -76,7 +76,7 @@ describe('response normalization text output', () => {
     });
     assert.deepStrictEqual(
       {
-        type: schema.type,
+        type: schema?.type,
         'x-body': response['x-body'],
       },
       {
@@ -99,7 +99,7 @@ describe('response normalization text output', () => {
     });
     assert.deepStrictEqual(
       {
-        type: schema.type,
+        type: schema?.type,
         'x-body': response['x-body'],
       },
       {
@@ -126,8 +126,8 @@ describe('response normalization text output', () => {
 
     assert.deepStrictEqual(
       {
-        type: schema.type,
-        maxLength: schema.maxLength,
+        type: schema?.type,
+        maxLength: schema?.maxLength,
         'x-body': response['x-body'],
       },
       {
@@ -156,7 +156,7 @@ describe('response normalization text output', () => {
     const { response, schema } = getResponseArtifacts(spec, 'text/plain');
 
     assert.deepStrictEqual(
-      { type: schema.type, 'x-body': response['x-body'] },
+      { type: schema?.type, 'x-body': response['x-body'] },
       { type: 'string', 'x-body': 'text' },
     );
   });
@@ -182,8 +182,8 @@ describe('response normalization binary output', () => {
 
     assert.deepStrictEqual(
       {
-        type: schema.type,
-        format: schema.format,
+        type: schema?.type,
+        format: schema?.format,
         'x-body': response['x-body'],
       },
       {
@@ -201,8 +201,8 @@ describe('response normalization binary output', () => {
 
     assert.deepStrictEqual(
       {
-        type: schema.type,
-        format: schema.format,
+        type: schema?.type,
+        format: schema?.format,
         'x-body': response['x-body'],
       },
       {

@@ -290,8 +290,15 @@ export class PropEmitter {
   /**
    * Handle schemas by resolving references and delegating to appropriate handler
    */
-  public handle(schemaOrRef: SchemaObject | ReferenceObject): string[] {
+  public handle(
+    schemaOrRef: SchemaObject | ReferenceObject,
+  ): [type: string, ...details: string[]] {
     const [type, ...details] = this.#describe(schemaOrRef);
+    if (type === undefined) {
+      throw new Error(
+        `The README has no type line for ${JSON.stringify(schemaOrRef)}.`,
+      );
+    }
     return annotationsOf(schemaOrRef, this.#spec).deprecated
       ? [type, '**Deprecated**', ...details]
       : [type, ...details];
@@ -334,7 +341,8 @@ export class PropEmitter {
       }
     }
 
-    if (types.length === 0) {
+    const [firstType, ...otherTypes] = types;
+    if (firstType === undefined) {
       const lines = ['**Type:** `unknown`'];
       if (schema.description) lines.push(schema.description);
       lines.push(...this.#fixedLines(schema));
@@ -342,8 +350,8 @@ export class PropEmitter {
     }
 
     // Handle single type (potentially nullable)
-    if (types.length === 1) {
-      return this.#normal(types[0], schema, nullable);
+    if (otherTypes.length === 0) {
+      return this.#normal(firstType, schema, nullable);
     }
 
     // Handle union of multiple non-null types (potentially nullable overall)
@@ -377,7 +385,11 @@ export class PropEmitter {
       return lines;
     }
 
-    const [[contentType, mediaType]] = contentEntries;
+    const [entry] = contentEntries;
+    if (!entry) {
+      throw new Error('The request body has no content.');
+    }
+    const [contentType, mediaType] = entry;
     lines.push(`Content Type: \`${contentType}\``);
     if (mediaType.schema) {
       lines.push(...this.handle(mediaType.schema));

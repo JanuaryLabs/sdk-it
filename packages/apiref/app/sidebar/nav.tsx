@@ -92,52 +92,55 @@ export function SidebarItem({ item }: { item: NavItem }) {
           </CollapsibleTrigger>
           <CollapsibleContent>
             <SidebarMenuSub className="mx-2 gap-0">
-              {item.items?.map((subItem) => (
-                <SidebarMenuSubItem key={subItem.title}>
-                  <SidebarMenuSubButton
-                    isActive={activeOperationId === subItem.id}
-                    size="md"
-                    className="h-8 data-active:font-medium"
-                    render={
-                      <NavLink
-                        to={import.meta.env.BASE_URL + subItem.url}
-                        onClick={(e) => {
-                          setActiveGroup(item.id);
-                          setActiveOperationId(subItem.id);
-                          e.preventDefault();
-                          window.history.replaceState(
-                            null,
-                            '',
-                            `${import.meta.env.BASE_URL}${subItem.url}`,
-                          );
-                          const element = document.getElementById(subItem.id);
-                          if (element) {
-                            element.scrollIntoView({
-                              behavior: 'instant',
-                              block: 'start',
-                              inline: 'nearest',
-                            });
-                          }
-                        }}
-                      />
-                    }
-                  >
-                    {subItem.id in operationsMap && (
-                      <Badge
-                        variant={'ghost'}
-                        className="min-w-8 px-0 hover:bg-transparent"
-                      >
-                        <code className="uppercase">
-                          {operationsMap[subItem.id].entry.method === 'delete'
-                            ? 'DEL'
-                            : operationsMap[subItem.id].entry.method}
-                        </code>
-                      </Badge>
-                    )}
-                    <span>{subItem.title}</span>
-                  </SidebarMenuSubButton>
-                </SidebarMenuSubItem>
-              ))}
+              {item.items?.map((subItem) => {
+                const subOperation = operationsMap[subItem.id];
+                return (
+                  <SidebarMenuSubItem key={subItem.title}>
+                    <SidebarMenuSubButton
+                      isActive={activeOperationId === subItem.id}
+                      size="md"
+                      className="h-8 data-active:font-medium"
+                      render={
+                        <NavLink
+                          to={import.meta.env.BASE_URL + subItem.url}
+                          onClick={(e) => {
+                            setActiveGroup(item.id);
+                            setActiveOperationId(subItem.id);
+                            e.preventDefault();
+                            window.history.replaceState(
+                              null,
+                              '',
+                              `${import.meta.env.BASE_URL}${subItem.url}`,
+                            );
+                            const element = document.getElementById(subItem.id);
+                            if (element) {
+                              element.scrollIntoView({
+                                behavior: 'instant',
+                                block: 'start',
+                                inline: 'nearest',
+                              });
+                            }
+                          }}
+                        />
+                      }
+                    >
+                      {subOperation && (
+                        <Badge
+                          variant={'ghost'}
+                          className="min-w-8 px-0 hover:bg-transparent"
+                        >
+                          <code className="uppercase">
+                            {subOperation.entry.method === 'delete'
+                              ? 'DEL'
+                              : subOperation.entry.method}
+                          </code>
+                        </Badge>
+                      )}
+                      <span>{subItem.title}</span>
+                    </SidebarMenuSubButton>
+                  </SidebarMenuSubItem>
+                );
+              })}
             </SidebarMenuSub>
           </CollapsibleContent>
         </>

@@ -62,7 +62,7 @@ app.get('/second', validate(() => ({})), (c) => {
   } = JSON.parse(document);
   for (const path of ['/first', '/second']) {
     assert.deepStrictEqual(
-      documented[path].get.responses[200].content['application/json'].schema
+      documented[path]?.get.responses[200].content['application/json'].schema
         .properties.messages.items,
       { $ref: '#/components/schemas/UIMessage' },
     );

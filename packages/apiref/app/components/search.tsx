@@ -87,6 +87,12 @@ export function SearchCmdk() {
                           {item.items?.map((child) => {
                             const operationId =
                               child.url.split('/').pop() || '';
+                            const operation = operationsMap[operationId];
+                            if (!operation) {
+                              throw new Error(
+                                `The sidebar links ${child.url}, which names no operation.`,
+                              );
+                            }
                             return (
                               <CommandItem
                                 key={child.id}
@@ -120,10 +126,10 @@ export function SearchCmdk() {
                                     className="text-muted-foreground line-clamp-2 flex gap-x-1 px-0 font-mono text-[10px] hover:bg-transparent"
                                   >
                                     <span className="uppercase">
-                                      {operationsMap[operationId].entry.method}
+                                      {operation.entry.method}
                                     </span>
                                     <span className="font-normal">
-                                      {operationsMap[operationId].entry.path}
+                                      {operation.entry.path}
                                     </span>
                                   </Badge>
                                 </div>

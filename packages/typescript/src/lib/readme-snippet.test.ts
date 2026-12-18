@@ -82,8 +82,8 @@ async function readmeOf(spec: OpenAPIObject) {
 }
 
 function typescriptBlocks(readme: string) {
-  return [...readme.matchAll(/```typescript\n([\s\S]*?)```/g)].map(
-    ([, code]) => code,
+  return [...readme.matchAll(/```typescript\n([\s\S]*?)```/g)].flatMap(
+    ([, code]) => (code === undefined ? [] : [code]),
   );
 }
 
@@ -306,6 +306,7 @@ test('the README stream download reads the stream with the Web Streams API', asy
   const [download] = typescriptBlocks(
     section(readme, '### downloadPhoto | _GET /pets/{petId}/photo_'),
   );
+  assert.ok(download);
   assert.match(download, /^for await \(const chunk of stream\) \{$/m);
   assert.doesNotMatch(download, /writeFile|node:/);
 });
@@ -353,6 +354,7 @@ test('the README ParseError example sends an input the client refuses', async (t
   const [example] = typescriptBlocks(readme).filter((code) =>
     code.includes('@ts-expect-error'),
   );
+  assert.ok(example);
   const script = join(workspace.path, 'src', 'parse-error.ts');
   await writeFile(
     script,
@@ -555,6 +557,7 @@ test('the README request snippet gives an optional const property its value', as
     readme.slice(readme.indexOf('### submitIntake')),
   );
 
+  assert.ok(usage);
   assert.match(usage, /^ {2}"flag": false,$/m);
 });
 

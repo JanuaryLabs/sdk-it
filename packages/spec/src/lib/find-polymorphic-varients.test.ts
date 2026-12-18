@@ -640,7 +640,7 @@ describe('findPolymorphicVarients', () => {
       });
       const routeConfig = spec.components.schemas.RouteConfig;
       assert.ok(!isRef(routeConfig));
-      const varients = findVarients(spec, routeConfig.anyOf ?? []);
+      const varients = findVarients(spec, routeConfig?.anyOf ?? []);
 
       assert.deepStrictEqual(varients, [
         {

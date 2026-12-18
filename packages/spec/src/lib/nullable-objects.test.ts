@@ -60,6 +60,7 @@ void test.each(
             },
           },
         });
+        assert.ok(ir.components.schemas.Payload);
         const payload = resolveRef<SchemaObject>(
           ir,
           ir.components.schemas.Payload,

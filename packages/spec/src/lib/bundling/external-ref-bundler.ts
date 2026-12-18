@@ -149,7 +149,7 @@ export class ExternalRefBundler {
 function componentName(reference: Reference, section: string) {
   const candidate =
     lastSegment(reference.fragment) ??
-    lastSegment(reference.location.split('?')[0])?.replace(
+    lastSegment(reference.location.replace(/\?.*$/s, ''))?.replace(
       /\.(json|ya?ml)$/i,
       '',
     );

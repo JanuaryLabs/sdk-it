@@ -257,26 +257,23 @@ export class ZodEmitter {
       this.#references.pop();
     }
   }
-  #toIntersection(schemas: string[]): string {
-    const [left, ...right] = schemas;
-    if (!right.length) {
+  #toIntersection(left: string, right: string[]): string {
+    const [next, ...rest] = right;
+    if (next === undefined) {
       return left;
     }
-    return `z.intersection(${left}, ${this.#toIntersection(right)})`;
+    return `z.intersection(${left}, ${this.#toIntersection(next, rest)})`;
   }
 
   allOf(
     schemas: (SchemaObject | ReferenceObject)[],
     required: boolean,
   ): string {
-    const allOfSchemas = schemas.map((sub) => this.handle(sub, true));
-    if (allOfSchemas.length === 0) {
+    const [first, ...rest] = schemas.map((sub) => this.handle(sub, true));
+    if (first === undefined) {
       return `z.unknown()`;
     }
-    if (allOfSchemas.length === 1) {
-      return `${allOfSchemas[0]}${appendOptional(required)}`;
-    }
-    return `${this.#toIntersection(allOfSchemas)}${appendOptional(required)}`;
+    return `${this.#toIntersection(first, rest)}${appendOptional(required)}`;
   }
 
   anyOf(schema: SchemaObject, required: boolean): string {
@@ -485,8 +482,9 @@ export class ZodEmitter {
         ? [schema.type]
         : [];
 
+    const [firstType] = types;
     // If no explicit "type", fallback to unknown
-    if (!types.length) {
+    if (firstType === undefined) {
       return `z.unknown()${appendOptional(required)}`;
     }
 
@@ -501,11 +499,16 @@ export class ZodEmitter {
     if (types.length > 1) {
       // If it’s exactly one real type plus "null", we can do e.g. `z.string().nullable()`
       const realTypes = types.filter((t) => t !== 'null');
-      if (realTypes.length === 1 && types.includes('null')) {
+      const [realType, ...otherRealTypes] = realTypes;
+      if (
+        realType !== undefined &&
+        otherRealTypes.length === 0 &&
+        types.includes('null')
+      ) {
         // Single real type + "null"
         return this.normal(
-          realTypes[0],
-          { ...schema, type: realTypes[0] },
+          realType,
+          { ...schema, type: realType },
           required,
           true,
         );
@@ -517,7 +520,7 @@ export class ZodEmitter {
       const nullable = realTypes.length < types.length ? '.nullable()' : '';
       return `z.union([${subSchemas.join(', ')}])${nullable}${appendOptional(required)}`;
     }
-    return this.normal(types[0], schema, required, false);
+    return this.normal(firstType, schema, required, false);
   }
 }
 

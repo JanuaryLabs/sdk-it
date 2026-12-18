@@ -39,8 +39,9 @@ const groupSchemasByType = (
     if (isRef(schema)) {
       const referenced = resolveRef<SchemaObject>(spec, schema);
       const [type] = coerceTypes(referenced, false);
-      acc[type] ??= [];
-      acc[type].push({ schema: referenced, position: index });
+      if (type !== undefined) {
+        (acc[type] ??= []).push({ schema: referenced, position: index });
+      }
       return acc;
     }
 
@@ -85,8 +86,9 @@ const groupSchemasByType = (
     }
 
     const [type] = coerceTypes(schema, false);
-    acc[type] ??= [];
-    acc[type].push({ schema, position: index });
+    if (type !== undefined) {
+      (acc[type] ??= []).push({ schema, position: index });
+    }
     return acc;
   }, {});
 
@@ -359,9 +361,10 @@ export function findPolymorphicVarients(
 ): Varient[] {
   const varients = findVarients(spec, schemas);
   // prepend '-' to prevent key sortings
-  return Object.values(groupBy(varients, (it) => '-' + it.position)).map(
+  return Object.values(groupBy(varients, (it) => '-' + it.position)).flatMap(
     (group) => {
-      return (group ?? [])[0];
+      const first = group?.[0];
+      return first ? [first] : [];
     },
   );
 }

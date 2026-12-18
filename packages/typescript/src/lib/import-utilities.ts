@@ -4,19 +4,15 @@ export function mergeImports(...imports: Import[]): Import[] {
   const merged: Record<string, Import> = {};
 
   for (const it of imports) {
-    merged[it.moduleSpecifier] = merged[it.moduleSpecifier] ?? {
+    const target = (merged[it.moduleSpecifier] ??= {
       moduleSpecifier: it.moduleSpecifier,
       defaultImport: it.defaultImport,
       namespaceImport: it.namespaceImport,
       namedImports: [],
-    };
+    });
     for (const named of it.namedImports) {
-      if (
-        !merged[it.moduleSpecifier].namedImports.some(
-          (x) => x.name === named.name,
-        )
-      ) {
-        merged[it.moduleSpecifier].namedImports.push(named);
+      if (!target.namedImports.some((x) => x.name === named.name)) {
+        target.namedImports.push(named);
       }
     }
   }

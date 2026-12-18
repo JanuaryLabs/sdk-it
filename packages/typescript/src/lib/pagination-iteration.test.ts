@@ -84,7 +84,7 @@ void test.each(
         },
       };
       const ir = await toIR({ spec });
-      assert.equal(ir.paths['/items'].get?.['x-pagination']?.type, type);
+      assert.equal(ir.paths['/items']?.get?.['x-pagination']?.type, type);
       await generate(spec, {
         output: workspace.path,
         name: 'Paged',

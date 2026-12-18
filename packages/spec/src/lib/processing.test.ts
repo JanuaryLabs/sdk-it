@@ -221,8 +221,10 @@ test('the default pipeline normalizes operations, responses, and schema order', 
     spec: createNormalizationSpec(),
   });
 
-  const operation = spec.paths['/users/{id}'].get;
+  const operation = spec.paths['/users/{id}']?.get;
   assert.ok(operation);
+  const user = spec.components.schemas.User;
+  assert.ok(user);
   assert.deepStrictEqual(
     {
       operationId: operation.operationId,
@@ -232,9 +234,7 @@ test('the default pipeline normalizes operations, responses, and schema order', 
       hasSuccessResponse: '200' in (operation.responses ?? {}),
       schemas: Object.keys(spec.components.schemas),
       userProperties: Object.keys(
-        'properties' in spec.components.schemas.User
-          ? (spec.components.schemas.User.properties ?? {})
-          : {},
+        'properties' in user ? (user.properties ?? {}) : {},
       ),
     },
     {
@@ -393,7 +393,7 @@ test('example enrichment preserves authored examples and rejects invalid generat
     ],
   });
 
-  const post = spec.paths['/users'].post;
+  const post = spec.paths['/users']?.post;
   assert.ok(post?.responses);
   const responses = post.responses;
   const example = (statusCode: string) => {

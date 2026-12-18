@@ -203,13 +203,14 @@ export function getItemsName(
   }
 
   // Heuristic 0: No array properties at all.
-  if (arrayPropertyNames.length === 0) {
+  const [firstArrayProperty, ...otherArrayProperties] = arrayPropertyNames;
+  if (firstArrayProperty === undefined) {
     return null;
   }
 
   // Heuristic 1: Exactly one array property. This is the strongest signal.
-  if (arrayPropertyNames.length === 1) {
-    return arrayPropertyNames[0];
+  if (otherArrayProperties.length === 0) {
+    return firstArrayProperty;
   }
 
   // Multiple array properties exist. Apply ranked heuristics:
@@ -275,13 +276,12 @@ export function getItemsName(
   // Heuristic 7: Fallback - If no keywords or clear plurals,
   // and multiple arrays exist, return the first array property encountered.
   // This ensures we always return a name if arrays are present.
-  return arrayPropertyNames[0];
+  return firstArrayProperty;
 }
 
 function guess(properties: Record<string, SchemaObject | ReferenceObject>) {
   const booleanPropertyNames: string[] = [];
-  for (const propName in properties) {
-    const propSchema = properties[propName];
+  for (const [propName, propSchema] of Object.entries(properties)) {
     if (isRef(propSchema)) {
       continue;
     }
@@ -377,8 +377,7 @@ export function getHasMoreName(
   if (rootGuess) {
     return rootGuess;
   }
-  for (const propName in properties) {
-    const propSchema = properties[propName];
+  for (const [propName, propSchema] of Object.entries(properties)) {
     if (
       !isRef(propSchema) &&
       propSchema.type === 'object' &&

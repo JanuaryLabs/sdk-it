@@ -50,8 +50,8 @@ export function operationFragments(config: {
   const endpoints: Record<string, string[]> = {};
 
   forEachOperation(config.spec, (entry, operation) => {
-    groups[entry.tag] ??= [];
-    endpoints[entry.tag] ??= [];
+    const group = (groups[entry.tag] ??= []);
+    const tagEndpoints = (endpoints[entry.tag] ??= []);
     const endpoint = `${entry.method.toUpperCase()} ${entry.path}`;
     const route: Operation = {
       method: entry.method,
@@ -64,7 +64,7 @@ export function operationFragments(config: {
         input,
       })),
     };
-    endpoints[entry.tag].push(
+    tagEndpoints.push(
       ...toEndpoint(
         entry.tag,
         operation,
@@ -73,7 +73,7 @@ export function operationFragments(config: {
         config.endpointRefs,
       ).schemas,
     );
-    groups[entry.tag].push(route);
+    group.push(route);
   });
   return { groups, commonZod, endpoints };
 }

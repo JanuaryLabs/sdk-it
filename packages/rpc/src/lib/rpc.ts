@@ -303,7 +303,7 @@ export async function toAgents(
       throw new Error(`The IR defines no tag ${entry.tag}`);
     }
 
-    groups[entry.tag] ??= { tools: {}, definition: tagDef };
+    const group = (groups[entry.tag] ??= { tools: {}, definition: tagDef });
     const endpoint = `${entry.method.toUpperCase()} ${entry.path}`;
     const toolInfo = operation['x-tool'];
 
@@ -318,7 +318,7 @@ export async function toAgents(
           continue;
         }
         const key = inputEndpoint(endpoint, sent);
-        groups[entry.tag].tools[inputName(name, sent)] = tool({
+        group.tools[inputName(name, sent)] = tool({
           type: 'function',
           description:
             toolInfo?.description || operation.description || operation.summary,

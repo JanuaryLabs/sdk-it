@@ -191,10 +191,10 @@ void test.each(
 
       assert.deepEqual(diagnostics, []);
       assert.equal(sent.length, 1);
-      assert.equal(sent[0].method, 'POST');
-      assert.equal(sent[0].url, 'https://api.test/notes');
-      assert.equal(sent[0].headers.get('content-type'), media);
-      assert.equal(await sent[0].text(), body);
+      assert.equal(sent[0]?.method, 'POST');
+      assert.equal(sent[0]?.url, 'https://api.test/notes');
+      assert.equal(sent[0]?.headers.get('content-type'), media);
+      assert.equal(await sent[0]?.text(), body);
     }),
 );
 
@@ -240,10 +240,13 @@ void client.request('PUT /files/{id}', { $body: new Blob(['bytes']) });`,
 
   assert.deepEqual(diagnostics, []);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].method, 'PUT');
-  assert.equal(sent[0].url, 'https://api.test/files/f1');
-  assert.equal(sent[0].headers.get('content-type'), 'application/octet-stream');
-  assert.equal(await sent[0].text(), 'bytes');
+  assert.equal(sent[0]?.method, 'PUT');
+  assert.equal(sent[0]?.url, 'https://api.test/files/f1');
+  assert.equal(
+    sent[0]?.headers.get('content-type'),
+    'application/octet-stream',
+  );
+  assert.equal(await sent[0]?.text(), 'bytes');
 });
 
 const everyEncoding = {
@@ -298,15 +301,15 @@ test('an operation that accepts several encodings sends each through its own key
       ['POST', 'https://api.test/notes', 'application/octet-stream'],
     ],
   );
-  assert.equal(await sent[0].text(), '{"title":"json"}');
-  assert.equal(await sent[1].text(), 'title=form');
-  const form = await sent[2].formData();
-  assert.equal(form.get('title'), 'upload');
-  const file = form.get('file');
+  assert.equal(await sent[0]?.text(), '{"title":"json"}');
+  assert.equal(await sent[1]?.text(), 'title=form');
+  const form = await sent[2]?.formData();
+  assert.equal(form?.get('title'), 'upload');
+  const file = form?.get('file');
   assert.ok(file instanceof Blob);
   assert.equal(await file.text(), 'bytes');
-  assert.equal(await sent[3].text(), 'plain');
-  assert.equal(await sent[4].text(), 'raw');
+  assert.equal(await sent[3]?.text(), 'plain');
+  assert.equal(await sent[4]?.text(), 'raw');
 });
 
 test('an operation with several encodings has exactly one key per encoding, each typed by its own input', async () => {
@@ -479,7 +482,9 @@ void client.request('POST /notes', { files: new Blob(['a']) });`,
   });
 
   assert.deepEqual(diagnostics, []);
-  const files = (await sent[0].formData()).getAll('files');
+  const [request] = sent;
+  assert.ok(request);
+  const files = (await request.formData()).getAll('files');
   assert.deepEqual(
     await Promise.all(
       files.map((file) => (typeof file === 'string' ? file : file.text())),
@@ -499,7 +504,7 @@ test('a multipart array of strings reaches the server as one part per string', a
   await client.request('POST /notes', { files: [], tags: ['x', 'y'] });
 
   assert.deepEqual(diagnostics, []);
-  assert.deepEqual((await sent[0].formData()).getAll('tags'), ['x', 'y']);
+  assert.deepEqual((await sent[0]?.formData())?.getAll('tags'), ['x', 'y']);
 });
 
 test('a multipart field the caller leaves out sends no part', async () => {
@@ -513,7 +518,9 @@ test('a multipart field the caller leaves out sends no part', async () => {
   await client.request('POST /notes', { files: [new Blob(['a'])] });
 
   assert.deepEqual(diagnostics, []);
-  const form = await sent[0].formData();
+  const [request] = sent;
+  assert.ok(request);
+  const form = await request.formData();
   assert.deepEqual([...form.keys()], ['files']);
 });
 
@@ -531,7 +538,9 @@ test('an empty multipart array sends no part', async () => {
   });
 
   assert.deepEqual(diagnostics, []);
-  const form = await sent[0].formData();
+  const [request] = sent;
+  assert.ok(request);
+  const form = await request.formData();
   assert.deepEqual([...form.keys()], ['files']);
 });
 
@@ -558,7 +567,7 @@ test('a urlencoded field the caller leaves out sends no entry', async () => {
   await client.request('POST /notes', { title: 't' });
 
   assert.deepEqual(diagnostics, []);
-  assert.equal(await sent[0].text(), 'title=t');
+  assert.equal(await sent[0]?.text(), 'title=t');
 });
 
 test('a urlencoded array sends one entry per item under its key', async () => {
@@ -572,7 +581,7 @@ test('a urlencoded array sends one entry per item under its key', async () => {
   await client.request('POST /notes', { title: 't', tags: ['x', 'y'] });
 
   assert.deepEqual(diagnostics, []);
-  assert.deepEqual(new URLSearchParams(await sent[0].text()).getAll('tags'), [
+  assert.deepEqual(new URLSearchParams(await sent[0]?.text()).getAll('tags'), [
     'x',
     'y',
   ]);
@@ -609,7 +618,9 @@ test('a query array sends one entry per item under its key', async () => {
   await client.request('GET /notes', { tags: ['x', 'y'] });
 
   assert.deepEqual(diagnostics, []);
-  assert.equal(new URL(sent[0].url).search, '?tags=x&tags=y');
+  const [request] = sent;
+  assert.ok(request);
+  assert.equal(new URL(request.url).search, '?tags=x&tags=y');
 });
 
 test('a generated OpenAI Agents tool sends a call whose optional fields the model leaves null without those fields, and advertises them as required and nullable', async () => {
@@ -624,6 +635,7 @@ test('a generated OpenAI Agents tool sends a call whose optional fields the mode
     parameters: { required: string[]; properties: Record<string, unknown> };
     invoke: (context: unknown, input: string) => Promise<unknown>;
   }[] = agents.notes;
+  assert.ok(createNote);
 
   await createNote.invoke(
     { context: { client } },

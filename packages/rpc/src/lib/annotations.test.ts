@@ -183,8 +183,9 @@ test('an agent tool advertises each property annotation, inline and beside a $re
   const agents = await toAgents(specPath, {
     baseUrl: 'https://api.example.com',
   });
-  const advertised = await asSchema(agents.orders.tools.createOrder.inputSchema)
-    .jsonSchema;
+  const createOrder = agents.orders?.tools.createOrder;
+  assert.ok(createOrder);
+  const advertised = await asSchema(createOrder.inputSchema).jsonSchema;
 
   assert.deepEqual(advertised.properties, {
     note: {

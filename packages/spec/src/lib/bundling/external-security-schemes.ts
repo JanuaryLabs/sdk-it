@@ -74,8 +74,11 @@ export class ExternalSecuritySchemes {
 
     for (const requirement of requirements) {
       for (const [uri, name] of registered) {
-        if (Object.hasOwn(requirement, uri)) {
-          requirement[name] = requirement[uri];
+        const scopes = Object.hasOwn(requirement, uri)
+          ? requirement[uri]
+          : undefined;
+        if (scopes !== undefined) {
+          requirement[name] = scopes;
           delete requirement[uri];
         }
       }
@@ -139,7 +142,7 @@ function schemeName(uri: string) {
   const reference = new Reference(uri);
   const candidate =
     lastSegment(reference.fragment) ??
-    lastSegment(reference.location.split('?')[0])?.replace(
+    lastSegment(reference.location.replace(/\?.*$/s, ''))?.replace(
       /\.(json|ya?ml)$/i,
       '',
     );

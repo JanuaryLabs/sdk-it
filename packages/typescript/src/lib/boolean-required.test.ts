@@ -112,8 +112,8 @@ void client.request('PUT /profiles/{id}/avatar', { id: 'p1', $body: new Blob(['j
   assert.ok(files.includes(consumer));
   assert.deepEqual(diagnostics, []);
   assert.equal(sent.length, 2);
-  assert.equal(await sent[0].text(), '{"name":"Ada"}');
-  assert.equal(sent[1].url, 'https://api.test/profiles/p1/avatar');
-  assert.equal(sent[1].headers.get('content-type'), 'image/jpeg');
-  assert.equal(await sent[1].text(), 'jpg');
+  assert.equal(await sent[0]?.text(), '{"name":"Ada"}');
+  assert.equal(sent[1]?.url, 'https://api.test/profiles/p1/avatar');
+  assert.equal(sent[1]?.headers.get('content-type'), 'image/jpeg');
+  assert.equal(await sent[1]?.text(), 'jpg');
 });

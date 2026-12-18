@@ -145,6 +145,7 @@ describe('hono validator: body validation', () => {
     assert.ok(Array.isArray(body.cause.errors.name));
     assert.equal(body.cause.errors.name.length, 1);
     const entry = body.cause.errors.name[0];
+    assert.ok(entry);
     assert.equal(entry.code, 'invalid_type');
     assert.equal(entry.path, 'name');
     assert.equal(typeof entry.message, 'string');
@@ -160,7 +161,8 @@ describe('hono validator: body validation', () => {
     const body: {
       cause: ValidationCause;
     } = await res.json();
-    const entry = body.cause.errors.name[0];
+    const entry = body.cause.errors.name?.[0];
+    assert.ok(entry);
     assert.deepStrictEqual(Object.keys(entry).sort(), [
       'code',
       'message',
@@ -177,7 +179,8 @@ describe('hono validator: body validation', () => {
     const res = await postJson(app, { age: 'not-a-number' });
     assert.equal(res.status, 400);
     const body: { cause: ValidationCause } = await res.json();
-    const entry = body.cause.errors.age[0];
+    const entry = body.cause.errors.age?.[0];
+    assert.ok(entry);
     assert.equal(entry.code, 'invalid_type');
     assert.equal(entry.path, 'age');
   });
@@ -194,6 +197,7 @@ describe('hono validator: body validation', () => {
     assert.ok(Array.isArray(body.cause.errors.sort));
     assert.equal(body.cause.errors.sort.length, 1);
     const entry = body.cause.errors.sort[0];
+    assert.ok(entry);
     assert.equal(entry.path, 'sort');
     assert.ok(
       entry.code === 'invalid_value',
@@ -212,7 +216,8 @@ describe('hono validator: body validation', () => {
     const res = await postJson(app, { profile: {} });
     assert.equal(res.status, 400);
     const body: { cause: ValidationCause } = await res.json();
-    const entry = body.cause.errors.profile[0];
+    const entry = body.cause.errors.profile?.[0];
+    assert.ok(entry);
     assert.equal(entry.path, 'profile.email');
     assert.equal(entry.code, 'invalid_type');
   });
@@ -229,8 +234,8 @@ describe('hono validator: body validation', () => {
     const body: { cause: ValidationCause } = await res.json();
     assert.ok(body.cause.errors.name, 'name has errors');
     assert.ok(body.cause.errors.age, 'age has errors');
-    assert.equal(body.cause.errors.name[0].code, 'invalid_type');
-    assert.equal(body.cause.errors.age[0].code, 'invalid_type');
+    assert.equal(body.cause.errors.name[0]?.code, 'invalid_type');
+    assert.equal(body.cause.errors.age[0]?.code, 'invalid_type');
   });
 
   test('parse success passes data through and runs handler', async () => {
@@ -407,8 +412,8 @@ describe('hono validator: content-type handling', () => {
     assert.equal(res.status, 400);
     const body: { cause: ValidationCause } = await res.json();
     assert.ok(body.cause.errors.name, 'name field error present');
-    assert.equal(body.cause.errors.name[0].code, 'invalid_type');
-    assert.equal(body.cause.errors.name[0].path, 'name');
+    assert.equal(body.cause.errors.name[0]?.code, 'invalid_type');
+    assert.equal(body.cause.errors.name[0]?.path, 'name');
   });
 });
 
@@ -606,8 +611,8 @@ describe('hono validator: canonical request handling', () => {
     assert.equal(body.cause.code, 'api/validation-failed');
     assert.deepEqual(body.cause.errors, {});
     assert.equal(body.cause.formErrors.length, 1);
-    assert.equal(body.cause.formErrors[0].code, 'invalid_union');
-    assert.equal(body.cause.formErrors[0].path, '');
+    assert.equal(body.cause.formErrors[0]?.code, 'invalid_union');
+    assert.equal(body.cause.formErrors[0]?.path, '');
   });
 
   test('schemas observe closure changes on each request', async () => {
@@ -691,7 +696,7 @@ describe('hono validator: canonical request handling', () => {
     });
     assert.equal(response.status, 400);
     const body: { cause: ValidationCause } = await response.json();
-    assert.equal(body.cause.errors.name[0].code, 'invalid_type');
+    assert.equal(body.cause.errors.name?.[0]?.code, 'invalid_type');
   });
 
   test('a bracket-suffixed form field remains an array even with one value', async () => {

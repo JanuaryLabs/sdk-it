@@ -84,12 +84,12 @@ export function determineGenericTag(
   );
 
   // --- Heuristic 1: Last non-'@' path segment ---
-  for (let i = potentialCandidates.length - 1; i >= 0; i--) {
-    const segment = potentialCandidates[i];
-    if (!segment.startsWith('@')) {
-      // Sanitize just before returning
-      return sanitizeTag(camelcase(segment));
-    }
+  const lastSegment = potentialCandidates.findLast(
+    (segment) => !segment.startsWith('@'),
+  );
+  if (lastSegment !== undefined) {
+    // Sanitize just before returning
+    return sanitizeTag(camelcase(lastSegment));
   }
 
   const canFallbackToPathSegment = potentialCandidates.length > 0;
@@ -106,6 +106,7 @@ export function determineGenericTag(
       .split(/[_-\s]+/);
 
     const validParts = parts.filter(Boolean);
+    const [firstPart] = validParts;
 
     // Quick skip: If opId is just a verb and we can use Heuristic 3, prefer that.
     if (
@@ -116,8 +117,7 @@ export function determineGenericTag(
       // Proceed directly to Heuristic 3
     }
     // Only process if there are valid parts and the quick skip didn't happen
-    else if (validParts.length > 0) {
-      const firstPart = validParts[0];
+    else if (firstPart !== undefined) {
       const isFirstPartVerb = commonVerbs.has(firstPart);
 
       // Case 2a: Starts with verb, has following parts
@@ -126,7 +126,7 @@ export function determineGenericTag(
         let nextPartStartIndex = -1;
         if (operationId.length > verbPrefixLength) {
           // Simplified check for next part start
-          const charAfterPrefix = operationId[verbPrefixLength];
+          const charAfterPrefix = operationId.charAt(verbPrefixLength);
           if (charAfterPrefix >= 'A' && charAfterPrefix <= 'Z') {
             nextPartStartIndex = verbPrefixLength;
           } else if (charAfterPrefix >= '0' && charAfterPrefix <= '9') {
@@ -213,8 +213,9 @@ export function determineGenericTag(
   } // End if(operationId)
 
   // --- Heuristic 3: First path segment (stripping '@') ---
-  if (potentialCandidates.length > 0) {
-    let firstCandidate = potentialCandidates[0];
+  const [leadingCandidate] = potentialCandidates;
+  if (leadingCandidate !== undefined) {
+    let firstCandidate = leadingCandidate;
     if (firstCandidate.startsWith('@')) {
       firstCandidate = firstCandidate.substring(1);
     }

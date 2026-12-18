@@ -104,5 +104,5 @@ test('rpc validates and sends recursive inputs, a self-referencing one and two t
   );
 
   assert.equal(sent.length, 1);
-  assert.deepEqual(await sent[0].json(), input);
+  assert.deepEqual(await sent[0]?.json(), input);
 });

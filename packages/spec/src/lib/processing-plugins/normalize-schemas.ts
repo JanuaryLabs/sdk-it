@@ -48,6 +48,12 @@ function normalizeSchemaObjects(
   for (const schema of schemas) {
     if (isRef(schema)) continue;
 
+    // JSON Schema requires allOf, anyOf and oneOf to be non-empty; an empty
+    // one constrains nothing, so every host reads the schema without it.
+    for (const keyword of ['allOf', 'anyOf', 'oneOf'] as const) {
+      if (schema[keyword]?.length === 0) delete schema[keyword];
+    }
+
     // JSON Schema lists required names on the parent object. An OAS 3.0 style
     // `required: true` on a property moves there; any other non-array
     // `required` (a boolean on the schema itself) says nothing and goes.
@@ -88,6 +94,14 @@ function normalizeSchemaObjects(
       normalizeSchemaObjects(
         spec,
         Object.values(schema['x-properties']),
+        beneath(path),
+      );
+    }
+
+    if (typeof schema.additionalProperties === 'object') {
+      normalizeSchemaObjects(
+        spec,
+        [schema.additionalProperties],
         beneath(path),
       );
     }

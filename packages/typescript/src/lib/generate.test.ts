@@ -620,7 +620,7 @@ describe('generate — discriminated input unions', () => {
         components: {
           schemas: Object.fromEntries(
             ['system', 'user'].map((role) => [
-              `${role[0].toUpperCase()}${role.slice(1)}Message`,
+              `${role.charAt(0).toUpperCase()}${role.slice(1)}Message`,
               {
                 type: 'object',
                 properties: {
@@ -1470,6 +1470,8 @@ describe('generate — client initialization', () => {
     const clientBlocks: Array<string | undefined> = [];
 
     for (const [index, servers] of serverSets.entries()) {
+      const directory = directories[index];
+      assert.ok(directory);
       await generate(
         {
           openapi: '3.1.0',
@@ -1478,16 +1480,13 @@ describe('generate — client initialization', () => {
           paths: {},
         },
         {
-          output: directories[index].path,
+          output: directory.path,
           name: 'Demo',
           packageName: '@acme/sdk',
           readme: true,
         },
       );
-      const readme = readFileSync(
-        join(directories[index].path, 'README.md'),
-        'utf8',
-      );
+      const readme = readFileSync(join(directory.path, 'README.md'), 'utf8');
       clientBlocks.push(
         readme.match(
           /import \{ demo \} from [^;]*;|const demo = createDemo\([\s\S]*?\);/,

@@ -340,8 +340,8 @@ export { pages };
   });
 
   assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics));
-  assert.equal(diagnostics[0].file, join(workspace.path, 'wrong.ts'));
-  assert.match(diagnostics[0].message, /'__Page<ListPages, Page>'/);
+  assert.equal(diagnostics[0]?.file, join(workspace.path, 'wrong.ts'));
+  assert.match(diagnostics[0]?.message, /'__Page<ListPages, Page>'/);
   assert.deepEqual(
     result,
     Object.fromEntries(
@@ -487,6 +487,7 @@ void test('the one module exports exactly what the SDK root exports, for a secur
       join(workspace.path, 'sdk/index.ts'),
     ]);
 
+    assert.ok(moduleExports, variant);
     assert.deepEqual(moduleExports, sdkExports, variant);
     for (const name of [...always, ...present]) {
       assert.ok(moduleExports.includes(name), `${variant}: ${name}`);
@@ -833,8 +834,10 @@ export { page };
 
   const { diagnostics } = typecheck(workspace.tsconfig);
 
-  assert.equal(diagnostics.length, 1);
-  assert.match(diagnostics[0].message, /'Page<\w+, Pet>'/);
+  const [diagnostic, ...others] = diagnostics;
+  assert.ok(diagnostic);
+  assert.equal(others.length, 0);
+  assert.match(diagnostic.message, /'Page<\w+, Pet>'/);
 });
 
 void test('the one module sends a multipart upload with its Blob, reads an attachment as a Blob and a stream as a ReadableStream, and types an event stream', async () => {

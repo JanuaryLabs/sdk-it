@@ -87,11 +87,11 @@ function removeSpecialCharsBeforeDigits(value: string): string {
  * joinSkipDigits(['foo', '123', 'bar'], '-') // 'foo-123bar'
  */
 export function joinSkipDigits(arr: string[], separator: string): string {
-  if (arr.length === 0) return '';
+  const [first, ...rest] = arr;
+  if (first === undefined) return '';
 
-  let result = arr[0];
-  for (let i = 1; i < arr.length; i++) {
-    const el = arr[i];
+  let result = first;
+  for (const el of rest) {
     // If this element is digits-only, append it directly
     if (/^\d+$/.test(el)) {
       result += el;
@@ -116,12 +116,9 @@ export function exclude<T>(list: T[], exclude: T[]): T[] {
  * sortObjectKeys({ z: 1, a: 2, m: 3 }) // { a: 2, m: 3, z: 1 }
  */
 export function sortObjectKeys<V>(obj: Record<string, V>): Record<string, V> {
-  const sorted: Record<string, V> = {};
-  const keys = Object.keys(obj).toSorted();
-  for (const key of keys) {
-    sorted[key] = obj[key];
-  }
-  return sorted;
+  return Object.fromEntries(
+    Object.entries(obj).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
 }
 
 /**

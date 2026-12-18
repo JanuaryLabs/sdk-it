@@ -157,5 +157,6 @@ void test('rpc agents get no tool for an input whose tuple holds a file', async 
   });
 
   // Assert
+  assert.ok(agents.pairs);
   assert.deepEqual(Object.keys(agents.pairs.tools), ['pair']);
 });

@@ -64,7 +64,7 @@ app.get('/annotated', validate(() => ({})), (c) => {
   } = JSON.parse(JSON.stringify({ paths }));
   for (const path of ['/satisfied', '/annotated']) {
     assert.deepStrictEqual(
-      documented[path].get.responses[200].content['application/json'].schema
+      documented[path]?.get.responses[200].content['application/json'].schema
         .properties.messages.items,
       { $ref: '#/components/schemas/JsonObject' },
     );

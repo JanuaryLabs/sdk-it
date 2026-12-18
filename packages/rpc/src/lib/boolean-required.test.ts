@@ -86,8 +86,8 @@ test('rpc builds a client for a schema whose required is a boolean: a required p
   });
 
   assert.equal(sent.length, 2);
-  assert.equal(await sent[0].text(), '{"name":"Ada"}');
-  assert.equal(sent[1].url, 'https://api.test/profiles/p1/avatar');
-  assert.equal(sent[1].headers.get('content-type'), 'image/jpeg');
-  assert.equal(await sent[1].text(), 'jpg');
+  assert.equal(await sent[0]?.text(), '{"name":"Ada"}');
+  assert.equal(sent[1]?.url, 'https://api.test/profiles/p1/avatar');
+  assert.equal(sent[1]?.headers.get('content-type'), 'image/jpeg');
+  assert.equal(await sent[1]?.text(), 'jpg');
 });
