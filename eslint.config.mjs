@@ -2,7 +2,6 @@ import nx from '@nx/eslint-plugin';
 import zukhruf from '@zukhruf/eslint';
 import modernNode from '@zukhruf/eslint/modern-node';
 import { manifest, moduleBoundaries } from '@zukhruf/eslint/nx';
-import { createNodeResolver } from 'eslint-plugin-import-x';
 import { defineConfig } from 'eslint/config';
 
 const typescriptMessage =
@@ -57,38 +56,13 @@ export const sharedConfig = [
   ...zukhruf.configs['github-actions'],
   ...manifest.configs.recommended,
   {
-    // A relative import names the .ts or .tsx file, as Node.js and tsc's
-    // rewriteRelativeImportExtensions read it. zukhruf's base (0.8.667) warns
-    // on ./x.js; this entry makes it an error until base does (#9353, #9354).
-    // The resolver maps ./x.js to x.ts, so --fix rewrites it. A package
-    // subpath (@sdk-it/core/program.js) names a dist file and keeps .js.
+    // @zukhruf/eslint base (0.8.667) makes a relative import in TypeScript
+    // name the .ts file, with its resolver and --fix, as a warning (ADR 0024);
+    // sdk-it holds it at error until base does (#9353, #9354). A severity
+    // alone keeps base's options.
     name: 'sdk-it/relative-imports-name-the-ts-file',
     files: ['**/*.ts', '**/*.tsx'],
-    settings: {
-      'import-x/resolver-next': [
-        createNodeResolver({
-          extensions: ['.ts', '.tsx', '.js', '.mjs', '.json'],
-          extensionAlias: { '.js': ['.ts', '.tsx', '.js'] },
-        }),
-      ],
-    },
-    rules: {
-      'import-x/extensions': [
-        'error',
-        'ignorePackages',
-        {
-          checkTypeImports: true,
-          fix: true,
-          pattern: { js: 'never', ts: 'always', tsx: 'always' },
-          pathGroupOverrides: [
-            { pattern: '#*', action: 'ignore' },
-            { pattern: '#*/**', action: 'ignore' },
-            { pattern: '@*/**', action: 'ignore' },
-            { pattern: '[!.]*/**', action: 'ignore' },
-          ],
-        },
-      ],
-    },
+    rules: { 'import-x/extensions': 'error' },
   },
   {
     ignores: [
