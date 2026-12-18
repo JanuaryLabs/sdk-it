@@ -6,7 +6,8 @@
     "production": [
       "default",
       "!{projectRoot}/eslint.config.mjs",
-      "!{projectRoot}/**/?(*.)+(spec|test).[jt]s?(x)?(.snap)"
+      "!{projectRoot}/**/?(*.)+(spec|test).[jt]s?(x)?(.snap)",
+      "!{projectRoot}/etc/**"
     ],
     "sharedGlobals": []
   },
@@ -35,7 +36,8 @@
       }
     },
     "@zukhruf/nx/format",
-    "@zukhruf/nx/test"
+    "@zukhruf/nx/test",
+    "@zukhruf/nx/api-report"
   ],
   "workspaceLayout": {
     "libsDir": "packages"

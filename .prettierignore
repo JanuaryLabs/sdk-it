@@ -4,3 +4,4 @@
 /.nx/cache
 /.nx/workspace-data
 /packages/apiref/.react-router
+**/etc/*.api.md
