@@ -193,4 +193,15 @@ export default [
     plugins: { 'modern-node': modernNode },
     extends: ['modern-node/recommended'],
   }),
+  {
+    // Typed rules read types from TypeScript 7.1 (@typescript/native) over
+    // IPC, as the packages compile, while the root typescript stays TS 6 for
+    // Nx. Probed 2026-12-18: the same 79 findings as the TS 6 backend on 420
+    // files. typescript-eslint marks the option experimental (#12803).
+    // apiref's own config does not take it.
+    files: ['**/*.ts', '**/*.tsx', '**/*.mts', '**/*.cts'],
+    languageOptions: {
+      parserOptions: { projectService: { EXPERIMENTAL_backend: 'tsgo' } },
+    },
+  },
 ];
