@@ -1,8 +1,8 @@
 import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject, SchemaObject } from 'openapi3-ts/oas31';
 import {
   StreamMessageReader,
@@ -10,15 +10,8 @@ import {
   createMessageConnection,
 } from 'vscode-jsonrpc/node';
 
-import { analysisWorkspace, typecheck } from '@sdk-it/testing';
+import { analysisWorkspace, tscPath, typecheck } from '@sdk-it/testing';
 import { renderModule } from '@sdk-it/typescript';
-
-const tscBin = join(
-  dirname(
-    fileURLToPath(import.meta.resolve('@typescript/native/package.json')),
-  ),
-  'bin/tsc',
-);
 
 function documentWith(schemas: Record<string, SchemaObject>): OpenAPIObject {
   return {
@@ -37,7 +30,7 @@ async function hoverText(
 ) {
   await using server = await new Command(
     process.execPath,
-    [tscBin, '--lsp', '--stdio'],
+    [tscPath(), '--lsp', '--stdio'],
     { env: process.env, clock: globalThis, cwd: directory },
   ).start({ stdout: 'stream' });
   const connection = createMessageConnection(

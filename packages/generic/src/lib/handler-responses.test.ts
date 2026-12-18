@@ -3,17 +3,16 @@ import { describe, test } from '@zukhruf/parameterized-test';
 import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
-import { findPackageJSON } from 'node:module';
 import { dirname, join } from 'node:path';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, workspaceDirectory } from '@sdk-it/testing';
-
-const compiler = findPackageJSON('@typescript/native', import.meta.url);
-assert.ok(compiler, '@typescript/native resolves from this test');
-const tsc = join(dirname(compiler), 'bin/tsc');
+import {
+  analysisWorkspace,
+  tscPath,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 
 async function analyzeWorkspace(files: Record<string, string>) {
   await using workspace = await analysisWorkspace(
@@ -514,7 +513,7 @@ async function analyzeWithReference(
   // The app imports the built declarations, as after the monorepo's build.
   const build = await new Command(
     process.execPath,
-    [tsc, '--build', join(dir.path, 'packages/runs')],
+    [tscPath(), '--build', join(dir.path, 'packages/runs')],
     { env: process.env, clock: globalThis },
   ).run({ signal });
   assert.equal(build.exitCode, 0, build.output);

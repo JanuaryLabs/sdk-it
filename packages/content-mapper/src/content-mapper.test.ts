@@ -10,14 +10,7 @@ import {
   createMessageConnection,
 } from 'vscode-jsonrpc/node';
 
-import { workspaceDirectory } from '@sdk-it/testing';
-
-const tscBin = join(
-  dirname(
-    fileURLToPath(import.meta.resolve('@typescript/native/package.json')),
-  ),
-  'bin/tsc',
-);
+import { tscPath, workspaceDirectory } from '@sdk-it/testing';
 
 const tsconfig = JSON.stringify({
   compilerOptions: {
@@ -66,7 +59,7 @@ async function writeProject(dir: string, files: Record<string, string>) {
 function tsc(signal: AbortSignal, dir: string) {
   return new Command(
     process.execPath,
-    [tscBin, '-p', dir, '--runExternalCode', '--pretty', 'false'],
+    [tscPath(), '-p', dir, '--runExternalCode', '--pretty', 'false'],
     { env: process.env, clock: globalThis },
   ).run({ signal });
 }
@@ -75,7 +68,7 @@ function tsc(signal: AbortSignal, dir: string) {
 async function languageServer(dir: string, main: string) {
   const server = await new Command(
     process.execPath,
-    [tscBin, '--lsp', '--stdio'],
+    [tscPath(), '--lsp', '--stdio'],
     { env: process.env, clock: globalThis, cwd: dir },
   ).start({ stdout: 'stream' });
   const connection = createMessageConnection(
@@ -134,6 +127,17 @@ async function languageServer(dir: string, main: string) {
     },
   };
 }
+
+test('the tsc these tests run is TypeScript 7.1', async (t) => {
+  const { exitCode, stdout } = await new Command(
+    process.execPath,
+    [tscPath(), '-v'],
+    { env: process.env, clock: globalThis },
+  ).run({ signal: t.signal });
+
+  assert.equal(exitCode, 0);
+  assert.match(stdout, /^Version 7\.1\.\d+/);
+});
 
 test('YAML that does not parse is reported in the document at the line and column the parser gives', async (t) => {
   await using dir = await workspaceDirectory('content-mapper-');

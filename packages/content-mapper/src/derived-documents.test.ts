@@ -11,14 +11,7 @@ import {
 } from 'vscode-jsonrpc/node';
 
 import { DerivedDocument } from '@sdk-it/content-mapper';
-import { workspaceDirectory } from '@sdk-it/testing';
-
-const tscBin = join(
-  dirname(
-    fileURLToPath(import.meta.resolve('@typescript/native/package.json')),
-  ),
-  'bin/tsc',
-);
+import { tscPath, workspaceDirectory } from '@sdk-it/testing';
 
 function route(path: string) {
   return `import { Hono } from 'hono';
@@ -85,7 +78,7 @@ export default defineOpenApi({
 function tsc(signal: AbortSignal, project: string) {
   return new Command(
     process.execPath,
-    [tscBin, '-p', project, '--runExternalCode', '--pretty', 'false'],
+    [tscPath(), '-p', project, '--runExternalCode', '--pretty', 'false'],
     { env: process.env, clock: globalThis },
   ).run({ signal });
 }
@@ -400,7 +393,7 @@ interface LspRange {
 async function languageServer(dir: string, file: string, text: string) {
   const server = await new Command(
     process.execPath,
-    [tscBin, '--lsp', '--stdio'],
+    [tscPath(), '--lsp', '--stdio'],
     { env: process.env, clock: globalThis, cwd: dir },
   ).start({ stdout: 'stream' });
   const connection = createMessageConnection(
