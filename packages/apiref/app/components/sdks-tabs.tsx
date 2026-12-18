@@ -9,42 +9,15 @@ import {
 import { cn } from 'cn';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
-import { BiLogoFlutter, BiLogoTypescript } from 'react-icons/bi';
-import { SiAiohttp, SiOpenapiinitiative } from 'react-icons/si';
+import { BiLogoTypescript } from 'react-icons/bi';
+import { SiAiohttp } from 'react-icons/si';
+
+import type { SnippetLanguage } from '../api-doc/types.ts';
 
 interface SdkTab {
   name: string;
-  value: string;
+  value: SnippetLanguage;
   content: ReactNode;
-}
-
-export default function SdksTabs({ tabs }: { tabs: SdkTab[] }) {
-  return (
-    <Tabs defaultValue={firstTab(tabs).value} className="w-full">
-      {/* use bg-muted/50 */}
-      <TabsList className="bg-background w-full justify-start rounded-none border-b p-0">
-        {tabs.map((tab) => (
-          <TabsTrigger
-            key={tab.value}
-            value={tab.value}
-            className="bg-background border-b-border data-active:border-border data-active:border-b-background -mb-[2px] h-full rounded-none rounded-t border border-transparent data-active:shadow-none"
-          >
-            <code className="text-xs">{tab.name}</code>
-          </TabsTrigger>
-        ))}
-      </TabsList>
-
-      {tabs.map((tab) => (
-        <TabsContent
-          className="mt-0 rounded-b border border-t-0 bg-white p-1"
-          key={tab.value}
-          value={tab.value}
-        >
-          {tab.content}
-        </TabsContent>
-      ))}
-    </Tabs>
-  );
 }
 
 function firstTab(tabs: SdkTab[]): SdkTab {
@@ -55,11 +28,9 @@ function firstTab(tabs: SdkTab[]): SdkTab {
   return first;
 }
 
-export const langIconMap: Record<string, ReactNode> = {
-  typescript: <BiLogoTypescript size={20} />,
-  dart: <BiLogoFlutter size={20} />,
-  spec: <SiOpenapiinitiative size={20} />,
-  curl: <SiAiohttp size={20} />,
+const langIconMap: Record<SnippetLanguage, ReactNode> = {
+  TypeScript: <BiLogoTypescript size={20} />,
+  CURL: <SiAiohttp size={20} />,
 };
 
 export function EditorTabs({
