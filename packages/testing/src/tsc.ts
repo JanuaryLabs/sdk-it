@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { findPackageJSON } from 'node:module';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * The TypeScript 7.1 compiler's `tsc` bin, the `bin.tsc` entry of the
  * `@typescript/native` alias's manifest, to run with `process.execPath`. The
- * root `typescript` package and `npx tsc` can be TypeScript 6.
+ * root `typescript` package and `npx tsc` can be TypeScript 6. The manifest is
+ * resolved through the package's own `./package.json` export, which Bun reads
+ * too: the e2e suite loads this package under Bun, which has no
+ * `module.findPackageJSON`.
  */
 export function tscPath(): string {
-  const path = findPackageJSON('@typescript/native', import.meta.url);
-  assert.ok(path, '@typescript/native resolves from @sdk-it/testing');
+  const path = fileURLToPath(
+    import.meta.resolve('@typescript/native/package.json'),
+  );
   const manifest: unknown = JSON.parse(readFileSync(path, 'utf8'));
   assert.ok(
     typeof manifest === 'object' &&
