@@ -1,8 +1,6 @@
 import { Command, program } from 'commander';
 
 import init from './commands/init.ts';
-import dart from './generators/dart.ts';
-import python from './generators/python.ts';
 import readme from './generators/readme.ts';
 import typescript from './generators/typescript.ts';
 import { generateProject, loadProjectConfig } from './project.ts';
@@ -20,8 +18,6 @@ const generate = new Command('generate')
     console.log('Client generated successfully!');
   })
   .addCommand(typescript)
-  .addCommand(python)
-  .addCommand(dart)
   .addCommand(readme);
 
 const cli = program

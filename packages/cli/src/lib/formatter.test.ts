@@ -12,7 +12,6 @@ void test.each(
   [
     {
       name: 'TypeScript minimal',
-      language: 'typescript',
       options: [
         '--package-name',
         '@acme/formatter',
@@ -27,7 +26,6 @@ void test.each(
     },
     {
       name: 'TypeScript full',
-      language: 'typescript',
       options: [
         '--package-name',
         '@acme/formatter',
@@ -39,20 +37,6 @@ void test.each(
       ],
       formattedDirectory: 'src',
       installs: true,
-    },
-    {
-      name: 'Python',
-      language: 'python',
-      options: [],
-      formattedDirectory: '.',
-      installs: false,
-    },
-    {
-      name: 'Dart',
-      language: 'dart',
-      options: [],
-      formattedDirectory: 'lib',
-      installs: false,
     },
   ] as const,
   (generator) =>
@@ -120,7 +104,7 @@ writeFileSync('installed.txt', readFileSync('src/formatted.txt', 'utf8'));
               ),
             ),
             'generate',
-            generator.language,
+            'typescript',
             '--name',
             'Formatter',
             '--spec',

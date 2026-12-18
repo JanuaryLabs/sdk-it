@@ -116,8 +116,7 @@ console.log(result.servers);
 
 ## Other generators
 
-The same `generate` command also exposes the Dart, Python, API reference, and
-README generators:
+The same `generate` command also exposes the README generator:
 
 ```bash
 npx @sdk-it/cli@latest generate --help

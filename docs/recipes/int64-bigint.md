@@ -10,9 +10,6 @@ and every generated type follows the **wire encoding**:
 | `type: string, format: int64`   | `string`             | `z.string()`         |
 | `type: string, format: uint64`  | `string`             | `z.string()`         |
 
-The same rule applies to the other generators: Dart emits `int` or `String`,
-and Python emits `int` or `str`, according to the OpenAPI `type`.
-
 ## Why no bigint
 
 `bigint` is representationally correct for the int64 domain but awkward for

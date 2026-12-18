@@ -12,9 +12,6 @@
       "path": "../readme/tsconfig.lib.json"
     },
     {
-      "path": "../python/tsconfig.lib.json"
-    },
-    {
       "path": "../core/tsconfig.lib.json"
     },
     {
@@ -25,9 +22,6 @@
     },
     {
       "path": "../spec/tsconfig.lib.json"
-    },
-    {
-      "path": "../dart/tsconfig.lib.json"
     },
     {
       "path": "../typescript/tsconfig.lib.json"

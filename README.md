@@ -4,9 +4,9 @@ SDK-IT generates type-safe client SDKs from OpenAPI specifications and creates O
 
 ## Features
 
-- Type-safe TypeScript, Dart, and Python SDK generation from OpenAPI specs
+- Type-safe TypeScript SDK generation from OpenAPI specs
 - OpenAPI generation from TypeScript code, including Hono integration
-- A command builder and runtime RPC client generated from OpenAPI operations
+- A runtime RPC client and AI agent tools built from OpenAPI operations
 - CLI and Vite workflows for generating clients from specs or TypeScript backends
 - API reference and README generation
 
@@ -128,8 +128,6 @@ SDK-IT supports and plans to add:
 ### SDK Generation Languages
 
 - [x] TypeScript/JavaScript
-- [x] Dart
-- [x] Python
 - [ ] Go
 - [ ] Rust
 - ...
@@ -160,11 +158,11 @@ SDK-IT is organized as a monorepo with multiple packages:
 │   ├── apiref/           # API reference web application (private)
 │   ├── core/             # Core functionality and utilities
 │   ├── cli/              # Command-line interface
-│   ├── command/          # OpenAPI operation command builder
-│   ├── dart/             # Dart SDK generator
+│   ├── content-mapper/   # TypeScript 7.1 content mapper for imported OpenAPI documents
 │   ├── generic/          # Generic OpenAPI generation
 │   ├── hono/             # Hono OpenAPI generation
-│   ├── python/           # Python SDK generator
+│   ├── nx/               # Nx sync generator for derived OpenAPI documents
+│   ├── openapi/          # OpenAPI document from a TypeScript backend
 │   ├── readme/           # README generation
 │   ├── rpc/              # Runtime RPC client and agent tools
 │   ├── runtime/          # HTTP layer that generated SDKs embed and rpc imports
@@ -181,9 +179,10 @@ Each package serves a specific purpose:
 - **typescript**: Focuses on generating TypeScript code from OpenAPI specifications (primary use case)
 - **generic**: OpenAPI generation using `output` and `validate` constructs.
 - **hono**: OpenAPI generation for the Hono framework
-- **dart** and **python**: Language-specific SDK generators
 - **spec**: Shared OpenAPI loading, normalization, and intermediate representation
-- **command** and **rpc**: Operation command construction and runtime dispatch
+- **rpc**: Runtime dispatch of OpenAPI operations and AI agent tools
+- **content-mapper**: Types an imported OpenAPI document in TypeScript 7.1
+- **openapi** and **nx**: The OpenAPI document of a TypeScript backend, and the Nx sync generator that writes it
 - **runtime**: HTTP layer (dispatcher, request serializers, response classes) that generated TypeScript SDKs embed and rpc imports
 - **readme**: Generated SDK documentation
 - **vite**: Development/build integration backed by the CLI generation engine

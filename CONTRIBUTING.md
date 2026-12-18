@@ -40,15 +40,16 @@ SDK-IT is built as a TypeScript monorepo using Nx for package management and bui
 │   ├── apiref/           # API reference web application (private)
 │   ├── core/             # Core functionality and utilities
 │   ├── cli/              # CLI and project generation workflow
-│   ├── command/          # OpenAPI operation command builder
-│   ├── dart/             # Dart SDK generator
+│   ├── content-mapper/   # TypeScript 7.1 content mapper for imported OpenAPI documents
 │   ├── generic/          # Generic OpenAPI processing
 │   ├── hono/             # Hono framework integration
-│   ├── python/           # Python SDK generator
+│   ├── nx/               # Nx sync generator for derived OpenAPI documents
+│   ├── openapi/          # OpenAPI document from a TypeScript backend
 │   ├── readme/           # README generation
 │   ├── rpc/              # Runtime RPC client and agent tools
 │   ├── runtime/          # HTTP layer that generated SDKs embed and rpc imports
 │   ├── spec/             # OpenAPI normalization and IR
+│   ├── testing/          # Shared test helpers (private)
 │   ├── typescript/       # TypeScript SDK generator
 │   └── vite/             # Vite generation plugin
 ├── package.json          # Root package configuration
@@ -62,25 +63,25 @@ SDK-IT is built as a TypeScript monorepo using Nx for package management and bui
 
 ## Package Details
 
-The workspace contains thirteen public packages and one private application
-packages:
+The workspace contains twelve public packages and two private packages:
 
-| Package              | Role                                                            |
-| -------------------- | --------------------------------------------------------------- |
-| `@sdk-it/apiref`     | Private API reference web application                           |
-| `@sdk-it/cli`        | CLI and TypeScript-backend project workflow                     |
-| `@sdk-it/command`    | OpenAPI operation command builder                               |
-| `@sdk-it/core`       | TypeScript analysis and shared low-level utilities              |
-| `@sdk-it/dart`       | Dart SDK generator                                              |
-| `@sdk-it/generic`    | Framework-agnostic TypeScript route analyzer                    |
-| `@sdk-it/hono`       | Hono runtime and analyzer integration                           |
-| `@sdk-it/python`     | Python SDK generator                                            |
-| `@sdk-it/readme`     | Generated SDK documentation utilities                           |
-| `@sdk-it/rpc`        | Runtime OpenAPI client and AI SDK tool builder                  |
-| `@sdk-it/runtime`    | HTTP layer that generated SDKs embed and rpc imports            |
-| `@sdk-it/spec`       | OpenAPI loading, normalization, and intermediate representation |
-| `@sdk-it/typescript` | TypeScript SDK generator                                        |
-| `@sdk-it/vite`       | Vite integration for project or direct OpenAPI generation       |
+| Package                  | Role                                                            |
+| ------------------------ | --------------------------------------------------------------- |
+| `@sdk-it/apiref`         | Private API reference web application                           |
+| `@sdk-it/cli`            | CLI and TypeScript-backend project workflow                     |
+| `@sdk-it/content-mapper` | TypeScript 7.1 content mapper for imported OpenAPI documents    |
+| `@sdk-it/core`           | TypeScript analysis and shared low-level utilities              |
+| `@sdk-it/generic`        | Framework-agnostic TypeScript route analyzer                    |
+| `@sdk-it/hono`           | Hono runtime and analyzer integration                           |
+| `@sdk-it/nx`             | Nx sync generator that writes derived OpenAPI documents         |
+| `@sdk-it/openapi`        | OpenAPI document produced from a TypeScript backend             |
+| `@sdk-it/readme`         | Generated SDK documentation utilities                           |
+| `@sdk-it/rpc`            | Runtime OpenAPI client and AI SDK tool builder                  |
+| `@sdk-it/runtime`        | HTTP layer that generated SDKs embed and rpc imports            |
+| `@sdk-it/spec`           | OpenAPI loading, normalization, and intermediate representation |
+| `@sdk-it/testing`        | Private shared test helpers                                     |
+| `@sdk-it/typescript`     | TypeScript SDK generator                                        |
+| `@sdk-it/vite`           | Vite integration for project or direct OpenAPI generation       |
 
 ### Core Package (`@sdk-it/core`)
 

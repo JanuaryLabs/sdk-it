@@ -19,9 +19,6 @@
       "path": "./packages/cli"
     },
     {
-      "path": "./packages/dart"
-    },
-    {
       "path": "./packages/apiref"
     },
     {
@@ -31,16 +28,10 @@
       "path": "./packages/readme"
     },
     {
-      "path": "./packages/python"
-    },
-    {
       "path": "./packages/rpc"
     },
     {
       "path": "./packages/vite"
-    },
-    {
-      "path": "./packages/command"
     },
     {
       "path": "./packages/runtime"
