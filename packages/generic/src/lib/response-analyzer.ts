@@ -20,7 +20,11 @@ import {
   type ResponseItem,
   type ResponseScope,
 } from '@sdk-it/core';
-import { type TypeDeriver, nodeLocation } from '@sdk-it/core/deriver.js';
+import {
+  type TypeDeriver,
+  nodeLocation,
+  propertyKey,
+} from '@sdk-it/core/deriver.js';
 import type { ThrowSite } from '@sdk-it/core/thrown.js';
 
 function resolveStatusCode(node: Node) {
@@ -94,13 +98,14 @@ class ProblemDetailsResponder implements ErrorResponder {
     }
     const properties = problem.properties.reduce<Record<string, string>>(
       (acc, prop) => {
-        if (isPropertyAssignment(prop)) {
-          const key = prop.name.getText();
-          if (isLiteralExpression(prop.initializer)) {
-            acc[key] = prop.initializer.text;
-          } else {
-            acc[key] = prop.initializer.getText();
-          }
+        if (!isPropertyAssignment(prop)) {
+          return acc;
+        }
+        const key = propertyKey(prop.name, deriver.checker);
+        if (key !== undefined) {
+          acc[key] = isLiteralExpression(prop.initializer)
+            ? prop.initializer.text
+            : prop.initializer.getText();
         }
         return acc;
       },

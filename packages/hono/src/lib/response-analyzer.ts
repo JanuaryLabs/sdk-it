@@ -4,13 +4,11 @@ import type {
   NewExpression,
   Node,
   ObjectLiteralExpression,
-  PropertyName,
 } from '@typescript/native/ast';
 import {
   isArrowFunction,
   isBlock,
   isCallExpression,
-  isComputedPropertyName,
   isExpression,
   isFunctionExpression,
   isIdentifier,
@@ -22,7 +20,6 @@ import {
   isPropertyAssignment,
   isReturnStatement,
   isShorthandPropertyAssignment,
-  isStringLiteral,
   isVariableDeclaration,
 } from '@typescript/native/ast/is';
 import { type Checker, SymbolFlags } from '@typescript/native/sync';
@@ -34,7 +31,11 @@ import {
   type ResponseScope,
   type ReturnedValueAnalyzer,
 } from '@sdk-it/core';
-import { type TypeDeriver, referencedSymbol } from '@sdk-it/core/deriver.js';
+import {
+  type TypeDeriver,
+  propertyKey,
+  referencedSymbol,
+} from '@sdk-it/core/deriver.js';
 import {
   isOuterExpression,
   skipOuterExpressions,
@@ -80,26 +81,6 @@ function normalizeContentType(value: string | undefined) {
     return undefined;
   }
   return value.split(';')[0]?.trim();
-}
-
-function getPropertyNameText(
-  name: PropertyName,
-  checker: Checker,
-): string | undefined {
-  if (isIdentifier(name) || isStringLiteral(name) || isNumericLiteral(name)) {
-    return name.text;
-  }
-  if (isComputedPropertyName(name)) {
-    const expression = name.expression;
-    if (isStringLiteral(expression) || isNumericLiteral(expression)) {
-      return expression.text;
-    }
-    const value = getConstantValue(checker, expression);
-    if (typeof value === 'string' || typeof value === 'number') {
-      return String(value);
-    }
-  }
-  return undefined;
 }
 
 function resolveHeadersObject(
@@ -185,7 +166,7 @@ function getHeaderValue(
     if (!isPropertyAssignment(prop)) {
       continue;
     }
-    const key = getPropertyNameText(prop.name, checker);
+    const key = propertyKey(prop.name, checker);
     if (!key || key.toLowerCase() !== headerName.toLowerCase()) {
       continue;
     }
@@ -252,7 +233,7 @@ export const newResponse: ReturnedValueAnalyzer = (scope, deriver, node) => {
         }
         continue;
       }
-      const key = getPropertyNameText(prop.name, deriver.checker);
+      const key = propertyKey(prop.name, deriver.checker);
       if (!key) {
         continue;
       }

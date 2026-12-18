@@ -20,7 +20,6 @@ import {
   isCallExpression,
   isClassDeclaration,
   isClassLikeDeclaration,
-  isComputedPropertyName,
   isConditionalExpression,
   isConstTypeReference,
   isExpression,
@@ -163,6 +162,31 @@ export function referencedSymbol(
   checker: Checker,
 ): TsSymbol | undefined {
   return aliasTarget(checker.getSymbolAtLocation(node), checker);
+}
+
+/**
+ * The key JSON.stringify writes for a property name, as the checker names
+ * the property: `'content-type'` is content-type, `0x10` is 16, and a
+ * computed key of a literal type is its value. A computed key of no literal
+ * type is the checker's `__computed`, a key that is a symbol is
+ * `__@<name>@<id>`, and a private name is `__#<id>@#<name>`; TypeScript
+ * escapes a key the source spells with a leading __ to ___, so an escaped
+ * name that starts with __ alone is one of those, and JSON writes no key
+ * for it.
+ */
+export function propertyKey(
+  name: PropertyName,
+  checker: Checker,
+): string | undefined {
+  const symbol = checker.getSymbolAtLocation(name);
+  if (
+    !symbol ||
+    (symbol.escapedName.startsWith('__') &&
+      !symbol.escapedName.startsWith('___'))
+  ) {
+    return undefined;
+  }
+  return symbol.name;
 }
 
 /** `symbol`, through an import alias to the declaration it imports. */
@@ -318,21 +342,6 @@ export class TypeDeriver {
    */
   private keyedBySymbol(property: TsSymbol): boolean {
     return property.escapedName.startsWith('__@');
-  }
-
-  /**
-   * The key JSON.stringify writes for a property name: a computed key's
-   * string or number literal, and none for a symbol or a key the checker
-   * cannot name.
-   */
-  private propertyKey(name: PropertyName): string | undefined {
-    if (!isComputedPropertyName(name)) {
-      return name.getText();
-    }
-    const type = this.checker.getTypeAtLocation(name.expression);
-    return type.isStringLiteralType() || type.isNumberLiteralType()
-      ? String(type.value)
-      : undefined;
   }
 
   /**
@@ -1682,7 +1691,7 @@ export class TypeDeriver {
     };
     for (const prop of node.properties) {
       if (isPropertyAssignment(prop)) {
-        const key = this.propertyKey(prop.name);
+        const key = propertyKey(prop.name, this.checker);
         if (key !== undefined) {
           assign(key, this.propertyValue(prop.initializer, binding));
         }

@@ -6,12 +6,13 @@ import {
   isShorthandPropertyAssignment,
   isSpreadAssignment,
 } from '@typescript/native/ast/is';
-import type { Symbol as TsSymbol } from '@typescript/native/sync';
+import type { Checker, Symbol as TsSymbol } from '@typescript/native/sync';
 import { readFileSync } from 'node:fs';
 import { findPackageJSON } from 'node:module';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { propertyKey } from '@sdk-it/core/deriver.js';
 import {
   OuterExpressionKinds,
   skipOuterExpressions,
@@ -36,6 +37,7 @@ export class HTTPExceptionMembers implements ConstructedErrorReader {
   construct(
     construction: Construction,
     errorClass: TsSymbol,
+    checker: Checker,
   ): ThrownMembers | undefined {
     if (!isHTTPException(errorClass)) {
       return undefined;
@@ -74,7 +76,10 @@ export class HTTPExceptionMembers implements ConstructedErrorReader {
     if (literal && isObjectLiteralExpression(literal)) {
       for (const property of literal.properties) {
         if (isPropertyAssignment(property)) {
-          read(property.name.getText(), property.initializer);
+          const key = propertyKey(property.name, checker);
+          if (key !== undefined) {
+            read(key, property.initializer);
+          }
         } else if (
           isShorthandPropertyAssignment(property) &&
           isIdentifier(property.name)

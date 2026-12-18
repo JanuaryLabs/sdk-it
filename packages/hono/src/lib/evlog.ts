@@ -7,6 +7,7 @@ import {
 } from '@typescript/native/ast/is';
 import type { Checker } from '@typescript/native/sync';
 
+import { propertyKey } from '@sdk-it/core/deriver.js';
 import {
   OuterExpressionKinds,
   skipOuterExpressions,
@@ -59,7 +60,7 @@ export class EvlogErrorMembers implements FactoryErrorReader {
     const members = new Map<string, ThrownMember>([
       ['code', { kind: 'type', type: thrown.code }],
     ]);
-    const overrides = callOverrides(call);
+    const overrides = callOverrides(call, checker);
     for (const name of overridable) {
       const expression = overrides.get(name);
       const type = thrown.field(name);
@@ -84,7 +85,10 @@ export class EvlogErrorMembers implements FactoryErrorReader {
 }
 
 /** Each property the factory call's options object literal gives, by name. */
-function callOverrides(call: CallExpression): Map<string, Expression> {
+function callOverrides(
+  call: CallExpression,
+  checker: Checker,
+): Map<string, Expression> {
   const overrides = new Map<string, Expression>();
   const [firstArgument] = call.arguments;
   const options =
@@ -95,7 +99,10 @@ function callOverrides(call: CallExpression): Map<string, Expression> {
   }
   for (const property of options.properties) {
     if (isPropertyAssignment(property)) {
-      overrides.set(property.name.getText(), property.initializer);
+      const key = propertyKey(property.name, checker);
+      if (key !== undefined) {
+        overrides.set(key, property.initializer);
+      }
     } else if (
       isShorthandPropertyAssignment(property) &&
       isIdentifier(property.name)

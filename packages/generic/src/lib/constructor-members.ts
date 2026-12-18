@@ -41,6 +41,7 @@ import {
   TypeFlags,
 } from '@typescript/native/sync';
 
+import { propertyKey } from '@sdk-it/core/deriver.js';
 import {
   OuterExpressionKinds,
   skipOuterExpressions,
@@ -240,12 +241,15 @@ class ConstructionReading {
         member.initializer &&
         !(member.modifierFlags & ModifierFlags.Static)
       ) {
-        // The field's own type widens a literal, so it is read by its node.
-        members.set(member.name.getText(), {
-          kind: 'expression',
-          expression: member.initializer,
-          scope: member,
-        });
+        const key = propertyKey(member.name, this.#checker);
+        if (key !== undefined) {
+          // The field's own type widens a literal, so it is read by its node.
+          members.set(key, {
+            kind: 'expression',
+            expression: member.initializer,
+            scope: member,
+          });
+        }
       }
     }
     if (!constructor || !own) {
@@ -428,7 +432,10 @@ class ConstructionReading {
       return undefined;
     }
     for (const property of literal.properties) {
-      if (isPropertyAssignment(property) && property.name.getText() === name) {
+      if (
+        isPropertyAssignment(property) &&
+        propertyKey(property.name, this.#checker) === name
+      ) {
         return this.#resolve(property.initializer, object.scope, object.frame);
       }
       if (
