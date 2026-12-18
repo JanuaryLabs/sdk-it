@@ -198,7 +198,7 @@ Retained, with the reason:
 - The openapi-sync test of `@sdk-it/nx` writes into the root that `workspaceDirectory` owns; a nested `TemporaryFiles` folder would add nothing.
 - The CLI's own child processes (`execFileSync`/`execSync` for the formatter, prettier, npm and, until their deletion in 08b059dd, the Dart and Python formatters) stay on `node:child_process`: `@zukhruf/process` refuses a shell string by design and does not end a child with its parent on win32 (zukhruf #6161), which the CLI supports.
 
-Blocked by zukhruf gaps, filed in zukhruf: `ZodEvaluator` cannot move onto `@zukhruf/rpc` while `WorkerConnection.ref()` and `unref()` are empty (#7374); the sync worker bridge of the content mapper waits on #4966; the pre-push `AffectedTestBuild` stays until git-hooks `Build` has an affected scope and an exclude (#7375).
+Blocked by zukhruf gaps, filed in zukhruf: `ZodEvaluator` cannot move onto `@zukhruf/rpc` while `WorkerConnection.ref()` and `unref()` are empty (#7374); the sync worker bridge of the content mapper waits on #4966; the pre-push `AffectedTestBuild` stayed until git-hooks `Build` had an affected scope and an exclude (#7375). Status 2026-12-18: 39425bb0 replaced it with `Build` of `build` and `api-report` (apiref builds with `VITE_SPEC`), and tests run in CI only (Ezz: follow zukhruf), so sdk-it no longer needs either.
 
 REJECTED: moving the five sdk-it ESLint bans (the `typescript` alias, zod subpaths, `createRequire`, `z.instanceof(Blob)`, relative test imports) into zukhruf. Each names this repo's own packages or rules, so it stays in `eslint.config.mjs`.
 
