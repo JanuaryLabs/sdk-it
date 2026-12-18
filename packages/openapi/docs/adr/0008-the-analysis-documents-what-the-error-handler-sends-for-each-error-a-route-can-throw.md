@@ -70,7 +70,7 @@ The analysis reads one `app.onError`. A second, or one that does not resolve to 
 
 - `switch (error.code)` inside a branch is not narrowed per site (#5384).
 - A value passed through a helper falls back to its type (#5385).
-- `HTTPException({ res })` under Hono's default is documented as its message text (#5386).
+- `HTTPException({ res })` under Hono's default is documented as its message text (#5386). Closed 2026-12-18 by 4c93a590: the analysis documents the `res` Response at the exception's status.
 - A read off a bound member or a destructured error parameter is not bound (#5397).
 - Some constructor shapes are not followed (#5426).
 - A sub-app's `onError` waits for mount tracking (ADR 0009).
