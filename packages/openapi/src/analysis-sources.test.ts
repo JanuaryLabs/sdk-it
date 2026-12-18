@@ -41,6 +41,47 @@ test('a backend derived again through kept analysis sources reads a route file e
   assert.deepStrictEqual(Object.keys(after.document.paths ?? {}), ['/shelves']);
 });
 
+test('a backend derived again through kept analysis sources reads a response type edited in a file the unchanged route imports', async () => {
+  await using workspace = await analysisWorkspace('openapi-sources-type-', {
+    'src/book.ts': 'export interface Book {\n  id: string;\n}\n',
+    'src/app.ts': `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+import type { Book } from './book.ts';
+
+export const app = new Hono();
+declare const books: Book[];
+
+/** @openapi listBooks */
+app.get('/books', validate(() => ({})), (c) => c.json(books));
+`,
+  });
+  using sources = new AnalysisSources();
+  const definition = {
+    tsconfig: pathToFileURL(workspace.tsconfig),
+    document: base,
+  };
+  const before = await generateDocument(definition, sources);
+
+  await writeFile(
+    join(workspace.path, 'src/book.ts'),
+    'export interface Book {\n  id: string;\n  title: string;\n}\n',
+  );
+  const after = await generateDocument(definition, sources);
+
+  assert.deepStrictEqual(before.document.components?.schemas?.['Book'], {
+    type: 'object',
+    properties: { id: { type: 'string' } },
+    required: ['id'],
+    additionalProperties: false,
+  });
+  assert.deepStrictEqual(after.document.components?.schemas?.['Book'], {
+    type: 'object',
+    properties: { id: { type: 'string' }, title: { type: 'string' } },
+    required: ['id', 'title'],
+    additionalProperties: false,
+  });
+});
+
 test("a backend derived again through kept analysis sources reads an edit to a dependency's declarations under node_modules", async () => {
   await using workspace = await analysisWorkspace('openapi-sources-dts-', {
     'src/app.ts': `import { Hono } from 'hono';

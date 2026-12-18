@@ -4,6 +4,7 @@ import {
   type Checker,
   type CompilerOptions,
   type Diagnostic,
+  type ModuleResolver,
   type Program,
   type ProjectReference,
   type Snapshot,
@@ -12,7 +13,10 @@ import {
 } from '@typescript/native/sync';
 import { isErrno } from '@zukhruf/fs';
 import { realpathSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+
+import { memoizedChecker } from './memoized-checker.js';
 
 /** A program opened to read source. It never emits. */
 export type AnalysisProgram = Omit<
@@ -22,7 +26,15 @@ export type AnalysisProgram = Omit<
 
 export interface AnalysisProject extends Disposable {
   readonly program: AnalysisProgram;
+  /** The program's checker. It answers each repeated question once. */
   readonly checker: Checker;
+  /**
+   * The program's source file that `specifier` names when the tsconfig's
+   * folder imports it, resolved with the program's compiler options (its
+   * custom conditions included) against the files the program read. None
+   * when it does not resolve or the program does not load the file.
+   */
+  resolveModule(specifier: string): SourceFile | undefined;
 }
 
 function realTsconfigPath(tsconfigPath: string): string {
@@ -80,6 +92,87 @@ function analysisProgramParams(
 }
 
 /**
+ * One snapshot's program as the analysis reads it, with the projects handed
+ * out on it that are not disposed yet.
+ */
+class SnapshotProgram {
+  readonly snapshot: Snapshot;
+  readonly id: SyntheticProjectId;
+  /** The tsconfig as it was parsed for this program. */
+  readonly params: AnalysisProgramParams;
+  readonly #program: AnalysisProgram;
+  readonly #checker: Checker;
+  readonly #resolver: ModuleResolver;
+  readonly #directory: string;
+  #open = 0;
+
+  constructor(
+    api: API,
+    snapshot: Snapshot,
+    id: SyntheticProjectId,
+    params: AnalysisProgramParams,
+    realPath: string,
+  ) {
+    const project = snapshot.getProject(id);
+    if (project === undefined) {
+      throw new Error(
+        `TypeScript's snapshot of ${realPath} has no program ${id}`,
+      );
+    }
+    this.snapshot = snapshot;
+    this.id = id;
+    this.params = params;
+    this.#program = project.program;
+    // One memo for the life of this program: a newer snapshot is a new
+    // SnapshotProgram, so it never reads an answer about an older one.
+    this.#checker = memoizedChecker(project.checker);
+    this.#resolver = api.createModuleResolver(params.compilerOptions);
+    this.#directory = dirname(realPath);
+  }
+
+  get open(): number {
+    return this.#open;
+  }
+
+  /** A project on this program; `release` runs when it is disposed. */
+  lease(release: () => void): AnalysisProject {
+    this.#open += 1;
+    return {
+      program: this.#program,
+      checker: this.#checker,
+      resolveModule: (specifier) => this.#resolveModule(specifier),
+      [Symbol.dispose]: () => {
+        this.#open -= 1;
+        release();
+      },
+    };
+  }
+
+  #resolveModule(specifier: string): SourceFile | undefined {
+    const { resolvedModule } = this.#resolver.resolveModuleName(
+      specifier,
+      this.#directory,
+      undefined,
+      { snapshot: this.snapshot },
+    );
+    return (
+      resolvedModule &&
+      this.#program.getSourceFile(resolvedModule.resolvedFileName)
+    );
+  }
+
+  /** Releases the resolver and the snapshot, while the process is open. */
+  dispose(): void {
+    // Closing the API disposed both already.
+    if (this.snapshot.isDisposed()) {
+      return;
+    }
+    this.#resolver.dispose();
+    this.snapshot.dispose();
+  }
+}
+
+/**
  * Opens the project a tsconfig describes for static analysis. The project owns
  * a native TypeScript process: dispose it once analysis is done. The program
  * names its files by real path, even when `tsconfigPath` goes through a symlink.
@@ -89,32 +182,14 @@ function analysisProgramParams(
 export function openAnalysisProject(tsconfigPath: string): AnalysisProject {
   using stack = new DisposableStack();
   const api = stack.use(new API());
-  const params = analysisProgramParams(
-    api,
-    tsconfigPath,
-    realTsconfigPath(tsconfigPath),
-  );
-  // Closing the API disposes every program it created.
-  const program = api.createProgram(
-    params.rootFiles,
-    params.compilerOptions,
-    params.options,
-  );
+  const realPath = realTsconfigPath(tsconfigPath);
+  const params = analysisProgramParams(api, tsconfigPath, realPath);
+  const snapshot = api.createSnapshot({ createPrograms: [params] });
+  const [program] = snapshot.operation.createdPrograms;
+  const held = new SnapshotProgram(api, snapshot, program.id, params, realPath);
+  // Closing the API disposes every snapshot it created.
   const owned = stack.move();
-  return {
-    program,
-    checker: program.getProject().checker,
-    [Symbol.dispose]: () => owned.dispose(),
-  };
-}
-
-/** A snapshot and the projects handed out on it that are not disposed yet. */
-interface HeldSnapshot {
-  readonly snapshot: Snapshot;
-  readonly program: SyntheticProjectId;
-  /** The tsconfig as it was parsed for this snapshot's program. */
-  readonly params: AnalysisProgramParams;
-  open: number;
+  return held.lease(() => owned.dispose());
 }
 
 /** One tsconfig's TypeScript process and its newest snapshot. */
@@ -122,7 +197,7 @@ class AnalysisSource implements Disposable {
   readonly #api: API;
   readonly #tsconfigPath: string;
   readonly #realPath: string;
-  #current: HeldSnapshot;
+  #current: SnapshotProgram;
 
   /** Opens the process and the first snapshot; {@link lease} hands it out. */
   constructor(tsconfigPath: string, realPath: string) {
@@ -131,7 +206,13 @@ class AnalysisSource implements Disposable {
     const params = analysisProgramParams(api, tsconfigPath, realPath);
     const snapshot = api.createSnapshot({ createPrograms: [params] });
     const [program] = snapshot.operation.createdPrograms;
-    this.#current = { snapshot, program: program.id, params, open: 0 };
+    this.#current = new SnapshotProgram(
+      api,
+      snapshot,
+      program.id,
+      params,
+      realPath,
+    );
     this.#tsconfigPath = tsconfigPath;
     this.#realPath = realPath;
     stack.move();
@@ -153,20 +234,21 @@ class AnalysisSource implements Disposable {
     // and a dependency in node_modules changes outside every watched file),
     // so every cached file and resolution is dropped. Without ensurePrograms,
     // the project stays dirty and its program is the old one.
-    this.#current = {
-      snapshot: previous.snapshot.update({
+    this.#current = new SnapshotProgram(
+      this.#api,
+      previous.snapshot.update({
         fileNotifications: { invalidateAll: true },
         ...(isDeepStrictEqual(params, previous.params)
           ? {}
-          : { reconfigurePrograms: [{ id: previous.program, ...params }] }),
+          : { reconfigurePrograms: [{ id: previous.id, ...params }] }),
         ensurePrograms: true,
       }),
-      program: previous.program,
+      previous.id,
       params,
-      open: 0,
-    };
+      this.#realPath,
+    );
     if (previous.open === 0) {
-      previous.snapshot.dispose();
+      previous.dispose();
     }
     return this.lease();
   }
@@ -174,27 +256,12 @@ class AnalysisSource implements Disposable {
   /** The newest snapshot's project, as it is. */
   lease(): AnalysisProject {
     const held = this.#current;
-    const project = held.snapshot.getProject(held.program);
-    if (project === undefined) {
-      throw new Error(
-        `TypeScript's snapshot of ${this.#tsconfigPath} has no program ${held.program}`,
-      );
-    }
-    held.open += 1;
-    return {
-      program: project.program,
-      checker: project.checker,
-      [Symbol.dispose]: () => this.#release(held),
-    };
-  }
-
-  #release(held: HeldSnapshot): void {
-    held.open -= 1;
-    // A newer snapshot replaced this one, and no analysis reads it any more.
-    // After the API closed, the snapshot is disposed and this does nothing.
-    if (held.open === 0 && held !== this.#current) {
-      held.snapshot.dispose();
-    }
+    return held.lease(() => {
+      // A newer snapshot replaced this one, and no analysis reads it any more.
+      if (held.open === 0 && held !== this.#current) {
+        held.dispose();
+      }
+    });
   }
 
   [Symbol.dispose](): void {

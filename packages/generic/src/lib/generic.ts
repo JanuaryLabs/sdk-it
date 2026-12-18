@@ -1289,7 +1289,7 @@ export async function analyze(
     matched: new Set(),
   };
 
-  using exports = new ModuleExports(project.program, typeChecker);
+  const exports = new ModuleExports(project);
   const analyzer = config.responseAnalyzer;
   const declared = declaredReturns(analyzer.returns, exports, typeChecker);
   const respond: Respond = (scope, returned) => {
