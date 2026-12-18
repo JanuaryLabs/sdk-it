@@ -191,6 +191,7 @@ async function emitRemote(
   await publish(manifest, await readFile(join(path, tgzName)), {
     registry,
     defaultTag: 'latest',
+    access: 'public',
     forceAuth: {
       token: auth.token,
     },
