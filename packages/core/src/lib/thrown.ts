@@ -34,6 +34,7 @@ import {
   OuterExpressionKinds,
   skipOuterExpressions,
 } from './outer-expressions.js';
+import type { ModuleExportDeclaration } from './response-analyzer.js';
 
 /**
  * What a member read gives: a type, or a literal value that a library's run
@@ -85,13 +86,14 @@ export function isSuperCall(node: Node): node is SuperCall {
 /** The arguments a class is constructed with: `new X(...)`, or the `super(...)` of a class that extends it. */
 export type Construction = NewExpression | SuperCall;
 
-/** Reads the members an error class gets from its construction, such as `new HTTPException(409, { message })`. */
+/**
+ * Reads the members that an error class which ships only its declaration gets
+ * from its construction, such as `new HTTPException(409, { message })`.
+ */
 export interface ConstructedErrorReader {
-  construct(
-    construction: Construction,
-    errorClass: TsSymbol,
-    checker: Checker,
-  ): ThrownMembers | undefined;
+  /** The class it reads. The analysis calls it only for that class, matched by the symbol it resolves to, never by name. */
+  readonly declaration: ModuleExportDeclaration;
+  construct(construction: Construction, checker: Checker): ThrownMembers;
 }
 
 /** Reads the members of the error a factory call returns, such as an error catalog entry. */

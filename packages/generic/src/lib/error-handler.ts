@@ -36,12 +36,14 @@ import {
 import {
   type ThrowSite,
   ThrownBinding,
-  type ThrownErrorReader,
   type ThrownMembers,
   classChain,
 } from '@sdk-it/core/thrown.js';
 
-import { ConstructorMembers } from './constructor-members.ts';
+import {
+  ConstructorMembers,
+  type ErrorReaders,
+} from './constructor-members.ts';
 
 /** A call or construction a function returns as its response. */
 export interface ReturnedValue {
@@ -106,7 +108,7 @@ export function thrownType(thrown: Expression, checker: Checker): Type {
 export function throwSite(
   thrown: Expression,
   checker: Checker,
-  readers: readonly ThrownErrorReader[],
+  readers: ErrorReaders,
 ): ThrowSite {
   const type = thrownType(thrown, checker);
   const chain = classChain(type, checker);
@@ -114,7 +116,7 @@ export function throwSite(
   const constructed = new ConstructorMembers(readers);
   let members: ThrownMembers | undefined;
   if (isNewExpression(thrown)) {
-    members = errorClass && constructed.construct(thrown, errorClass, checker);
+    members = constructed.construct(thrown, checker);
   } else if (isCallExpression(thrown)) {
     members = constructed.call(thrown, checker);
   }

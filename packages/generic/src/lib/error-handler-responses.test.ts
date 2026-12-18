@@ -826,6 +826,63 @@ app.onError((error, c) =>
   );
 });
 
+test("an onError or notFound method that a package named hono declares, on an object that is not the program's Hono app, registers no app handler", async () => {
+  const document = await documented(
+    `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+import { Socket } from './vendor/socket.ts';
+export const app = new Hono();
+class LlmError extends Error {}
+const socket = new Socket();
+declare const reconnect: (error: Error) => void;
+socket.onError(reconnect);
+socket.notFound(() => Response.json({ socket: true }, { status: 404 }));
+/** @openapi getModel */
+app.get('/models/:id', validate(() => ({})), (c) => {
+  if (Math.random() > 0.5) {
+    throw new LlmError('The provider did not answer');
+  }
+  if (Math.random() > 0.5) {
+    return c.notFound();
+  }
+  return c.json({ id: 'm1' });
+});
+app.notFound((c) => c.json({ missing: true }, 404));
+app.onError((error, c) =>
+  error instanceof LlmError
+    ? c.json({ error: error.message }, 502)
+    : c.json({ fault: 'internal' }, 500),
+);
+`,
+    {
+      'vendor/package.json': '{ "name": "hono" }',
+      'vendor/socket.ts': `export class Socket {
+  onError(callback: (error: Error) => void) {
+    return callback;
+  }
+  notFound(callback: () => Response) {
+    return callback;
+  }
+}
+`,
+    },
+  );
+
+  const responses = document.paths['/models/{id}'].get.responses;
+  assert.deepStrictEqual(
+    Object.keys(resolvedBody(document, responses, '502')?.properties ?? {}),
+    ['error'],
+    "the app's onError documents the LlmError",
+  );
+  assert.deepStrictEqual(
+    bodiesOf(document, responses, '404').map((body) =>
+      Object.keys(body.properties ?? {}),
+    ),
+    [['missing']],
+    "c.notFound() documents only the app's notFound body",
+  );
+});
+
 const branch =
   "error instanceof LlmError ? c.json({ error: error.message }, 502) : c.json({ fault: 'internal' }, 500)";
 
@@ -1017,6 +1074,43 @@ app.get('/item', validate(() => ({})), () => refuse(404));
 `),
     /Hono's default error handler sends the HTTPException thrown at \S*route\.ts:6:\d+/,
   );
+});
+
+test("an app's own class named HTTPException, thrown in an app with no app.onError, documents the response its getResponse sends, not Hono's HTTPException's", async () => {
+  const { sent, responses } = await sentAndDocumented(
+    `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+class HTTPException extends Error {
+  readonly status = 418;
+  readonly reason: string;
+  constructor(reason: string) {
+    super('Teapot');
+    this.reason = reason;
+  }
+  getResponse() {
+    return new Response(this.message, {
+      status: this.status,
+      headers: { 'content-type': 'text/plain' },
+    });
+  }
+}
+export const app = new Hono();
+/** @openapi getTea */
+app.get('/tea', validate(() => ({})), () => {
+  throw new HTTPException('brewing');
+});
+`,
+    '/tea',
+  );
+
+  assert.deepStrictEqual(sent, {
+    status: 418,
+    mediaType: 'text/plain',
+    body: 'Teapot',
+  });
+  assert.deepStrictEqual(responses['418'].content, {
+    'text/plain': { schema: { type: 'string', enum: ['Teapot'] } },
+  });
 });
 
 test("an error that is no HTTPException, thrown in an app with no app.onError, documents Hono's default 500 text/plain", async () => {

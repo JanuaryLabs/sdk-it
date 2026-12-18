@@ -7,9 +7,13 @@ import { responseAnalyzer } from '@sdk-it/hono';
 import { analysisWorkspace } from '@sdk-it/testing';
 
 /** Analyzes `route.ts` with the Hono analyzer and returns its paths as consumers write them to openapi.json. */
-async function documentedPaths(route: string) {
+async function documentedPaths(
+  route: string,
+  files: Record<string, string> = {},
+) {
   await using workspace = await analysisWorkspace('returned-value-identity-', {
     'route.ts': route,
+    ...files,
   });
   using project = openAnalysisProject(workspace.tsconfig);
   const { paths } = await analyze(project, { responseAnalyzer });
@@ -59,6 +63,35 @@ app.get('/story', validate(() => ({})), (c) => {
   });
 });
 `);
+
+  assert.deepStrictEqual(paths['/story'].get.responses['200'], {
+    description: 'Response for 200',
+    headers: {
+      'Transfer-Encoding': { schema: { type: 'string', enum: ['chunked'] } },
+    },
+    content: { 'text/plain': { schema: { type: 'string' } } },
+  });
+});
+
+test("hono/streaming's streamText re-exported by a package that ships only declarations sends chunked text", async () => {
+  const paths = await documentedPaths(
+    `import { Hono } from 'hono';
+import { streamText } from 'ai-streaming';
+import { validate } from '@sdk-it/hono/runtime';
+export const app = new Hono();
+app.get('/story', validate(() => ({})), (c) => {
+  return streamText(c, async (stream) => {
+    await stream.write('once upon a time');
+  });
+});
+`,
+    {
+      'node_modules/ai-streaming/package.json':
+        '{ "name": "ai-streaming", "type": "module", "types": "./index.d.ts" }',
+      'node_modules/ai-streaming/index.d.ts':
+        "export { streamText } from 'hono/streaming';\n",
+    },
+  );
 
   assert.deepStrictEqual(paths['/story'].get.responses['200'], {
     description: 'Response for 200',

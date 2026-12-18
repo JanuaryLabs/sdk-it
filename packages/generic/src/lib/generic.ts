@@ -24,13 +24,11 @@ import {
   isConditionalExpression,
   isConstructorDeclaration,
   isEnumMember,
-  isExportDeclaration,
   isExpression,
   isFunctionDeclaration,
   isFunctionExpression,
   isGetAccessorDeclaration,
   isIdentifier,
-  isImportDeclaration,
   isMethodDeclaration,
   isNamespaceImport,
   isNewExpression,
@@ -55,10 +53,8 @@ import {
   type Symbol as TsSymbol,
   formatDiagnostics,
 } from '@typescript/native/sync';
-import { readFileSync, realpathSync } from 'node:fs';
-import { findPackageJSON } from 'node:module';
-import { dirname, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { debuglog } from 'node:util';
 import type {
   PathsObject,
@@ -70,7 +66,6 @@ import { camelcase } from 'stringcase';
 import {
   type DeclaredReturn,
   type FunctionWithBody,
-  type ModuleExportDeclaration,
   type OpenAPIComponentsObject,
   Paths,
   type ResponseAnalyzer,
@@ -98,8 +93,14 @@ import {
   type AnalysisProject,
   sourceFiles,
 } from '@sdk-it/core/program.js';
+import type {
+  ConstructedErrorReader,
+  FactoryErrorReader,
+  ThrownErrorReader,
+} from '@sdk-it/core/thrown.js';
 
 import { AgainstBindings } from './against-bindings.ts';
+import type { ErrorReaders } from './constructor-members.ts';
 import {
   ErrorHandler,
   type Respond,
@@ -108,6 +109,7 @@ import {
   throwSite,
   thrownType,
 } from './error-handler.ts';
+import { ModuleExports } from './module-exports.ts';
 
 export interface MiddlewareSecurityRule {
   middleware: {
@@ -616,6 +618,7 @@ function visit(
   typeDeriver: TypeDeriver,
   bindings: AgainstBindings,
   validators: ReadonlySet<TsSymbol>,
+  honoMethods: ReadonlySet<TsSymbol>,
   security?: SecurityAnalysis,
 ) {
   if (
@@ -630,7 +633,7 @@ function visit(
   const validate = node.arguments
     .filter(isCall)
     .find((arg) => callsValidate(arg, validators, typeChecker));
-  if (!validate || !callsHonoMethod(node, typeChecker)) {
+  if (!validate || !callsHonoMethod(node, honoMethods, typeChecker)) {
     return moveOn();
   }
   const metadata = parseJSDocComment(node.parent);
@@ -785,6 +788,7 @@ function visit(
         typeDeriver,
         bindings,
         validators,
+        honoMethods,
         security,
       ),
     );
@@ -825,83 +829,60 @@ function callsValidate(
  * The symbols of `@sdk-it/hono/runtime`'s validate and its `openapi` alias, so
  * a route matches the function itself and not a name that reads like it.
  */
-function validatorSymbols(
-  program: AnalysisProgram,
-  checker: Checker,
-): ReadonlySet<TsSymbol> {
-  return new Set(
-    ['validate', 'openapi'].flatMap((name) =>
-      exportSymbols(program, checker, {
-        kind: 'export',
-        module: '@sdk-it/hono/runtime',
-        name,
-      }),
-    ),
-  );
-}
-
-/**
- * The declarations an export resolves to, through each import or re-export of
- * its module in the program's source: one per copy of the module the program
- * resolves. A program that never imports the module has none, and so no value
- * of it.
- */
-function exportSymbols(
-  program: AnalysisProgram,
-  checker: Checker,
-  { module, name }: ModuleExportDeclaration,
-): TsSymbol[] {
+function validatorSymbols(exports: ModuleExports): ReadonlySet<TsSymbol> {
   const symbols = new Set<TsSymbol>();
-  for (const sourceFile of sourceFiles(program)) {
-    for (const statement of sourceFile.statements) {
-      if (
-        !(isImportDeclaration(statement) || isExportDeclaration(statement)) ||
-        statement.moduleSpecifier === undefined ||
-        !isStringLiteral(statement.moduleSpecifier) ||
-        statement.moduleSpecifier.text !== module
-      ) {
-        continue;
-      }
-      const moduleSymbol = checker.getSymbolAtLocation(
-        statement.moduleSpecifier,
-      );
-      const member =
-        moduleSymbol && checker.getMemberInModuleExports(moduleSymbol, name);
-      if (member !== undefined) {
-        symbols.add(
-          member.flags & SymbolFlags.Alias
-            ? checker.getAliasedSymbol(member)
-            : member,
-        );
-      }
+  for (const name of ['validate', 'openapi']) {
+    const symbol = exports.resolve({
+      kind: 'export',
+      module: '@sdk-it/hono/runtime',
+      name,
+    });
+    if (symbol) {
+      symbols.add(symbol);
     }
   }
-  return [...symbols];
+  return symbols;
+}
+
+/** The analyzer's error readers, each class reader keyed by the class it declares as the program resolves it. */
+function resolvedErrorReaders(
+  readers: readonly ThrownErrorReader[],
+  exports: ModuleExports,
+): ErrorReaders {
+  const classes = new Map<TsSymbol, ConstructedErrorReader>();
+  const factories: FactoryErrorReader[] = [];
+  for (const reader of readers) {
+    if ('call' in reader) {
+      factories.push(reader);
+      continue;
+    }
+    const errorClass = exports.resolve(reader.declaration);
+    if (errorClass && !classes.has(errorClass)) {
+      classes.set(errorClass, reader);
+    }
+  }
+  return { classes, factories };
 }
 
 /** The analyzer of each declaration `returns` names, keyed by the symbol it resolves to in the program. */
 function declaredReturns(
   returns: readonly DeclaredReturn[],
-  program: AnalysisProgram,
+  exports: ModuleExports,
   checker: Checker,
 ): ReadonlyMap<TsSymbol, ReturnedValueAnalyzer> {
   const analyzers = new Map<TsSymbol, ReturnedValueAnalyzer>();
   for (const { declaration, analyzer } of returns) {
-    const symbols =
+    const symbol =
       declaration.kind === 'global'
-        ? [
-            checker.resolveName(
-              declaration.name,
-              SymbolFlags.Value,
-              undefined,
-              false,
-            ),
-          ]
-        : exportSymbols(program, checker, declaration);
-    for (const symbol of symbols) {
-      if (symbol !== undefined) {
-        analyzers.set(symbol, analyzer);
-      }
+        ? checker.resolveName(
+            declaration.name,
+            SymbolFlags.Value,
+            undefined,
+            false,
+          )
+        : exports.resolve(declaration);
+    if (symbol !== undefined) {
+      analyzers.set(symbol, analyzer);
     }
   }
   return analyzers;
@@ -1022,6 +1003,7 @@ function declarationOf(identifier: Identifier, checker: Checker) {
  */
 function notFoundResponses(
   program: AnalysisProject['program'],
+  honoMethods: ReadonlySet<TsSymbol>,
   checker: Checker,
   respond: Respond,
 ): ResponseItem[] | undefined {
@@ -1032,7 +1014,7 @@ function notFoundResponses(
       isPropertyAccessExpression(node.expression) &&
       node.expression.name.text === 'notFound' &&
       node.arguments.length === 1 &&
-      callsHonoMethod(node, checker)
+      callsHonoMethod(node, honoMethods, checker)
     ) {
       handlers.push(registeredHandler(node, node.arguments[0], checker));
     }
@@ -1062,6 +1044,7 @@ function notFoundResponses(
  */
 function errorHandlerOf(
   program: AnalysisProject['program'],
+  honoMethods: ReadonlySet<TsSymbol>,
   checker: Checker,
 ): ErrorHandler | undefined {
   const handlers: FunctionWithBody[] = [];
@@ -1071,7 +1054,7 @@ function errorHandlerOf(
       isPropertyAccessExpression(node.expression) &&
       node.expression.name.text === 'onError' &&
       node.arguments.length === 1 &&
-      callsHonoMethod(node, checker)
+      callsHonoMethod(node, honoMethods, checker)
     ) {
       handlers.push(registeredHandler(node, node.arguments[0], checker));
     }
@@ -1113,45 +1096,47 @@ function returnsNotFound({ context }: ResponseScope, node: Node): boolean {
 }
 
 /**
- * The function a middleware name refers to: a function declaration, or a
- * variable initialized with a function, through any import alias.
- */
-/**
- * Whether `call` calls a method that the `hono` package declares, such as
+ * Whether `call` calls a method of Hono's HonoBase, such as
  * `app.onError`, and not a method of that name on another object.
  */
-function callsHonoMethod(call: CallExpression, checker: Checker): boolean {
-  const declaration = checker.getResolvedSignature(call).declaration?.resolve();
+function callsHonoMethod(
+  call: CallExpression,
+  honoMethods: ReadonlySet<TsSymbol>,
+  checker: Checker,
+): boolean {
+  if (!isPropertyAccessExpression(call.expression)) {
+    return false;
+  }
+  const method = checker.getSymbolAtLocation(call.expression.name);
   return (
-    declaration !== undefined &&
-    packageOf(declaration.getSourceFile().fileName) === 'hono'
+    method !== undefined &&
+    checker.getRootSymbols(method).some((root) => honoMethods.has(root))
   );
 }
 
 /**
- * The name in the nearest package.json above `fileName` that has one.
- * Copied to packages/hono/src/lib/http-exception-members.ts
- * (packages/hono/docs/copied-from-generic.md, #9078).
+ * The declared members of `hono/hono-base`'s HonoBase (route methods,
+ * `onError`, `notFound`), which every Hono class extends: `hono`'s, the
+ * presets' (`hono/tiny`, `hono/quick`) and a package's subclass (such as
+ * `@hono/zod-openapi`'s OpenAPIHono). A member of an app, of a subclass or of
+ * `basePath()`'s result has one of them as its root symbol.
  */
-function packageOf(fileName: string): string | undefined {
-  let manifest = findPackageJSON(pathToFileURL(fileName));
-  while (manifest) {
-    const json: unknown = JSON.parse(readFileSync(manifest, 'utf8'));
-    if (
-      typeof json === 'object' &&
-      json !== null &&
-      'name' in json &&
-      typeof json.name === 'string'
-    ) {
-      return json.name;
-    }
-    const folder = dirname(manifest);
-    if (dirname(folder) === folder) {
-      return undefined;
-    }
-    manifest = findPackageJSON(pathToFileURL(folder));
-  }
-  return undefined;
+function honoMethodSymbols(
+  exports: ModuleExports,
+  checker: Checker,
+): ReadonlySet<TsSymbol> {
+  const honoBase = exports.resolve({
+    kind: 'export',
+    module: 'hono/hono-base',
+    name: 'HonoBase',
+  });
+  return new Set(
+    honoBase
+      ? checker
+          .getPropertiesOfType(checker.getDeclaredTypeOfSymbol(honoBase))
+          .flatMap((member) => checker.getRootSymbols(member))
+      : [],
+  );
 }
 
 /**
@@ -1304,25 +1289,33 @@ export async function analyze(
     matched: new Set(),
   };
 
+  using exports = new ModuleExports(project.program, typeChecker);
   const analyzer = config.responseAnalyzer;
-  const declared = declaredReturns(
-    analyzer.returns,
-    project.program,
-    typeChecker,
-  );
+  const declared = declaredReturns(analyzer.returns, exports, typeChecker);
   const respond: Respond = (scope, returned) => {
     const callee = referencedSymbol(returned.expression, typeChecker);
     // A callee no declaration names, such as c.json, is the default analyzer's.
     const read = (callee && declared.get(callee)) ?? analyzer.default;
     return read(scope, typeDeriver, returned);
   };
-  const notFound = notFoundResponses(project.program, typeChecker, respond);
+  const honoMethods = honoMethodSymbols(exports, typeChecker);
+  const notFound = notFoundResponses(
+    project.program,
+    honoMethods,
+    typeChecker,
+    respond,
+  );
   const dispatch: Respond = (scope, returned) =>
     notFound && returnsNotFound(scope, returned)
       ? notFound.map((item) => ({ ...item }))
       : respond(scope, returned);
-  const errorHandler = errorHandlerOf(project.program, typeChecker);
-  const validators = validatorSymbols(project.program, typeChecker);
+  const errorHandler = errorHandlerOf(
+    project.program,
+    honoMethods,
+    typeChecker,
+  );
+  const validators = validatorSymbols(exports);
+  const errorReaders = resolvedErrorReaders(analyzer.errors, exports);
 
   for (const sourceFile of sourceFiles(project.program)) {
     logger(`Visiting ${sourceFile.fileName}`);
@@ -1333,7 +1326,7 @@ export async function analyze(
           if (token.kind === 'returned') {
             return dispatch(scope, token.node);
           }
-          const site = throwSite(token.node, typeChecker, analyzer.errors);
+          const site = throwSite(token.node, typeChecker, errorReaders);
           return errorHandler
             ? errorHandler.responsesFor(site, dispatch)
             : analyzer.unhandled.responsesFor(site, typeDeriver);
@@ -1343,6 +1336,7 @@ export async function analyze(
         typeDeriver,
         bindings,
         validators,
+        honoMethods,
         security,
       );
     } catch (error) {

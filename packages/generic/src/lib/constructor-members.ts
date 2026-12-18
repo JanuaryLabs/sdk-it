@@ -50,7 +50,6 @@ import {
   type ConstructedErrorReader,
   type Construction,
   type FactoryErrorReader,
-  type ThrownErrorReader,
   type ThrownMember,
   type ThrownMembers,
   classChain,
@@ -91,44 +90,56 @@ interface Bound {
  * parameters stand for the call's arguments, so `throw conflict(409)` binds the
  * status of the `new HTTPException(status)` it returns to 409.
  */
-export class ConstructorMembers
-  implements ConstructedErrorReader, FactoryErrorReader
-{
-  readonly #readers: readonly ThrownErrorReader[];
+export class ConstructorMembers {
+  readonly #readers: ErrorReaders;
 
-  constructor(readers: readonly ThrownErrorReader[]) {
+  constructor(readers: ErrorReaders) {
     this.#readers = readers;
   }
 
   construct(
     construction: Construction,
-    _errorClass: TsSymbol,
     checker: Checker,
   ): ThrownMembers | undefined {
-    return new ConstructionReading(checker, this.#readers).constructed(
+    return new ConstructionReading(checker, this.#readers.classes).constructed(
       construction,
       undefined,
     );
   }
 
   call(call: CallExpression, checker: Checker): ThrownMembers | undefined {
-    for (const reader of this.#readers) {
-      const members = 'call' in reader ? reader.call(call, checker) : undefined;
+    for (const reader of this.#readers.factories) {
+      const members = reader.call(call, checker);
       if (members) {
         return members;
       }
     }
-    return new ConstructionReading(checker, this.#readers).returned(call);
+    return new ConstructionReading(checker, this.#readers.classes).returned(
+      call,
+    );
   }
+}
+
+/**
+ * A response analyzer's error readers as one program resolves them: each
+ * reader of a class that ships only its declaration, keyed by the symbol its
+ * declaration resolves to, and the factory readers in their order.
+ */
+export interface ErrorReaders {
+  readonly classes: ReadonlyMap<TsSymbol, ConstructedErrorReader>;
+  readonly factories: readonly FactoryErrorReader[];
 }
 
 class ConstructionReading {
   readonly #checker: Checker;
-  readonly #readers: readonly ThrownErrorReader[];
+  readonly #classes: ReadonlyMap<TsSymbol, ConstructedErrorReader>;
 
-  constructor(checker: Checker, readers: readonly ThrownErrorReader[]) {
+  constructor(
+    checker: Checker,
+    classes: ReadonlyMap<TsSymbol, ConstructedErrorReader>,
+  ) {
     this.#checker = checker;
-    this.#readers = readers;
+    this.#classes = classes;
   }
 
   constructed(
@@ -284,33 +295,30 @@ class ConstructionReading {
     return members;
   }
 
-  /** A class that ships only its declaration, read by the first reader that knows it. */
+  /** A class that ships only its declaration, read by the reader that declares it. */
   #declared(
     construction: Construction,
     errorClass: TsSymbol,
     frame: Frame | undefined,
   ): Map<string, ThrownMember> | undefined {
-    for (const reader of this.#readers) {
-      const read =
-        'construct' in reader
-          ? reader.construct(construction, errorClass, this.#checker)
-          : undefined;
-      if (!read) {
-        continue;
-      }
-      const members = new Map<string, ThrownMember>();
-      for (const [name, member] of read) {
-        this.#set(
-          members,
-          name,
-          member.kind === 'expression'
-            ? this.#resolve(member.expression, member.scope, frame)
-            : member,
-        );
-      }
-      return members;
+    const reader = this.#classes.get(errorClass);
+    if (!reader) {
+      return undefined;
     }
-    return undefined;
+    const members = new Map<string, ThrownMember>();
+    for (const [name, member] of reader.construct(
+      construction,
+      this.#checker,
+    )) {
+      this.#set(
+        members,
+        name,
+        member.kind === 'expression'
+          ? this.#resolve(member.expression, member.scope, frame)
+          : member,
+      );
+    }
+    return members;
   }
 
   /** `new Error(message, { cause })`: its message, '' when none is given, and its cause option. */

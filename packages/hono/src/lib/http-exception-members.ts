@@ -6,12 +6,9 @@ import {
   isShorthandPropertyAssignment,
   isSpreadAssignment,
 } from '@typescript/native/ast/is';
-import type { Checker, Symbol as TsSymbol } from '@typescript/native/sync';
-import { readFileSync } from 'node:fs';
-import { findPackageJSON } from 'node:module';
-import { dirname } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import type { Checker } from '@typescript/native/sync';
 
+import type { ModuleExportDeclaration } from '@sdk-it/core';
 import { propertyKey } from '@sdk-it/core/deriver.js';
 import {
   OuterExpressionKinds,
@@ -34,14 +31,13 @@ const optionMembers = new Set(['message', 'cause', 'res']);
  * constructor body to read, so this reader holds that knowledge.
  */
 export class HTTPExceptionMembers implements ConstructedErrorReader {
-  construct(
-    construction: Construction,
-    errorClass: TsSymbol,
-    checker: Checker,
-  ): ThrownMembers | undefined {
-    if (!isHTTPException(errorClass)) {
-      return undefined;
-    }
+  readonly declaration: ModuleExportDeclaration = {
+    kind: 'export',
+    module: 'hono/http-exception',
+    name: 'HTTPException',
+  };
+
+  construct(construction: Construction, checker: Checker): ThrownMembers {
     const members = new Map<string, ThrownMember>();
     const [status, options] = construction.arguments ?? [];
     if (status) {
@@ -90,44 +86,4 @@ export class HTTPExceptionMembers implements ConstructedErrorReader {
     }
     return members;
   }
-}
-
-/** Whether `errorClass` is the HTTPException that the `hono` package declares. */
-function isHTTPException(errorClass: TsSymbol): boolean {
-  return (
-    errorClass.name === 'HTTPException' &&
-    errorClass.declarations.some((handle) => {
-      const declaration = handle.resolve();
-      return (
-        declaration !== undefined &&
-        packageOf(declaration.getSourceFile().fileName) === 'hono'
-      );
-    })
-  );
-}
-
-/**
- * The name in the nearest package.json above `fileName` that has one.
- * A copy of `packageOf` in packages/generic/src/lib/generic.ts
- * (docs/copied-from-generic.md).
- */
-function packageOf(fileName: string): string | undefined {
-  let manifest = findPackageJSON(pathToFileURL(fileName));
-  while (manifest) {
-    const json: unknown = JSON.parse(readFileSync(manifest, 'utf8'));
-    if (
-      typeof json === 'object' &&
-      json !== null &&
-      'name' in json &&
-      typeof json.name === 'string'
-    ) {
-      return json.name;
-    }
-    const folder = dirname(manifest);
-    if (dirname(folder) === folder) {
-      return undefined;
-    }
-    manifest = findPackageJSON(pathToFileURL(folder));
-  }
-  return undefined;
 }
