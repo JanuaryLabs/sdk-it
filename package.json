@@ -27,7 +27,7 @@
     "@zukhruf/eslint": "0.8.663",
     "@zukhruf/git-hooks": "0.8.663",
     "@zukhruf/net": "0.8.663",
-    "@zukhruf/nx": "0.8.662",
+    "@zukhruf/nx": "0.8.663",
     "@zukhruf/process": "0.8.663",
     "@zukhruf/testing": "0.8.663",
     "esbuild": "^0.28.2",
