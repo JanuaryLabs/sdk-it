@@ -65,6 +65,7 @@ import {
   OuterExpressionKinds,
   skipOuterExpressions,
 } from './outer-expressions.js';
+import { toSchema } from './paths.js';
 import type { ThrownBinding } from './thrown.js';
 import { sortObjectKeys } from './utils.js';
 
@@ -288,6 +289,40 @@ export class TypeDeriver {
             .map(({ id }) => id)
         : [],
     );
+  }
+
+  /**
+   * `value` with what the backend documents on `property`: its JSDoc text as
+   * `description` and its `@deprecated` tag as `deprecated`. A mapped
+   * property (Pick, Partial, z.infer) or one merged from several declarations
+   * reads its root symbols, as spec's annotationsOf reads layers: the nearest
+   * description wins and a deprecated root deprecates it.
+   */
+  #documented(property: TsSymbol, value: any) {
+    const roots = this.checker.getRootSymbols(property);
+    const description = roots
+      .map((root) => this.checker.getDocumentationCommentOfSymbol(root))
+      .find((text) => text !== '');
+    const deprecated = roots.some((root) =>
+      this.checker
+        .getJsDocTagsOfSymbol(root)
+        .some((tag) => tag.name === 'deprecated'),
+    );
+    if (description === undefined && !deprecated) {
+      return value;
+    }
+    return {
+      [deriveSymbol]: true,
+      kind: 'schema',
+      optional: value.optional,
+      [$types]: [
+        {
+          ...toSchema(value),
+          ...(description !== undefined && { description }),
+          ...(deprecated && { deprecated }),
+        },
+      ],
+    };
   }
 
   /** The derived form of a mapped type: its schema, written as given. */
@@ -1313,8 +1348,9 @@ export class TypeDeriver {
         const properties: Record<string, unknown> = {};
         for (const property of this.checker.getPropertiesOfType(type)) {
           if (this.writesMember(property)) {
-            properties[property.name] = this.serializeType(
-              this.checker.getTypeOfSymbol(property),
+            properties[property.name] = this.#documented(
+              property,
+              this.serializeType(this.checker.getTypeOfSymbol(property)),
             );
           }
         }
@@ -1384,13 +1420,18 @@ export class TypeDeriver {
             const value = this.serializeValue(valueType, valueWidening);
             // Only the symbol knows that a property comes from a conditional
             // spread (...(cond && { p })); its value's type never holds undefined.
-            serializedProps[prop.name] =
+            serializedProps[prop.name] = this.#documented(
+              prop,
               prop.flags & SymbolFlags.Optional
                 ? { ...value, optional: true }
-                : value;
+                : value,
+            );
           } else {
             const propType = this.checker.getTypeOfSymbol(prop);
-            serializedProps[prop.name] = this.serializeType(propType);
+            serializedProps[prop.name] = this.#documented(
+              prop,
+              this.serializeType(propType),
+            );
           }
         }
         return {
@@ -1898,8 +1939,9 @@ export class TypeDeriver {
           ) {
             continue;
           }
-          members[symbol.name] = this.serializeType(
-            this.checker.getTypeOfSymbol(symbol),
+          members[symbol.name] = this.#documented(
+            symbol,
+            this.serializeType(this.checker.getTypeOfSymbol(symbol)),
           );
         }
         this.collector[name] = sortObjectKeys(members);
