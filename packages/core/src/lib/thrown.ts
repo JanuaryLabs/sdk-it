@@ -28,7 +28,11 @@ import {
   type Type,
 } from '@typescript/native/sync';
 
-import { referencedSymbol, skipParentheses } from './deriver.js';
+import { referencedSymbol } from './deriver.js';
+import {
+  OuterExpressionKinds,
+  skipOuterExpressions,
+} from './outer-expressions.js';
 
 /**
  * What a member read gives: a type, or a literal value that a library's run
@@ -158,7 +162,10 @@ class Narrowing {
   }
 
   decide(condition: Expression): boolean | undefined {
-    const expression = skipParentheses(condition);
+    const expression = skipOuterExpressions(
+      condition,
+      OuterExpressionKinds.Parentheses,
+    );
     if (
       isPrefixUnaryExpression(expression) &&
       expression.operator === SyntaxKind.ExclamationToken
@@ -196,7 +203,10 @@ class Narrowing {
   }
 
   #isError(expression: Expression): boolean {
-    const operand = skipParentheses(expression);
+    const operand = skipOuterExpressions(
+      expression,
+      OuterExpressionKinds.Parentheses,
+    );
     return (
       isIdentifier(operand) &&
       this.#checker.getSymbolAtLocation(operand)?.id === this.#error.id
@@ -260,7 +270,10 @@ export class ThrownBinding {
     if (!isPropertyAccessExpression(node)) {
       return undefined;
     }
-    const receiver = skipParentheses(node.expression);
+    const receiver = skipOuterExpressions(
+      node.expression,
+      OuterExpressionKinds.Parentheses,
+    );
     return isIdentifier(receiver) &&
       this.#checker.getSymbolAtLocation(receiver)?.id === this.#error.id
       ? node.name.text
@@ -467,7 +480,10 @@ export class ThrownBinding {
 
   /** The members `expression` may be, through parentheses and each branch of a conditional the site takes. */
   #sentMembers(expression: Expression): string[] {
-    const value = skipParentheses(expression);
+    const value = skipOuterExpressions(
+      expression,
+      OuterExpressionKinds.Parentheses,
+    );
     if (isConditionalExpression(value)) {
       const taken = this.decide(value.condition);
       if (taken === undefined) {
@@ -486,13 +502,21 @@ export class ThrownBinding {
   #equal(comparison: BinaryExpression): boolean | undefined {
     const { left, right } = comparison;
     if (
-      this.memberRead(skipParentheses(left)) === undefined &&
-      this.memberRead(skipParentheses(right)) === undefined
+      this.memberRead(
+        skipOuterExpressions(left, OuterExpressionKinds.Parentheses),
+      ) === undefined &&
+      this.memberRead(
+        skipOuterExpressions(right, OuterExpressionKinds.Parentheses),
+      ) === undefined
     ) {
       return undefined;
     }
     const [a, b] = [left, right].map((side) =>
-      literalOf(this.valueOfRead(skipParentheses(side))),
+      literalOf(
+        this.valueOfRead(
+          skipOuterExpressions(side, OuterExpressionKinds.Parentheses),
+        ),
+      ),
     );
     return a === undefined || b === undefined ? undefined : a === b;
   }

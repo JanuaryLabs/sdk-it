@@ -62,6 +62,10 @@ import { hash } from 'node:crypto';
 import type { SchemaObject } from 'openapi3-ts/oas31';
 
 import { $types, deriveSymbol } from './derived-type.js';
+import {
+  OuterExpressionKinds,
+  skipOuterExpressions,
+} from './outer-expressions.js';
 import type { ThrownBinding } from './thrown.js';
 import { sortObjectKeys } from './utils.js';
 
@@ -151,15 +155,6 @@ function returnedExpressions(body: Node): Expression[] | undefined {
   };
   body.forEachChild(visit);
   return bare || returned.length === 0 ? undefined : returned;
-}
-
-/** `node` without the parentheses around it. */
-export function skipParentheses(node: Expression): Expression {
-  let expression = node;
-  while (isParenthesizedExpression(expression)) {
-    expression = expression.expression;
-  }
-  return expression;
 }
 
 /** The symbol `node` names, through an import alias to the declaration it imports. */
@@ -482,11 +477,19 @@ export class TypeDeriver {
     node: Expression,
     seen = new Set<TsSymbol>(),
   ): boolean {
-    const expression = skipParentheses(node);
+    const expression = skipOuterExpressions(
+      node,
+      OuterExpressionKinds.Parentheses,
+    );
     if (this.isConstAsserted(expression)) {
       return (
         (isAsExpression(expression) || isTypeAssertion(expression)) &&
-        isArrayLiteralExpression(skipParentheses(expression.expression))
+        isArrayLiteralExpression(
+          skipOuterExpressions(
+            expression.expression,
+            OuterExpressionKinds.Parentheses,
+          ),
+        )
       );
     }
     return (
@@ -580,7 +583,10 @@ export class TypeDeriver {
    * bound to the call's argument reads that argument.
    */
   private flowValue(expression: Expression, strict: boolean): unknown {
-    const value = skipParentheses(expression);
+    const value = skipOuterExpressions(
+      expression,
+      OuterExpressionKinds.Parentheses,
+    );
     if (isConditionalExpression(value)) {
       const branches = [value.whenTrue, value.whenFalse].map((branch) =>
         strict ? this.flowValue(branch, true) : this.serializeNode(branch),
@@ -616,7 +622,10 @@ export class TypeDeriver {
   private binding(
     expression: Expression,
   ): { argument: Expression; strict: boolean } | undefined {
-    const value = skipParentheses(expression);
+    const value = skipOuterExpressions(
+      expression,
+      OuterExpressionKinds.Parentheses,
+    );
     const symbol = isIdentifier(value)
       ? this.checker.getSymbolAtLocation(value)
       : undefined;
@@ -675,7 +684,10 @@ export class TypeDeriver {
       declaration.parent.flags & NodeFlags.Const &&
       declaration.initializer
     ) {
-      declaration = skipParentheses(declaration.initializer);
+      declaration = skipOuterExpressions(
+        declaration.initializer,
+        OuterExpressionKinds.Parentheses,
+      );
     }
     if (
       !declaration ||
@@ -782,7 +794,9 @@ export class TypeDeriver {
     }
     const [signature, ...others] = holder.type.getCallSignatures();
     const argument = call.arguments[holder.index];
-    const body = argument && skipParentheses(argument);
+    const body =
+      argument &&
+      skipOuterExpressions(argument, OuterExpressionKinds.Parentheses);
     if (
       !signature ||
       others.length > 0 ||
@@ -805,7 +819,10 @@ export class TypeDeriver {
     if (
       !expressions ||
       expressions.some((expression) => {
-        const value = skipParentheses(expression);
+        const value = skipOuterExpressions(
+          expression,
+          OuterExpressionKinds.Parentheses,
+        );
         return (
           isObjectLiteralExpression(value) &&
           value.properties.some(
@@ -1364,7 +1381,10 @@ export class TypeDeriver {
     if (satisfies) {
       return this.checker.getTypeFromTypeNode(satisfies.type);
     }
-    const expression = skipParentheses(node);
+    const expression = skipOuterExpressions(
+      node,
+      OuterExpressionKinds.Parentheses,
+    );
 
     if (isIdentifier(expression)) {
       const symbol = this.checker.getSymbolAtLocation(expression);
@@ -1407,7 +1427,10 @@ export class TypeDeriver {
   }
 
   private isConstAsserted(node: Expression): boolean {
-    const expression = skipParentheses(node);
+    const expression = skipOuterExpressions(
+      node,
+      OuterExpressionKinds.Parentheses,
+    );
     return (
       (isAsExpression(expression) || isTypeAssertion(expression)) &&
       isConstTypeReference(expression.type)
@@ -1417,11 +1440,17 @@ export class TypeDeriver {
   private emptyArraySatisfies(
     node: Expression,
   ): SatisfiesExpression | undefined {
-    const expression = skipParentheses(node);
+    const expression = skipOuterExpressions(
+      node,
+      OuterExpressionKinds.Parentheses,
+    );
     if (!isSatisfiesExpression(expression)) {
       return undefined;
     }
-    const operand = skipParentheses(expression.expression);
+    const operand = skipOuterExpressions(
+      expression.expression,
+      OuterExpressionKinds.Parentheses,
+    );
     if (!isArrayLiteralExpression(operand) || operand.elements.length > 0) {
       return undefined;
     }
@@ -1521,7 +1550,10 @@ export class TypeDeriver {
     binding: ThrownBinding | undefined,
   ): { type: Type } | { serialized: unknown } {
     if (!binding?.readsError(initializer)) {
-      const value = skipParentheses(initializer);
+      const value = skipOuterExpressions(
+        initializer,
+        OuterExpressionKinds.Parentheses,
+      );
       if (this.listsConstExpression(value)) {
         return {
           serialized: this.serialize(this.typeOfExpression(value), 'all'),
@@ -1532,7 +1564,10 @@ export class TypeDeriver {
         ? { type: this.typeOfExpression(initializer) }
         : { serialized: flowed };
     }
-    const expression = skipParentheses(initializer);
+    const expression = skipOuterExpressions(
+      initializer,
+      OuterExpressionKinds.Parentheses,
+    );
     const local = binding.localConst(expression);
     if (local) {
       return this.propertyValue(local.initializer, local.binding);
@@ -1585,7 +1620,10 @@ export class TypeDeriver {
     expression: Expression,
     binding: ThrownBinding,
   ): { props: Record<string, unknown>; dropped: string[] } | undefined {
-    const spread = skipParentheses(expression);
+    const spread = skipOuterExpressions(
+      expression,
+      OuterExpressionKinds.Parentheses,
+    );
     const local = binding.localConst(spread);
     if (local) {
       return this.boundSpread(local.initializer, local.binding);
