@@ -140,7 +140,7 @@ export class ErrorHandler {
     const scope: ResponseScope = {
       handler: this.#handler,
       context: this.#context,
-      binding,
+      ...(binding === undefined ? {} : { binding }),
     };
     const body = this.#handler.body;
     const tokens = isBlock(body)

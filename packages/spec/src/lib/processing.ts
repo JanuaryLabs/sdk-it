@@ -62,8 +62,8 @@ export interface ProcessingResult<Spec> {
 interface Run {
   options: ProcessingOptions;
   diagnostics: ProcessingDiagnostic[];
-  signal?: AbortSignal;
-  onDiagnostic?: (diagnostic: ProcessingDiagnostic) => void;
+  signal: AbortSignal | undefined;
+  onDiagnostic: ((diagnostic: ProcessingDiagnostic) => void) | undefined;
 }
 
 async function runPlugins<Spec>(
@@ -80,7 +80,7 @@ async function runPlugins<Spec>(
       spec,
       options,
       diagnostics,
-      signal,
+      ...(signal === undefined ? {} : { signal }),
       report(diagnostic) {
         const reported = { ...diagnostic, plugin: plugin.name };
         diagnostics.push(reported);

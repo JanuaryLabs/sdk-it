@@ -47,7 +47,7 @@ export class ZodEmitter {
   #spec: IR;
   #modelName: ModelNamer;
   #refs: References;
-  #onRef?: OnRefCallback;
+  #onRef: OnRefCallback | undefined;
   /** The shared schemas each schema being emitted references, innermost last. */
   #references: Set<string>[] = [];
   /**
@@ -382,7 +382,7 @@ export class ZodEmitter {
       return 'z.date()';
     }
     if (schema.format === 'phone') {
-      return `${base}${stringLimits(schema)} /* or add .regex(...) for phone formats */`;
+      return `${base}${stringLimits(schema, schema.pattern)} /* or add .regex(...) for phone formats */`;
     }
 
     const format =
@@ -390,9 +390,9 @@ export class ZodEmitter {
         ? undefined
         : zodStringFormat(schema.format, schema.pattern);
     if (!format) {
-      return `${base}${stringLimits(schema)}`;
+      return `${base}${stringLimits(schema, schema.pattern)}`;
     }
-    const checked = `${format.code}${stringLimits({ ...schema, pattern: format.pattern })}`;
+    const checked = `${format.code}${stringLimits(schema, format.pattern)}`;
     return schema['x-zod-type'] === 'coerce-string'
       ? `${base}.pipe(${checked})`
       : checked;
@@ -545,7 +545,10 @@ function arrayLimits(schema: SchemaObject) {
  * `z.fromJSONSchema` maps them, except that a pattern has the `u` flag, which
  * zod 4.6 leaves out.
  */
-function stringLimits(schema: SchemaObject) {
+function stringLimits(
+  schema: Pick<SchemaObject, 'minLength' | 'maxLength'>,
+  pattern: string | undefined,
+) {
   let limits = '';
   if (typeof schema.minLength === 'number') {
     limits += `.min(${schema.minLength})`;
@@ -553,8 +556,8 @@ function stringLimits(schema: SchemaObject) {
   if (typeof schema.maxLength === 'number') {
     limits += `.max(${schema.maxLength})`;
   }
-  if (typeof schema.pattern === 'string') {
-    limits += `.regex(${regexLiteral(schema.pattern)})`;
+  if (typeof pattern === 'string') {
+    limits += `.regex(${regexLiteral(pattern)})`;
   }
   return limits;
 }

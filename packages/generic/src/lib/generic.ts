@@ -808,9 +808,15 @@ function visit(
     responses,
     {
       ...metadata,
-      security: security
-        ? middlewareSecurity(node.arguments.slice(1, -1), security, typeChecker)
-        : undefined,
+      ...(security
+        ? {
+            security: middlewareSecurity(
+              node.arguments.slice(1, -1),
+              security,
+              typeChecker,
+            ),
+          }
+        : {}),
     },
   );
 

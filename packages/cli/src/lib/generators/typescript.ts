@@ -73,8 +73,9 @@ const typescript: Command = new Command('typescript')
   )
   .addArgument(formatterArgument)
   .action(async (formatter: string[], options: Options) => {
+    const command = formatterOf(formatter);
     await runTypescript(
-      { ...options, formatter: formatterOf(formatter) },
+      { ...options, ...(command === undefined ? {} : { formatter: command }) },
       process.env.NPM_TOKEN,
     );
   });
@@ -106,18 +107,21 @@ async function runTypescript(options: Options, npmToken: string | undefined) {
 }
 
 async function emitLocal(spec: OpenAPIObject, options: Options) {
+  const pagination =
+    typeof options.pagination === 'string'
+      ? parsePagination(parseDotConfig(options.pagination))
+      : options.pagination;
   await generate(spec, {
     writer: writeFiles,
     output: options.output,
     mode: options.mode || 'minimal',
     name: options.name,
     packageName: options.packageName,
-    pagination:
-      typeof options.pagination === 'string'
-        ? parsePagination(parseDotConfig(options.pagination))
-        : options.pagination,
-    readme: options.readme,
-    useTsExtension: options.useTsExtension,
+    ...(pagination === undefined ? {} : { pagination }),
+    ...(options.readme === undefined ? {} : { readme: options.readme }),
+    ...(options.useTsExtension === undefined
+      ? {}
+      : { useTsExtension: options.useTsExtension }),
     formatCode: ({ env, output }) => {
       if (options.formatter) {
         runFormatter(options.formatter, output, env);

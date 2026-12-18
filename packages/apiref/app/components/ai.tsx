@@ -206,11 +206,9 @@ export function ChatList(
           <React.Fragment key={message.id}>
             {message.role === 'user' ? (
               <UserMessage
-                ref={
-                  isLast && props.status === 'submitted'
-                    ? makeRoomForReply
-                    : undefined
-                }
+                {...(isLast && props.status === 'submitted'
+                  ? { ref: makeRoomForReply }
+                  : {})}
                 message={getMessageText(message)}
               />
             ) : (
@@ -321,7 +319,12 @@ export function AssistantMessage(props: {
                 </div>
               );
             })}
-        <StillMarkdown content={text} isAnimating={props.isStreaming} />
+        <StillMarkdown
+          content={text}
+          {...(props.isStreaming === undefined
+            ? {}
+            : { isAnimating: props.isStreaming })}
+        />
       </div>
     </div>
   );

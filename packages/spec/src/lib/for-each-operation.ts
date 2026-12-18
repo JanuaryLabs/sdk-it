@@ -12,7 +12,8 @@ import type {
 export interface IteratedOperation {
   entry: Omit<OperationEntry, 'method' | 'tag'> & {
     method: Method;
-    tag?: string;
+    /** The operation's first tag; undefined when it has none. */
+    tag: string | undefined;
   };
   operation: OperationObject;
   pathItem: PathItemObject;

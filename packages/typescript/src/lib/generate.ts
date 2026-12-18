@@ -216,8 +216,12 @@ export async function generate(
   const options: RenderOptions = {
     name: settings.name,
     useTsExtension: settings.useTsExtension ?? true,
-    pagination: settings.pagination,
-    agentTools: settings.agentTools,
+    ...(settings.pagination === undefined
+      ? {}
+      : { pagination: settings.pagination }),
+    ...(settings.agentTools === undefined
+      ? {}
+      : { agentTools: settings.agentTools }),
   };
   const spec = await toSdkIR(openapi, options);
   const files = renderFiles(spec, options);
@@ -352,7 +356,9 @@ async function toSdkIR(
     {
       spec: openapi,
       responses: { flattenErrorResponses: true },
-      pagination: options.pagination,
+      ...(options.pagination === undefined
+        ? {}
+        : { pagination: options.pagination }),
       onDiagnostic: ({ code, message }) => {
         if (code === 'unresolved-security-scheme') {
           unresolvedSecuritySchemes.add(message);

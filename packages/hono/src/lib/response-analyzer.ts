@@ -355,7 +355,6 @@ export function defaultResponseAnalyzer(
         statusCode: statusCode
           ? statusOf(scope, deriver, statusCode, scope.binding)
           : '302',
-        response: undefined,
       },
     ];
   }

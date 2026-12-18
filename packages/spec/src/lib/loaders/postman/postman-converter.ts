@@ -1,6 +1,7 @@
 import { MIMEType } from 'node:util';
 import type {
   ContentObject,
+  MediaTypeObject,
   OpenAPIObject,
   OperationObject,
   ParameterObject,
@@ -40,6 +41,12 @@ function descriptionToText(description?: Description) {
     return description.content;
   }
   return undefined;
+}
+
+/** The `description` key for a Postman description, absent when it has no text. */
+function describedBy(description?: Description): { description?: string } {
+  const text = descriptionToText(description);
+  return text === undefined ? {} : { description: text };
 }
 
 type OurQueryParam = Omit<QueryParam, 'key'> & {
@@ -96,7 +103,7 @@ function processItems(
       if (!globalTags.some((tag) => tag.name === item.name)) {
         globalTags.push({
           name: item.name,
-          description: descriptionToText(item.description),
+          ...describedBy(item.description),
         });
       }
 
@@ -121,12 +128,11 @@ function processItems(
           securitySchemes,
         );
       } else {
-        const auth = item.request.auth;
         operation = requestToOperation(
           {
             name: item.name,
-            request: { ...item.request, auth },
-            response: item.response,
+            request: item.request,
+            ...(item.response === undefined ? {} : { response: item.response }),
           },
           securitySchemes,
         );
@@ -149,7 +155,7 @@ function coerceVariable(query: Variable): OurVariable {
   }
   return {
     key: query.key,
-    description: descriptionToText(query.description),
+    ...describedBy(query.description),
   };
 }
 function coerceQuery(query: QueryParam): OurQueryParam {
@@ -158,7 +164,7 @@ function coerceQuery(query: QueryParam): OurQueryParam {
   }
   return {
     key: query.key,
-    description: descriptionToText(query.description),
+    ...describedBy(query.description),
   };
 }
 function coerceUrl(url?: Url): OurUrl {
@@ -338,7 +344,9 @@ function requestToOperation(
           in: 'query',
           name: param.key,
           required: false,
-          description: param.description,
+          ...(param.description === undefined
+            ? {}
+            : { description: param.description }),
           schema: {
             ...(param.value && !isNaN(Number(param.value))
               ? { type: 'number' }
@@ -354,7 +362,9 @@ function requestToOperation(
         in: 'path',
         name: param.key,
         required: true,
-        description: param.description,
+        ...(param.description === undefined
+          ? {}
+          : { description: param.description }),
         schema: {
           ...(param.value && !isNaN(Number(param.value))
             ? { type: 'number' }
@@ -377,7 +387,7 @@ function requestToOperation(
           in: 'header',
           name: header.key,
           required: false,
-          description: descriptionToText(header.description),
+          ...describedBy(header.description),
           schema: {
             type: 'string',
           },
@@ -411,9 +421,9 @@ function requestToOperation(
     method: (item.request.method ?? 'get').toLowerCase(),
     operation: {
       summary: item.name,
-      description: descriptionToText(item.request.description),
+      ...describedBy(item.request.description),
       parameters,
-      security,
+      ...(security === undefined ? {} : { security }),
       responses:
         !item.response || item.response.length === 0
           ? {
@@ -442,19 +452,19 @@ function requestToOperation(
                     ? response.name
                     : `Response for ${response.code}`,
                   content: {
-                    [contentType]: {
-                      schema: bodyToSchema(response.body),
-                    },
+                    [contentType]: mediaOf(response.body),
                   },
                 } satisfies ResponseObject,
               };
             }, {}),
-      requestBody: item.request.body
-        ? requestBodyToOperationBody(
-            contentTypeValue || 'application/json',
-            item.request.body,
-          )
-        : undefined,
+      ...(item.request.body
+        ? {
+            requestBody: requestBodyToOperationBody(
+              contentTypeValue || 'application/json',
+              item.request.body,
+            ),
+          }
+        : {}),
     } satisfies OperationObject,
   };
 }
@@ -466,9 +476,7 @@ function requestBodyToOperationBody(
   if (body.mode === 'raw') {
     return {
       content: {
-        [contentType]: {
-          schema: bodyToSchema(body.raw),
-        },
+        [contentType]: mediaOf(body.raw),
       },
     };
   } else if (body.mode === 'urlencoded') {
@@ -500,13 +508,13 @@ function requestBodyToOperationBody(
         if (param.type === 'text') {
           properties[param.key] = {
             type: 'string',
-            description: descriptionToText(param.description),
+            ...describedBy(param.description),
           };
         } else if (param.type === 'file') {
           properties[param.key] = {
             type: 'string',
             format: 'binary',
-            description: descriptionToText(param.description),
+            ...describedBy(param.description),
           };
         }
       });
@@ -526,6 +534,12 @@ function requestBodyToOperationBody(
   throw new Error(
     `Unsupported request body mode: ${body.mode}. Supported modes are: raw, urlencoded, formdata`,
   );
+}
+
+/** The media type of a Postman body, with no schema when the body is empty. */
+function mediaOf(bodyString?: string | null): MediaTypeObject {
+  const schema = bodyToSchema(bodyString);
+  return schema === undefined ? {} : { schema };
 }
 
 function bodyToSchema(bodyString?: string | null): SchemaObject | undefined {
@@ -613,19 +627,21 @@ export function convertPostmanToOpenAPI(
     info: {
       title: collection.info.name,
       version: '1.0.0',
-      description: descriptionToText(collection.info.description),
+      ...describedBy(collection.info.description),
     },
     tags,
     paths,
     // Only add security at top level if there's collection auth
-    security: collection.auth
-      ? generateSecurityRequirement(collection.auth, securitySchemes)
-      : undefined,
-    components:
-      Object.keys(securitySchemes).length > 0
-        ? {
+    ...(collection.auth
+      ? {
+          security: generateSecurityRequirement(
+            collection.auth,
             securitySchemes,
-          }
-        : undefined,
+          ),
+        }
+      : {}),
+    ...(Object.keys(securitySchemes).length > 0
+      ? { components: { securitySchemes } }
+      : {}),
   };
 }

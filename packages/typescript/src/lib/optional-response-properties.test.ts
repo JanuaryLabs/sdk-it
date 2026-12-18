@@ -18,18 +18,19 @@ void test.each(
   (shape) =>
     test(`generated response preserves optional ${shape} properties`, async () => {
       await using workspace = await workspaceDirectory('optional-response-');
+      const properties: Record<string, SchemaObject> = {
+        id: { type: 'string' },
+        note: { type: 'string' },
+      };
       const recordObject: SchemaObject = {
         type: 'object',
-        properties: {
-          id: { type: 'string' },
-          note: { type: 'string' },
-        },
+        properties,
         required: ['id'],
       };
       const schemas: Record<typeof shape, SchemaObject | ReferenceObject> = {
         'inline object': recordObject,
         'inferred object': {
-          properties: recordObject.properties,
+          properties,
           required: ['id'],
         },
         reference: { $ref: '#/components/schemas/RecordDetails' },

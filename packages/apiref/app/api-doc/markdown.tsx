@@ -18,7 +18,11 @@ export function MD({
 }) {
   if (!content) return null;
   return (
-    <Streamdown mode="static" plugins={staticPlugins} className={className}>
+    <Streamdown
+      mode="static"
+      plugins={staticPlugins}
+      {...(className === undefined ? {} : { className })}
+    >
       {content}
     </Streamdown>
   );
@@ -37,9 +41,9 @@ export function StillMarkdown({
   return (
     <Streamdown
       plugins={streamingPlugins}
-      className={className}
-      isAnimating={isAnimating}
-      caret={isAnimating ? 'block' : undefined}
+      {...(className === undefined ? {} : { className })}
+      {...(isAnimating === undefined ? {} : { isAnimating })}
+      {...(isAnimating ? { caret: 'block' } : {})}
     >
       {content}
     </Streamdown>

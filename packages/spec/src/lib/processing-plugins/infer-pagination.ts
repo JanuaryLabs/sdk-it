@@ -7,10 +7,14 @@ export function inferPagination(): IRPlugin {
     name: 'infer-pagination',
     process({ spec, options }) {
       forEachOperation(spec, (_entry, operation) => {
-        if (options.pagination.enabled && options.pagination.guess) {
-          operation['x-pagination'] = toPagination(spec, operation);
-        } else {
+        const pagination =
+          options.pagination.enabled && options.pagination.guess
+            ? toPagination(spec, operation)
+            : undefined;
+        if (pagination === undefined) {
           delete operation['x-pagination'];
+        } else {
+          operation['x-pagination'] = pagination;
         }
       });
     },

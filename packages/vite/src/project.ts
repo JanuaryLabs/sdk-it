@@ -37,7 +37,9 @@ export class ProjectSdk {
     const { generateProject, loadProjectConfig } = await import('@sdk-it/cli');
     const config = await loadProjectConfig({
       cwd: this.#root,
-      config: this.#options.config,
+      ...(this.#options.config === undefined
+        ? {}
+        : { config: this.#options.config }),
     });
     await generateProject(config);
   }

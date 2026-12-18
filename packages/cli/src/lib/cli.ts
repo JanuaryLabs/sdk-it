@@ -13,7 +13,9 @@ const generate = new Command('generate')
   .description('Generate SDKs from configuration or OpenAPI')
   .option('-c, --config <path>', 'Path to an SDK-IT configuration file')
   .action(async (options: Options) => {
-    const config = await loadProjectConfig({ config: options.config });
+    const config = await loadProjectConfig(
+      options.config === undefined ? {} : { config: options.config },
+    );
     await generateProject(config);
     console.log('Client generated successfully!');
   })

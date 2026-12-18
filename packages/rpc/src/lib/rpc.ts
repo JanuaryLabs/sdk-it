@@ -318,10 +318,11 @@ export async function toAgents(
           continue;
         }
         const key = inputEndpoint(endpoint, sent);
+        const description =
+          toolInfo?.description || operation.description || operation.summary;
         group.tools[inputName(name, sent)] = tool({
           type: 'function',
-          description:
-            toolInfo?.description || operation.description || operation.summary,
+          ...(description === undefined ? {} : { description }),
           inputSchema: toToolSchema(client.schemas[key].schema),
           execute: async (input) => {
             const response = await client.request(key, input);

@@ -92,7 +92,5 @@ test('a saved response whose Content-Type has a parameter without a value, such 
 test('a saved response without a body is keyed application/octet-stream and has no schema', async () => {
   const content = await savedPetResponse({});
 
-  assert.deepStrictEqual(content, {
-    'application/octet-stream': { schema: undefined },
-  });
+  assert.deepStrictEqual(content, { 'application/octet-stream': {} });
 });

@@ -55,7 +55,7 @@ async function generateClient(
     packageName: '@acme/sdk',
     readme: false,
     mode: 'full',
-    agentTools,
+    ...(agentTools === undefined ? {} : { agentTools }),
   });
   await writeFile(
     join(directory, 'src/consumer.ts'),

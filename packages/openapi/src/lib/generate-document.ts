@@ -94,7 +94,12 @@ export async function generateDocument(
     ...base,
     tags: tagObjects(base.tags ?? [], analysis.tags),
     paths: analysis.paths,
-    components: { ...base.components, schemas: analysis.components.schemas },
+    components: {
+      ...base.components,
+      ...(analysis.components.schemas === undefined
+        ? {}
+        : { schemas: analysis.components.schemas }),
+    },
   };
   for (const transformer of definition.transformers?.operation ?? []) {
     for (const [path, item] of Object.entries(document.paths ?? {})) {

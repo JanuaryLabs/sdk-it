@@ -231,10 +231,10 @@ export class RuntimeZodConverter {
         ? undefined
         : zodStringFormat(schema.format, schema.pattern);
     if (!format) {
-      return base.check(...stringLimits(schema));
+      return base.check(...stringLimits(schema, schema.pattern));
     }
     const checked = format.schema.check(
-      ...stringLimits({ ...schema, pattern: format.pattern }),
+      ...stringLimits(schema, format.pattern),
     );
     return schema['x-zod-type'] === 'coerce-string'
       ? base.pipe(checked)
@@ -490,7 +490,10 @@ function arrayLimits(schema: SchemaObject): z.core.$ZodCheck<unknown[]>[] {
  * own `z.fromJSONSchema` adds, except that a pattern has the `u` flag, which
  * zod 4.6 leaves out.
  */
-function stringLimits(schema: SchemaObject): z.core.$ZodCheck<string>[] {
+function stringLimits(
+  schema: Pick<SchemaObject, 'minLength' | 'maxLength'>,
+  pattern: string | undefined,
+): z.core.$ZodCheck<string>[] {
   const limits: z.core.$ZodCheck<string>[] = [];
   if (typeof schema.minLength === 'number') {
     limits.push(z.minLength(schema.minLength));
@@ -498,10 +501,10 @@ function stringLimits(schema: SchemaObject): z.core.$ZodCheck<string>[] {
   if (typeof schema.maxLength === 'number') {
     limits.push(z.maxLength(schema.maxLength));
   }
-  if (typeof schema.pattern === 'string') {
+  if (typeof pattern === 'string') {
     // A JSON Schema pattern is an ECMA-262 regular expression that is not
     // anchored and has the u flag (JSON Schema 2020-12 Core §6.4).
-    limits.push(z.regex(new RegExp(schema.pattern, 'u')));
+    limits.push(z.regex(new RegExp(pattern, 'u')));
   }
   return limits;
 }

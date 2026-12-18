@@ -35,7 +35,9 @@ export const ParametersComponent: React.FC<ParametersComponentProps> = ({
                 {parameter.schema && (
                   <SchemaComponent
                     schema={parameter.schema}
-                    required={parameter.required}
+                    {...(parameter.required === undefined
+                      ? {}
+                      : { required: parameter.required })}
                   />
                 )}
               </div>

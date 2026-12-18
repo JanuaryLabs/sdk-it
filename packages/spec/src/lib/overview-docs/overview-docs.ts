@@ -35,12 +35,15 @@ export function extractOverviewDocs(
   });
 
   for (const entry of seeds.values()) {
+    const content = entry.content ?? entry.description;
     items.push({
       id: entry.id,
       title: entry.title,
-      description: entry.description,
+      ...(entry.description === undefined
+        ? {}
+        : { description: entry.description }),
       url: `/${entry.id}`,
-      content: entry.content ?? entry.description,
+      ...(content === undefined ? {} : { content }),
     });
   }
 
@@ -49,10 +52,11 @@ export function extractOverviewDocs(
 
 function seedPage(page: NavItem, seed: ResolvedDoc): NavItem {
   const body = page.content?.replace(/^#\s[^\n]*\n+/, '') ?? '';
+  const description = seed.description ?? page.description;
   return {
     ...page,
     title: seed.title,
-    description: seed.description ?? page.description,
+    ...(description === undefined ? {} : { description }),
     content: [`# ${seed.title}`, seed.description, seed.content, body]
       .filter(Boolean)
       .join('\n\n'),

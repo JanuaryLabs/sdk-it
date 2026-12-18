@@ -170,21 +170,6 @@ describe('Metadata File Management - Error-First Testing', () => {
       await cleanFiles(emptyMetadata, emptyDir);
     });
 
-    it('should handle undefined metadata fields', async () => {
-      await using workspace = await new TemporaryFiles().directory(
-        'metadata-test-',
-      );
-      const undefinedMetadata = {
-        generatedFiles: undefined,
-        userFiles: undefined,
-      };
-      const undefinedDir = join(workspace.path, 'undefined-clean');
-      await mkdir(undefinedDir);
-
-      // Should not throw error and treat as empty arrays
-      await cleanFiles(undefinedMetadata, undefinedDir);
-    });
-
     it('should handle attempts to delete non-existent files (ENOENT)', async () => {
       await using workspace = await new TemporaryFiles().directory(
         'metadata-test-',

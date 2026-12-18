@@ -59,7 +59,9 @@ export function toSidebar(spec: IR): SidebarData {
         ? {
             id: camelcase(root.name),
             category: root.summary ?? root.name,
-            description: root.description,
+            ...(root.description === undefined
+              ? {}
+              : { description: root.description }),
             items: [],
           }
         : { id: camelcase('API'), category: 'API', items: [] };
@@ -69,7 +71,9 @@ export function toSidebar(spec: IR): SidebarData {
     section.items.push({
       id: crypto.randomUUID(),
       title: tag.summary ?? tag.name,
-      description: tag.description,
+      ...(tag.description === undefined
+        ? {}
+        : { description: tag.description }),
       items: operations,
     });
   }

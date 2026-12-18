@@ -108,7 +108,7 @@ function fieldsBody(
   return {
     required: required.length > 0,
     schema: {
-      required: required.length ? sortArray(required) : undefined,
+      ...(required.length ? { required: sortArray(required) } : {}),
       type: 'object',
       properties: Object.fromEntries(
         entries.map(([name, field]) => [name, field.schema]),
@@ -164,7 +164,7 @@ export class Paths {
     this.#operations.push({
       name,
       path: this.#tunePath(path),
-      contentType: contentType,
+      ...(contentType === undefined ? {} : { contentType }),
       method,
       selectors,
       responses: responsesObject,
@@ -217,21 +217,24 @@ export class Paths {
           .filter(([name]) => name.toLowerCase() !== 'content-type');
         responsesObject[item.statusCode] = {
           description: `Response for ${item.statusCode}`,
-          content:
-            ct !== 'empty' ? { [ct]: { schema: contentSchema } } : undefined,
-          headers: headers.length
-            ? Object.fromEntries(
-                headers.map(([name, values]): [string, HeaderObject] => [
-                  name,
-                  {
-                    schema: {
-                      type: 'string',
-                      enum: values.length ? values : undefined,
+          ...(ct === 'empty'
+            ? {}
+            : { content: { [ct]: { schema: contentSchema } } }),
+          ...(headers.length
+            ? {
+                headers: Object.fromEntries(
+                  headers.map(([name, values]): [string, HeaderObject] => [
+                    name,
+                    {
+                      schema: {
+                        type: 'string',
+                        ...(values.length ? { enum: values } : {}),
+                      },
                     },
-                  },
-                ]),
-              )
-            : undefined,
+                  ]),
+                ),
+              }
+            : {}),
         } satisfies ResponseObject;
         continue;
       }
@@ -284,7 +287,9 @@ export class Paths {
               binding.specifier,
               binding.referrer,
             ),
-            property: binding.property,
+            ...(binding.property === undefined
+              ? {}
+              : { property: binding.property }),
           })),
         ),
       );
@@ -379,34 +384,39 @@ export class Paths {
         `${method.toUpperCase()} ${path}`,
       );
 
+      const { info } = operation;
       const operationObject: OperationObject = {
         operationId: operation.name,
         parameters,
-        tags: operation.info.tags,
-        // || undefined would omit the value from final openapi spec
-        description: operation.info.description || undefined,
-        summary: operation.info.summary || undefined,
-        security: operation.info.security,
-        'x-tool': operation.info.tool
+        ...(info.tags === undefined ? {} : { tags: info.tags }),
+        ...(info.description ? { description: info.description } : {}),
+        ...(info.summary ? { summary: info.summary } : {}),
+        ...(info.security === undefined ? {} : { security: info.security }),
+        ...(info.tool
           ? {
-              name: operation.info.tool || undefined,
-              description: operation.info.toolDescription || undefined,
+              'x-tool': {
+                name: info.tool,
+                ...(info.toolDescription
+                  ? { description: info.toolDescription }
+                  : {}),
+              },
             }
-          : undefined,
-        requestBody: body
+          : {}),
+        ...(body
           ? {
-              required: body.required,
-              content: {
-                [operation.contentType || 'application/json']: {
-                  schema: body.schema,
+              requestBody: {
+                required: body.required,
+                content: {
+                  [operation.contentType || 'application/json']: {
+                    schema: body.schema,
+                  },
                 },
               },
             }
-          : undefined,
-        responses:
-          Object.keys(operation.responses).length === 0
-            ? undefined
-            : operation.responses,
+          : {}),
+        ...(Object.keys(operation.responses).length === 0
+          ? {}
+          : { responses: operation.responses }),
       };
       if (!operations[path]) {
         operations[path] = {};
