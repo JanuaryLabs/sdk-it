@@ -56,7 +56,6 @@
   },
   "devDependencies": {
     "@sdk-it/testing": "*",
-    "@zukhruf/process": "^0.8.671",
-    "vscode-jsonrpc": "^10.0.0"
+    "@zukhruf/process": "^0.8.671"
   }
 }

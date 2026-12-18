@@ -3,15 +3,14 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import {
-  StreamMessageReader,
-  StreamMessageWriter,
-  createMessageConnection,
-} from 'vscode-jsonrpc/node';
+import { fileURLToPath } from 'node:url';
 
 import { DerivedDocument } from '@sdk-it/content-mapper';
-import { tscPath, workspaceDirectory } from '@sdk-it/testing';
+import {
+  startLanguageServer,
+  tscPath,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 
 function route(path: string) {
   return `import { Hono } from 'hono';
@@ -384,63 +383,6 @@ test('derive with a definition module that does not exist is failed naming the m
   );
 });
 
-interface LspRange {
-  start: { line: number; character: number };
-  end: { line: number; character: number };
-}
-
-/** The TypeScript 7.1 language server over `dir`, content mappers on, with `file` open. */
-async function languageServer(dir: string, file: string, text: string) {
-  const server = await new Command(
-    process.execPath,
-    [tscPath(), '--lsp', '--stdio'],
-    { env: process.env, clock: globalThis, cwd: dir },
-  ).start({ stdout: 'stream' });
-  const connection = createMessageConnection(
-    new StreamMessageReader(server.stdout),
-    new StreamMessageWriter(server.stdin),
-  );
-  connection.onRequest('workspace/configuration', (params: { items: [] }) =>
-    params.items.map(() => null),
-  );
-  connection.listen();
-  const root = pathToFileURL(dir).href;
-  // TypeScript 7.1 loads a content mapper only from a node_modules inside an
-  // open folder (TS18124), so the editor also opens the repository root.
-  const repository = pathToFileURL(dirname(dirname(dir))).href;
-  await connection.sendRequest('initialize', {
-    processId: process.pid,
-    rootUri: root,
-    workspaceFolders: [
-      { uri: root, name: 'derived' },
-      { uri: repository, name: 'repository' },
-    ],
-    initializationOptions: { runExternalCode: true },
-    capabilities: {
-      textDocument: { definition: { linkSupport: false }, diagnostic: {} },
-    },
-  });
-  await connection.sendNotification('initialized', {});
-  const uri = pathToFileURL(file).href;
-  await connection.sendNotification('textDocument/didOpen', {
-    textDocument: { uri, languageId: 'typescript', version: 1, text },
-  });
-  await connection.sendRequest('textDocument/diagnostic', {
-    textDocument: { uri },
-  });
-  return {
-    definition: (position: { line: number; character: number }) =>
-      connection.sendRequest<{ uri: string; range: LspRange }[]>(
-        'textDocument/definition',
-        { textDocument: { uri }, position },
-      ),
-    async [Symbol.asyncDispose]() {
-      connection.dispose();
-      await server[Symbol.asyncDispose]();
-    },
-  };
-}
-
 test("go to definition on a derived document's client lands on where a stale committed copy declares it, at the copy's own offsets", async () => {
   await using workspace = await workspaceDirectory('derived-definition-');
   await writeWorkspace(workspace.path, usesBooks);
@@ -454,14 +396,18 @@ test("go to definition on a derived document's client lands on where a stale com
   const stale = derivation.text.replace('{\n', '{\n  "x-stale": true,\n');
   await writeFile(join(workspace.path, 'web/src/backend.openapi'), stale);
   const main = join(workspace.path, 'web/src/main.ts');
-  await using server = await languageServer(workspace.path, main, usesBooks);
+  await using server = await startLanguageServer(workspace.path, {
+    contentMappers: true,
+  });
+  await server.open(main, usesBooks);
+  await server.diagnostics(main);
 
   const line = usesBooks
     .split('\n')
     .findIndex((text) => text.includes('createBackend('));
   const character =
     (usesBooks.split('\n')[line] ?? '').indexOf('createBackend') + 1;
-  const found = await server.definition({ line, character });
+  const found = await server.definition(main, { line, character });
 
   const committed = stale.split('\n');
   assert.deepStrictEqual(

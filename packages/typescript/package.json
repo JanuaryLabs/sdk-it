@@ -44,7 +44,6 @@
     "@sdk-it/testing": "*",
     "@zukhruf/fs": "^0.8.671",
     "@zukhruf/parameterized-test": "^0.8.671",
-    "@zukhruf/process": "^0.8.671",
-    "vscode-jsonrpc": "^10.0.1"
+    "@zukhruf/process": "^0.8.671"
   }
 }

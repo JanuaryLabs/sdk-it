@@ -1,16 +1,13 @@
-import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject, SchemaObject } from 'openapi3-ts/oas31';
-import {
-  StreamMessageReader,
-  StreamMessageWriter,
-  createMessageConnection,
-} from 'vscode-jsonrpc/node';
 
-import { analysisWorkspace, tscPath, typecheck } from '@sdk-it/testing';
+import {
+  analysisWorkspace,
+  startLanguageServer,
+  typecheck,
+} from '@sdk-it/testing';
 import { renderModule } from '@sdk-it/typescript';
 
 function documentWith(schemas: Record<string, SchemaObject>): OpenAPIObject {
@@ -28,46 +25,11 @@ async function hoverText(
   consumer: string,
   position: { line: number; character: number },
 ) {
-  await using server = await new Command(
-    process.execPath,
-    [tscPath(), '--lsp', '--stdio'],
-    { env: process.env, clock: globalThis, cwd: directory },
-  ).start({ stdout: 'stream' });
-  const connection = createMessageConnection(
-    new StreamMessageReader(server.stdout),
-    new StreamMessageWriter(server.stdin),
-  );
-  try {
-    connection.onRequest('workspace/configuration', (params: { items: [] }) =>
-      params.items.map(() => null),
-    );
-    connection.listen();
-    const root = pathToFileURL(directory).href;
-    await connection.sendRequest('initialize', {
-      processId: process.pid,
-      rootUri: root,
-      workspaceFolders: [{ uri: root, name: 'annotations' }],
-      capabilities: {
-        textDocument: { hover: { contentFormat: ['markdown'] } },
-      },
-    });
-    await connection.sendNotification('initialized', {});
-    const uri = pathToFileURL(join(directory, 'consumer.ts')).href;
-    await connection.sendNotification('textDocument/didOpen', {
-      textDocument: {
-        uri,
-        languageId: 'typescript',
-        version: 1,
-        text: consumer,
-      },
-    });
-    const hover = await connection.sendRequest<{
-      contents: { value: string };
-    } | null>('textDocument/hover', { textDocument: { uri }, position });
-    return hover?.contents.value ?? '';
-  } finally {
-    connection.dispose();
-  }
+  await using server = await startLanguageServer(directory);
+  const path = join(directory, 'consumer.ts');
+  await server.open(path, consumer);
+  const hover = await server.hover(path, position);
+  return hover?.contents.value ?? '';
 }
 
 test('a "*/" inside a model or property description keeps the generated code valid', async () => {

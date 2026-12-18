@@ -1,16 +1,16 @@
 import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import {
-  StreamMessageReader,
-  StreamMessageWriter,
-  createMessageConnection,
-} from 'vscode-jsonrpc/node';
+import { fileURLToPath } from 'node:url';
 
-import { tscPath, workspaceDirectory } from '@sdk-it/testing';
+import {
+  type Diagnostic,
+  startLanguageServer,
+  tscPath,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 
 const tsconfig = JSON.stringify({
   compilerOptions: {
@@ -64,70 +64,6 @@ function tsc(signal: AbortSignal, dir: string) {
   ).run({ signal });
 }
 
-/** The TypeScript 7.1 language server over `dir`, content mappers on, with `main.ts` open. */
-async function languageServer(dir: string, main: string) {
-  const server = await new Command(
-    process.execPath,
-    [tscPath(), '--lsp', '--stdio'],
-    { env: process.env, clock: globalThis, cwd: dir },
-  ).start({ stdout: 'stream' });
-  const connection = createMessageConnection(
-    new StreamMessageReader(server.stdout),
-    new StreamMessageWriter(server.stdin),
-  );
-  connection.onRequest('workspace/configuration', (params: { items: [] }) =>
-    params.items.map(() => null),
-  );
-  connection.listen();
-  const root = pathToFileURL(dir).href;
-  // TypeScript 7.1 loads a content mapper only from a node_modules inside an
-  // open folder (TS18124), so the editor also opens the repository root.
-  const repository = pathToFileURL(dirname(dirname(dir))).href;
-  await connection.sendRequest('initialize', {
-    processId: process.pid,
-    rootUri: root,
-    workspaceFolders: [
-      { uri: root, name: 'content-mapper' },
-      { uri: repository, name: 'repository' },
-    ],
-    initializationOptions: { runExternalCode: true },
-    capabilities: {
-      textDocument: { definition: { linkSupport: false }, diagnostic: {} },
-    },
-  });
-  await connection.sendNotification('initialized', {});
-  const mainUri = pathToFileURL(join(dir, 'main.ts')).href;
-  await connection.sendNotification('textDocument/didOpen', {
-    textDocument: {
-      uri: mainUri,
-      languageId: 'typescript',
-      version: 1,
-      text: main,
-    },
-  });
-  return {
-    diagnostics: async () => {
-      const report: { items: { code: number; range: LspRange }[] } =
-        await connection.sendRequest('textDocument/diagnostic', {
-          textDocument: { uri: mainUri },
-        });
-      return report.items.map(({ code, range }) => ({
-        code,
-        line: range.start.line,
-      }));
-    },
-    definition: (position: { line: number; character: number }) =>
-      connection.sendRequest<{ uri: string; range: LspRange }[]>(
-        'textDocument/definition',
-        { textDocument: { uri: mainUri }, position },
-      ),
-    async [Symbol.asyncDispose]() {
-      connection.dispose();
-      await server[Symbol.asyncDispose]();
-    },
-  };
-}
-
 test('the tsc these tests run is TypeScript 7.1', async (t) => {
   const { exitCode, stdout } = await new Command(
     process.execPath,
@@ -151,11 +87,16 @@ test('YAML that does not parse is reported in the document at the line and colum
   });
 
   const { exitCode, stdout } = await tsc(t.signal, dir.path);
-  await using server = await languageServer(
-    dir.path,
+  await using server = await startLanguageServer(dir.path, {
+    contentMappers: true,
+  });
+  await server.open(
+    join(dir.path, 'main.ts'),
     "export { store } from './store.openapi.yaml';\n",
   );
-  const importer = await server.diagnostics();
+  const importer = codeLines(
+    await server.diagnostics(join(dir.path, 'main.ts')),
+  );
 
   assert.notEqual(exitCode, 0);
   assert.match(stdout, /store\.openapi\.yaml\(3,1\): error sdk-it1: Flow map/);
@@ -185,8 +126,13 @@ test('YAML that loads no document leaves the importer with no exports and the do
   });
 
   const { exitCode, stdout } = await tsc(t.signal, dir.path);
-  await using server = await languageServer(dir.path, main);
-  const importer = await server.diagnostics();
+  await using server = await startLanguageServer(dir.path, {
+    contentMappers: true,
+  });
+  await server.open(join(dir.path, 'main.ts'), main);
+  const importer = codeLines(
+    await server.diagnostics(join(dir.path, 'main.ts')),
+  );
 
   assert.notEqual(exitCode, 0);
   assert.match(stdout, /store\.openapi\.yaml\(\d+,\d+\): error sdk-it1:/);
@@ -319,12 +265,18 @@ export { client, pet, type GetPet };
     'store.openapi.yaml': storeSpec,
     'main.ts': main,
   });
-  await using server = await languageServer(dir.path, main);
+  await using server = await startLanguageServer(dir.path, {
+    contentMappers: true,
+  });
+  await server.open(join(dir.path, 'main.ts'), main);
   const lines = main.split('\n');
   const yamlLines = storeSpec.split('\n');
   const definition = async (needle: string, line: number) => {
     const character = (lines[line] ?? '').indexOf(needle) + 1;
-    const result = await server.definition({ line, character });
+    const result = await server.definition(join(dir.path, 'main.ts'), {
+      line,
+      character,
+    });
     return result.map(({ uri, range }) => ({
       file: fileURLToPath(uri).slice(dir.path.length + 1),
       text: (yamlLines[range.start.line] ?? '').slice(
@@ -349,7 +301,10 @@ export { client, pet, type GetPet };
   ]);
 });
 
-interface LspRange {
-  start: { line: number; character: number };
-  end: { line: number; character: number };
+/** Each diagnostic's code and line, the facts these tests assert. */
+function codeLines(diagnostics: Diagnostic[]) {
+  return diagnostics.map(({ code, range }) => ({
+    code,
+    line: range.start.line,
+  }));
 }
