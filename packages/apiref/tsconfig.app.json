@@ -4,7 +4,7 @@
     "isolatedDeclarations": false,
     "outDir": "dist",
     "lib": ["DOM", "ESNext"],
-    "types": ["@react-router/node", "vite/client", "node"],
+    "types": ["node", "vite/client"],
     "jsx": "react-jsx",
     "resolveJsonModule": true,
     "allowJs": true,

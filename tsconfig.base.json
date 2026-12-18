@@ -2,11 +2,9 @@
   "compilerOptions": {
     "module": "esnext",
     "composite": true,
-    "declaration": true,
     "declarationMap": true,
     "isolatedDeclarations": true,
     "emitDeclarationOnly": true,
-    "isolatedModules": true,
     "noEmitOnError": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true,

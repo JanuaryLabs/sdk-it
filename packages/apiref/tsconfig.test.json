@@ -3,7 +3,7 @@
   "compilerOptions": {
     "outDir": "dist",
     "lib": ["DOM", "ESNext"],
-    "types": ["@react-router/node", "vite/client", "node"],
+    "types": ["node", "vite/client"],
     "jsx": "react-jsx",
     "rootDir": "app",
     "tsBuildInfoFile": "dist/tsconfig.test.tsbuildinfo"
