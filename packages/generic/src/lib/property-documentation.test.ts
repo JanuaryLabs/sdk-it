@@ -113,6 +113,109 @@ app.get('/user', validate(() => ({})), (c) => c.json(body));
   });
 });
 
+async function zodProperties(prefix: string, declarations: string) {
+  await using workspace = await analysisWorkspace(prefix, {
+    'route.ts': `import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+import z from 'zod';
+
+${declarations}
+
+export const app = new Hono();
+
+declare const body: z.infer<typeof userSchema>;
+
+/** @openapi readUser */
+app.get('/user', validate(() => ({})), (c) => c.json(body));
+`,
+  });
+  using project = openAnalysisProject(workspace.tsconfig);
+  const spec = await analyze(project, { responseAnalyzer });
+  const schema: any =
+    spec.paths['/user']?.get?.responses?.['200']?.content?.['application/json']
+      ?.schema;
+  return schema.properties;
+}
+
+test('a property of z.infer carries its zod description', async () => {
+  const properties = await zodProperties(
+    'property-doc-zod-',
+    `const userSchema = z.object({
+  id: z.string().describe("The user's id."),
+  name: z.string().meta({ description: 'The display name.', deprecated: true }),
+});`,
+  );
+
+  assert.strictEqual(properties.id.description, "The user's id.");
+  assert.strictEqual(properties.name.description, 'The display name.');
+  assert.strictEqual(properties.name.deprecated, true);
+});
+
+test('a zod description given through a const is carried', async () => {
+  const properties = await zodProperties(
+    'property-doc-zod-const-',
+    `const idText = "The user's id.";
+const nameMeta = { description: 'The display name.' } as const;
+const userSchema = z.object({
+  id: z.string().describe(idText),
+  name: z.string().meta(nameMeta),
+});`,
+  );
+
+  assert.deepStrictEqual(properties, {
+    id: { type: 'string', description: "The user's id." },
+    name: { type: 'string', description: 'The display name.' },
+  });
+});
+
+test('a zod meta deprecated flag deprecates the property', async () => {
+  const properties = await zodProperties(
+    'property-doc-zod-deprecated-',
+    `const userSchema = z.object({
+  legacyId: z.string().meta({ deprecated: true }),
+});`,
+  );
+
+  assert.deepStrictEqual(properties, {
+    legacyId: { type: 'string', deprecated: true },
+  });
+});
+
+test('a later zod describe replaces an earlier one, and wins over the JSDoc', async () => {
+  const properties = await zodProperties(
+    'property-doc-zod-later-',
+    `const userSchema = z.object({
+  /** The JSDoc text. */
+  id: z.string().describe('The first text.').describe('The last text.'),
+  name: z.string().describe('The name.').optional(),
+});`,
+  );
+
+  assert.deepStrictEqual(properties, {
+    id: { type: 'string', description: 'The last text.' },
+    name: { type: 'string', description: 'The name.' },
+  });
+});
+
+test('a zod describe whose argument is not one string literal fails analysis naming the site', async () => {
+  await assert.rejects(
+    zodProperties(
+      'property-doc-zod-unknown-',
+      `declare const text: string;
+const userSchema = z.object({
+  id: z.string().describe(text),
+});`,
+    ),
+    (error: Error) => {
+      assert.match(
+        error.message,
+        /zod's \.describe\(\) argument at .*route\.ts:7:27 is string, not one string literal, so the document cannot carry it; pass a string literal or an as const value\./,
+      );
+      return true;
+    },
+  );
+});
+
 test('a property merged from two declarations takes the nearest description and any deprecation', async () => {
   await using workspace = await analysisWorkspace('property-doc-roots-', {
     'route.ts': `import { Hono } from 'hono';

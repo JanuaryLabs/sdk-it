@@ -71,6 +71,27 @@ import { sortObjectKeys } from './utils.js';
 
 type Collector = Record<string, any>;
 
+interface ZodMetadata {
+  description: string | undefined;
+  deprecated: boolean | undefined;
+}
+
+/**
+ * The zod schema methods whose JSON Schema keeps the inner schema's metadata
+ * on the property (probed with z.toJSONSchema, zod 4.6.7): each writes its
+ * inner schema's description, so a describe() before one still describes
+ * the property. Any other method (array, transform, nullable) moves it.
+ */
+const zodTransparentWrappers: ReadonlySet<string> = new Set([
+  'optional',
+  'exactOptional',
+  'nonoptional',
+  'default',
+  'prefault',
+  'readonly',
+  'catch',
+]);
+
 /** The length past which a component name is cut and hashed, so a generator's file name for it fits a file system's limit. */
 const maxComponentNameLength = 64;
 
@@ -296,18 +317,25 @@ export class TypeDeriver {
    * `description` and its `@deprecated` tag as `deprecated`. A mapped
    * property (Pick, Partial, z.infer) or one merged from several declarations
    * reads its root symbols, as spec's annotationsOf reads layers: the nearest
-   * description wins and a deprecated root deprecates it.
+   * description wins and a deprecated root deprecates it. A zod shape
+   * property's own metadata (`describe()`, `meta()`) wins over its JSDoc,
+   * since it is what `z.toJSONSchema` writes for the schema.
    */
   #documented(property: TsSymbol, value: any) {
     const roots = this.checker.getRootSymbols(property);
-    const description = roots
-      .map((root) => this.checker.getDocumentationCommentOfSymbol(root))
-      .find((text) => text !== '');
-    const deprecated = roots.some((root) =>
-      this.checker
-        .getJsDocTagsOfSymbol(root)
-        .some((tag) => tag.name === 'deprecated'),
-    );
+    const zod = roots.map((root) => this.#zodMetadata(root));
+    const description =
+      zod.find((metadata) => metadata.description !== undefined)?.description ??
+      roots
+        .map((root) => this.checker.getDocumentationCommentOfSymbol(root))
+        .find((text) => text !== '');
+    const deprecated =
+      zod.find((metadata) => metadata.deprecated !== undefined)?.deprecated ??
+      roots.some((root) =>
+        this.checker
+          .getJsDocTagsOfSymbol(root)
+          .some((tag) => tag.name === 'deprecated'),
+      );
     if (description === undefined && !deprecated) {
       return value;
     }
@@ -323,6 +351,167 @@ export class TypeDeriver {
         },
       ],
     };
+  }
+
+  /**
+   * What a zod shape property's schema registers in zod's metadata: the
+   * `describe()` and `meta()` calls of its initializer's chain, read through
+   * the zod wrappers whose JSON Schema keeps the inner schema's metadata
+   * (`z.toJSONSchema` writes `z.string().describe('x').optional()` as
+   * `{ type: 'string', description: 'x' }`). A later call replaces an
+   * earlier one's value, as zod's registry does, so the outermost wins.
+   */
+  #zodMetadata(root: TsSymbol): ZodMetadata {
+    const declaration = root.valueDeclaration?.resolve();
+    let expression = declaration && this.#shapeSchema(declaration);
+    const metadata: ZodMetadata = {
+      description: undefined,
+      deprecated: undefined,
+    };
+    while (expression) {
+      expression = skipOuterExpressions(expression);
+      if (isIdentifier(expression)) {
+        expression = this.#constInitializer(
+          this.checker.getSymbolAtLocation(expression),
+        );
+        continue;
+      }
+      if (
+        !isCallExpression(expression) ||
+        !isPropertyAccessExpression(expression.expression)
+      ) {
+        break;
+      }
+      const method = this.#zodMethod(expression);
+      const [argument] = expression.arguments;
+      if (method === 'describe' && argument) {
+        metadata.description ??= this.#zodString(
+          this.checker.getTypeAtLocation(argument),
+          argument,
+          '.describe() argument',
+        );
+      } else if (method === 'meta' && argument) {
+        const description = this.#zodMetaField(argument, 'description');
+        const deprecated = this.#zodMetaField(argument, 'deprecated');
+        metadata.description ??=
+          description &&
+          this.#zodString(
+            description.type,
+            description.site,
+            '.meta() description',
+          );
+        metadata.deprecated ??=
+          deprecated &&
+          this.#zodBoolean(
+            deprecated.type,
+            deprecated.site,
+            '.meta() deprecated',
+          );
+      } else if (!method || !zodTransparentWrappers.has(method)) {
+        break;
+      }
+      expression = expression.expression.expression;
+    }
+    return metadata;
+  }
+
+  /** The schema a shape property's declaration gives, by value or by shorthand. */
+  #shapeSchema(declaration: Node): Expression | undefined {
+    if (isPropertyAssignment(declaration)) {
+      return declaration.initializer;
+    }
+    if (isShorthandPropertyAssignment(declaration)) {
+      return this.#constInitializer(
+        this.checker.getShorthandAssignmentValueSymbol(declaration),
+      );
+    }
+    return undefined;
+  }
+
+  #constInitializer(binding: TsSymbol | undefined): Expression | undefined {
+    const declaration = aliasTarget(
+      binding,
+      this.checker,
+    )?.valueDeclaration?.resolve();
+    return declaration &&
+      isVariableDeclaration(declaration) &&
+      isVariableDeclarationList(declaration.parent) &&
+      declaration.parent.flags & NodeFlags.Const
+      ? declaration.initializer
+      : undefined;
+  }
+
+  /**
+   * The name of the zod schema method `call` resolves to: a method that zod's
+   * package declares, by the signature the checker resolves for the call.
+   */
+  #zodMethod(call: CallExpression): string | undefined {
+    const declaration = this.checker
+      .getResolvedSignature(call)
+      .declaration?.resolve();
+    if (
+      !declaration?.getSourceFile()?.fileName.includes('/node_modules/zod/')
+    ) {
+      return undefined;
+    }
+    return this.checker.getSymbolOfDeclaration(declaration).name;
+  }
+
+  /**
+   * The type of `name` in a `meta()` argument, when the argument has it: an
+   * object literal's property is read at its initializer, so `'x'` keeps its
+   * literal type, which the argument's contextual type (`string`) widens.
+   */
+  #zodMetaField(
+    argument: Expression,
+    name: 'description' | 'deprecated',
+  ): { type: Type; site: Node } | undefined {
+    if (isObjectLiteralExpression(argument)) {
+      const property = argument.properties
+        .filter(isPropertyAssignment)
+        .find(
+          (member) => isIdentifier(member.name) && member.name.text === name,
+        );
+      return (
+        property && {
+          type: this.checker.getTypeAtLocation(property.initializer),
+          site: property.initializer,
+        }
+      );
+    }
+    const property = this.checker.getPropertyOfType(
+      this.checker.getTypeAtLocation(argument),
+      name,
+    );
+    return (
+      property && {
+        type: this.checker.getTypeOfSymbol(property),
+        site: argument,
+      }
+    );
+  }
+
+  /** The one string literal `type` is, else analysis fails naming the site. */
+  #zodString(type: Type, site: Node, what: string): string {
+    if (type.isStringLiteralType()) {
+      return type.value;
+    }
+    throw this.#zodUnknown(type, site, what, 'string');
+  }
+
+  /** The one boolean literal `type` is, else analysis fails naming the site. */
+  #zodBoolean(type: Type, site: Node, what: string): boolean {
+    if (type.isBooleanLiteralType()) {
+      return type.value;
+    }
+    throw this.#zodUnknown(type, site, what, 'boolean');
+  }
+
+  #zodUnknown(type: Type, site: Node, what: string, kind: string): Error {
+    const location = nodeLocation(site);
+    return new Error(
+      `${this.trace.operation ? `${this.trace.operation}: ` : ''}zod's ${what}${location ? ` at ${location}` : ''} is ${this.checker.typeToString(type, undefined, TypeFormatFlags.NoTruncation)}, not one ${kind} literal, so the document cannot carry it; pass a ${kind} literal or an as const value.`,
+    );
   }
 
   /** The derived form of a mapped type: its schema, written as given. */
