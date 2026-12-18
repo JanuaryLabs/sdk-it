@@ -1426,7 +1426,7 @@ describe('generate — AI SDK 7 agent tools', () => {
     } = JSON.parse(readFileSync(join(directory.path, 'package.json'), 'utf8'));
     assert.match(source, /coerceContext\(options\.context\)/);
     assert.doesNotMatch(source, /experimental_context/);
-    assert.equal(packageJson.dependencies.ai, '^7.0.29');
+    assert.equal(packageJson.dependencies.ai, '^7.1.15');
   });
 
   test('declares the current OpenAI Agents SDK for generated tools', async () => {
@@ -1447,7 +1447,7 @@ describe('generate — AI SDK 7 agent tools', () => {
       readFileSync(join(directory.path, 'package.json'), 'utf8'),
     );
     assert.match(source, /maybeContext\?\.context/);
-    assert.equal(packageJson.dependencies['@openai/agents'], '^0.21.0');
+    assert.equal(packageJson.dependencies['@openai/agents'], '^0.24.0');
   });
 });
 

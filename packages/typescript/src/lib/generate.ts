@@ -296,9 +296,9 @@ export async function generate(
             dependencies: {
               'fast-content-type-parse': '^4.0.1',
               zod: '^4.6.7',
-              ...(settings.agentTools === 'ai-sdk' ? { ai: '^7.0.29' } : {}),
+              ...(settings.agentTools === 'ai-sdk' ? { ai: '^7.1.15' } : {}),
               ...(settings.agentTools === 'openai-agents'
-                ? { '@openai/agents': '^0.21.0' }
+                ? { '@openai/agents': '^0.24.0' }
                 : {}),
             },
           },
