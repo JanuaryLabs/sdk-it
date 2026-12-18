@@ -111,6 +111,15 @@ interface TraceContext {
   operation?: string;
 }
 
+/**
+ * What a component name stands for: one declaration (an interface, a class or
+ * a recursive type alias), or a generic interface instantiation that is named
+ * after its type arguments.
+ */
+type ComponentOwner =
+  | { kind: 'declaration'; symbol: TsSymbol }
+  | { kind: 'instantiation'; type: Type; target: TsSymbol };
+
 function declarationOf(symbol: TsSymbol | undefined): Node | undefined {
   return (symbol?.valueDeclaration ?? symbol?.declarations[0])?.resolve();
 }
@@ -245,6 +254,8 @@ export class TypeDeriver {
   private readonly activeAliases = new Map<Type, boolean>();
   /** The component name of each generic interface instantiation, by type id. */
   private readonly instantiationNames = new Map<number, string>();
+  /** What each component name stands for, so two declarations never share one. */
+  readonly #owners = new Map<string, ComponentOwner>();
   /** The functions whose returns are being read, so a recursive call is read by its type. */
   readonly #following = new Set<Node>();
   /**
@@ -985,16 +996,18 @@ export class TypeDeriver {
    * Box<'x'> is Box_x. A name past maxComponentNameLength is cut at a word and
    * ends with a hash of the instantiation's full spelling, so it stays a
    * usable file name and two instantiations that share the cut text keep
-   * their own names whichever a route meets first. A name that another type
-   * holds takes the first free numeric suffix.
+   * their own names whichever a route meets first. An instantiation name that
+   * another instantiation holds takes the first free numeric suffix; one that a
+   * declaration holds fails, as {@link claim} says.
    */
-  private componentNameOf(type: Type, name: string): string {
+  private componentNameOf(type: Type, symbol: TsSymbol): string {
+    const declaration: ComponentOwner = { kind: 'declaration', symbol };
     if (!type.isTypeReference()) {
-      return name;
+      return this.claim(symbol.name, declaration);
     }
     const typeArguments = this.checker.getTypeArguments(type);
     if (typeArguments.length === 0) {
-      return name;
+      return this.claim(symbol.name, declaration);
     }
     const known = this.instantiationNames.get(type.id);
     if (known) {
@@ -1005,36 +1018,81 @@ export class TypeDeriver {
       (argument, index) =>
         typeParameters[index]?.getDefault()?.id === argument.id,
     );
-    let base = name;
-    if (!defaulted) {
-      const spelling = [
-        name,
-        ...typeArguments.map((argument) =>
-          this.checker.typeToString(
-            argument,
-            undefined,
-            TypeFormatFlags.NoTruncation,
-          ),
-        ),
-      ].join('_');
-      base = spelling.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-      if (base.length > maxComponentNameLength) {
-        const digest = hash('sha256', spelling).slice(0, 8);
-        const room = maxComponentNameLength - digest.length - 1;
-        const cut = base.lastIndexOf('_', room);
-        base = `${base.slice(0, cut > 0 ? cut : room)}_${digest}`;
-      }
+    if (defaulted) {
+      return this.claim(symbol.name, declaration);
     }
-    const taken = new Set([
-      ...Object.keys(this.collector),
-      ...this.instantiationNames.values(),
-    ]);
+    const spelling = [
+      symbol.name,
+      ...typeArguments.map((argument) =>
+        this.checker.typeToString(
+          argument,
+          undefined,
+          TypeFormatFlags.NoTruncation,
+        ),
+      ),
+    ].join('_');
+    let base = spelling.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    if (base.length > maxComponentNameLength) {
+      const digest = hash('sha256', spelling).slice(0, 8);
+      const room = maxComponentNameLength - digest.length - 1;
+      const cut = base.lastIndexOf('_', room);
+      base = `${base.slice(0, cut > 0 ? cut : room)}_${digest}`;
+    }
+    const instantiation: ComponentOwner = {
+      kind: 'instantiation',
+      type,
+      target: symbol,
+    };
     let component = base;
-    for (let suffix = 2; taken.has(component); suffix++) {
+    for (
+      let suffix = 2;
+      this.#owners.get(component)?.kind === 'instantiation';
+      suffix++
+    ) {
       component = `${base}_${suffix}`;
     }
+    this.claim(component, instantiation);
     this.instantiationNames.set(type.id, component);
     return component;
+  }
+
+  /**
+   * Gives `name` to `owner`, the declaration or instantiation it stands for.
+   * The same declaration takes its name again; a name that something else
+   * holds fails, naming both declarations, since two schemas under one name
+   * would type one route's response as the other's (#4941).
+   */
+  private claim(name: string, owner: ComponentOwner): string {
+    const holder = this.#owners.get(name);
+    if (!holder) {
+      this.#owners.set(name, owner);
+      return name;
+    }
+    if (
+      holder.kind === 'declaration' &&
+      owner.kind === 'declaration' &&
+      holder.symbol === owner.symbol
+    ) {
+      return name;
+    }
+    throw new Error(
+      `${this.trace.operation ? `${this.trace.operation}: ` : ''}two different declarations share the component name "${name}": ${this.describe(holder)} and ${this.describe(owner)}; rename one of them.`,
+    );
+  }
+
+  private describe(owner: ComponentOwner): string {
+    const symbol = owner.kind === 'declaration' ? owner.symbol : owner.target;
+    const declaration = declarationOf(symbol);
+    const location = declaration ? nodeLocation(declaration) : undefined;
+    const name =
+      owner.kind === 'declaration'
+        ? symbol.name
+        : this.checker.typeToString(
+            owner.type,
+            undefined,
+            TypeFormatFlags.NoTruncation,
+          );
+    return location ? `${name} at ${location}` : name;
   }
 
   serializeType(type: Type): any {
@@ -1042,10 +1100,11 @@ export class TypeDeriver {
   }
 
   private serialize(type: Type, widening: LiteralWidening): unknown {
-    const alias = type.getAliasSymbol()?.name;
-    if (!alias) {
+    const aliasSymbol = type.getAliasSymbol();
+    if (!aliasSymbol) {
       return this.serializeResolved(type, widening);
     }
+    const alias = aliasSymbol.name;
     if (this.activeAliases.has(type)) {
       this.activeAliases.set(type, true);
       return {
@@ -1059,7 +1118,11 @@ export class TypeDeriver {
     try {
       const result = this.serializeResolved(type, widening);
       if (this.activeAliases.get(type)) {
-        this.collector[alias] = result;
+        const name = this.claim(alias, {
+          kind: 'declaration',
+          symbol: aliasSymbol,
+        });
+        this.collector[name] = result;
       }
       return result;
     } finally {
@@ -1244,7 +1307,7 @@ export class TypeDeriver {
       return this.serializeNode(declaration);
     }
     if (symbol && symbol.flags & SymbolFlags.Interface) {
-      const name = this.componentNameOf(type, symbol.name);
+      const name = this.componentNameOf(type, symbol);
       if (!this.collector[name]) {
         this.collector[name] = {};
         const properties: Record<string, unknown> = {};
@@ -1816,8 +1879,16 @@ export class TypeDeriver {
           this.checker.getReturnTypeOfSignature(serializer),
         );
       }
-      if (!this.collector[node.name.text]) {
-        this.collector[node.name.text] = {};
+      const classSymbol = instance.getSymbol();
+      if (!classSymbol) {
+        throw new Error(`Class ${node.name.text} has no symbol`);
+      }
+      const name = this.claim(node.name.text, {
+        kind: 'declaration',
+        symbol: classSymbol,
+      });
+      if (!this.collector[name]) {
+        this.collector[name] = {};
         const members: Record<string, unknown> = {};
         for (const symbol of this.checker.getPropertiesOfType(instance)) {
           if (
@@ -1831,12 +1902,12 @@ export class TypeDeriver {
             this.checker.getTypeOfSymbol(symbol),
           );
         }
-        this.collector[node.name.text] = sortObjectKeys(members);
+        this.collector[name] = sortObjectKeys(members);
       }
       return {
         [deriveSymbol]: true,
         optional: false,
-        [$types]: [`#/components/schemas/${node.name.text}`],
+        [$types]: [`#/components/schemas/${name}`],
       };
     }
     if (isIdentifier(node)) {
