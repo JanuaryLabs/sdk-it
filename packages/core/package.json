@@ -37,7 +37,7 @@
     "!**/*.test.*"
   ],
   "dependencies": {
-    "@zukhruf/fs": "^0.8.657",
+    "@zukhruf/fs": "^0.8.658",
     "stringcase": "^4.3.1"
   },
   "peerDependencies": {
@@ -54,7 +54,7 @@
     }
   },
   "devDependencies": {
-    "@zukhruf/parameterized-test": "^0.8.657",
-    "@zukhruf/process": "^0.8.657"
+    "@zukhruf/parameterized-test": "^0.8.658",
+    "@zukhruf/process": "^0.8.658"
   }
 }
