@@ -14,7 +14,8 @@ the generation pipeline.
 npm install @sdk-it/core zod@^4.6.7 openapi3-ts
 ```
 
-The `@sdk-it/core/program.js` and `@sdk-it/core/deriver.js` subpaths use the
+The `@sdk-it/core/program.js`, `@sdk-it/core/deriver.js`,
+`@sdk-it/core/thrown.js` and `@sdk-it/core/outer-expressions.js` subpaths use the
 TypeScript 7.1 compiler. To use them, also install it under the
 `@typescript/native` name:
 
@@ -52,6 +53,8 @@ const schema = resolveRef(openapi, openapi.components!.schemas!.User!);
 The root export includes route analysis, OpenAPI reference helpers, and Zod
 schema evaluation, and it never loads the TypeScript compiler. The helpers that
 need the compiler live in subpaths: `@sdk-it/core/program.js` (analysis projects
-and programs) and `@sdk-it/core/deriver.js` (type derivation). Other
+and programs), `@sdk-it/core/deriver.js` (type derivation), `@sdk-it/core/thrown.js`
+(thrown errors and their members) and `@sdk-it/core/outer-expressions.js`
+(`skipOuterExpressions`, TypeScript's outer-expression kinds). Other
 lower-level modules are available the same way, such as
 `@sdk-it/core/file-system.js` and `@sdk-it/core/paths.js`.
