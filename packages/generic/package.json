@@ -42,8 +42,8 @@
     "@sdk-it/spec": "0.51.10",
     "@sdk-it/testing": "*",
     "@sdk-it/typescript": "0.51.10",
-    "@zukhruf/fs": "^0.8.707",
-    "@zukhruf/parameterized-test": "^0.8.707",
-    "@zukhruf/process": "^0.8.707"
+    "@zukhruf/fs": "^0.8.708",
+    "@zukhruf/parameterized-test": "^0.8.708",
+    "@zukhruf/process": "^0.8.708"
   }
 }
