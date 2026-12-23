@@ -90,8 +90,5 @@
   "sync": {
     "applyChanges": true
   },
-  "analytics": false,
-  "affected": {
-    "legacy": true
-  }
+  "analytics": false
 }
