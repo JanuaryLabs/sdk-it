@@ -43,12 +43,12 @@
     "registry-auth-token": "^5.1.0",
     "@sdk-it/readme": "0.51.10",
     "zod": "^4.6.7",
-    "@zukhruf/fs": "^0.8.672"
+    "@zukhruf/fs": "^0.8.706"
   },
   "devDependencies": {
     "@sdk-it/testing": "*",
-    "@zukhruf/parameterized-test": "^0.8.672",
-    "@zukhruf/process": "^0.8.672"
+    "@zukhruf/parameterized-test": "^0.8.706",
+    "@zukhruf/process": "^0.8.706"
   },
   "publishConfig": {
     "access": "public"
