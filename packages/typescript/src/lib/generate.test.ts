@@ -1,6 +1,7 @@
 import { API } from '@typescript/native/sync';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, test } from '@zukhruf/parameterized-test';
+import { Command } from '@zukhruf/process';
 import { build as esbuild } from 'esbuild';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -2222,20 +2223,8 @@ describe('generate — emitted code is cross-runtime portable', () => {
   });
 });
 
-async function withBrowserGlobals<T>(run: () => Promise<T>): Promise<T> {
-  Object.defineProperty(globalThis, 'document', {
-    value: {},
-    configurable: true,
-  });
-  try {
-    return await run();
-  } finally {
-    Reflect.deleteProperty(globalThis, 'document');
-  }
-}
-
 describe('generate — transport-owned credentials', () => {
-  test('true declares a credential the transport supplies and sends nothing', async () => {
+  test('true declares a credential the transport supplies and sends nothing', async (t) => {
     await using directory = await workspaceDirectory(
       'generate-transport-owned-',
     );
@@ -2286,23 +2275,35 @@ describe('generate — transport-owned credentials', () => {
     }).prepare('GET /records', {});
     assert.equal(proxied.init.headers.get('Authorization'), null);
 
-    const browserSession = await withBrowserGlobals(() =>
-      createTransportOwned({
-        baseUrl,
-        credentials: { session: true },
-      }).prepare('GET /records', {}),
+    // `document` tells the SDK that it runs in a browser, so the browser is a
+    // process of its own.
+    const browser = join(output, 'browser.mjs');
+    writeFileSync(
+      browser,
+      `globalThis.document = {};
+const { createTransportOwned } = await import('./index.ts');
+const prepare = (session) =>
+  createTransportOwned({
+    baseUrl: 'https://api.example.com',
+    credentials: { session },
+  }).prepare('GET /records', {});
+const { init } = await prepare(true);
+const refusal = await prepare('abc').then(
+  () => 'not refused',
+  (error) => error.message,
+);
+console.log(JSON.stringify({ cookie: init.headers.get('Cookie'), refusal }));
+`,
     );
-    assert.equal(browserSession.init.headers.get('Cookie'), null);
-
-    await withBrowserGlobals(() =>
-      assert.rejects(
-        createTransportOwned({
-          baseUrl,
-          credentials: { session: 'abc' },
-        }).prepare('GET /records', {}),
-        /browsers forbid setting the Cookie header/,
-      ),
-    );
+    const { exitCode, stdout, stderr } = await new Command(
+      process.execPath,
+      [browser],
+      { env: process.env, clock: globalThis },
+    ).run({ signal: t.signal });
+    assert.equal(exitCode, 0, stderr);
+    const { cookie, refusal } = JSON.parse(stdout);
+    assert.equal(cookie, null);
+    assert.match(refusal, /browsers forbid setting the Cookie header/);
 
     await assert.rejects(
       createTransportOwned({ baseUrl, credentials: {} }).prepare(

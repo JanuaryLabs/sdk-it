@@ -1,8 +1,8 @@
 import { test } from '@zukhruf/parameterized-test';
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { TestContext } from 'node:test';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
@@ -86,26 +86,17 @@ app.get('/typed', validate(() => ({})), (c) => {
 });
 `;
 
-/** Analyzes the app in `workspace`, collecting what the analyzer warns about. */
-async function analyzeRoutes(t: TestContext, workspace: AnalysisWorkspace) {
-  const warn = t.mock.method(console, 'warn', () => undefined);
-  try {
-    using project = openAnalysisProject(workspace.tsconfig);
-    const spec = await analyze(project, { responseAnalyzer });
-    return {
-      spec,
-      warnings: warn.mock.calls.map((call) => String(call.arguments[0])),
-    };
-  } finally {
-    warn.mock.restore();
-  }
+/** Analyzes the app in `workspace`. */
+async function analyzeRoutes(workspace: AnalysisWorkspace) {
+  using project = openAnalysisProject(workspace.tsconfig);
+  return await analyze(project, { responseAnalyzer });
 }
 
-test('a validation error derives its field errors as a record of issues, so the generated client types them instead of any', async (t) => {
+test('a validation error derives its field errors as a record of issues, so the generated client types them instead of any', async () => {
   await using workspace = await analysisWorkspace('derived-mapped-', {
     'route.ts': routes,
   });
-  const { spec } = await analyzeRoutes(t, workspace);
+  const spec = await analyzeRoutes(workspace);
   const output = join(workspace.path, 'client');
   await generate(
     {
@@ -152,7 +143,7 @@ export function issues(error: Rejected) {
   assert.deepStrictEqual(diagnostics, []);
 });
 
-test("a route that only uses validate() gives the generated client validate()'s 400 bodies, so a consumer narrows to the validation failure by its code and reads its field errors", async (t) => {
+test("a route that only uses validate() gives the generated client validate()'s 400 bodies, so a consumer narrows to the validation failure by its code and reads its field errors", async () => {
   await using workspace = await analysisWorkspace('derived-validate-only-', {
     'route.ts': `import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -169,7 +160,7 @@ app.post('/items', validate('application/json', (payload) => ({
 })), (c) => c.json({ ok: true }));
 `,
   });
-  const { spec } = await analyzeRoutes(t, workspace);
+  const spec = await analyzeRoutes(workspace);
   const output = join(workspace.path, 'client');
   await generate(
     {
@@ -257,11 +248,11 @@ void test.each(
     },
   ],
   ({ route, shape, component, expected }) =>
-    test(`a response that is ${shape} derives only its data`, async (t) => {
+    test(`a response that is ${shape} derives only its data`, async () => {
       await using workspace = await analysisWorkspace('derived-callables-', {
         'route.ts': routes,
       });
-      const { spec } = await analyzeRoutes(t, workspace);
+      const spec = await analyzeRoutes(workspace);
 
       const schema =
         spec.paths[route]?.get?.responses?.['200']?.content?.[
@@ -282,11 +273,30 @@ void test.each(
 test('analysis derives mapped, method, function and constructor types from the checker without warning about unhandled syntax', async (t) => {
   await using workspace = await analysisWorkspace('derived-warnings-', {
     'route.ts': routes,
+    'analyze.mjs': `import { openAnalysisProject } from '@sdk-it/core/program.js';
+import { analyze } from '@sdk-it/generic';
+import { responseAnalyzer } from '@sdk-it/hono';
+using project = openAnalysisProject(process.argv[2]);
+const { paths } = await analyze(project, { responseAnalyzer });
+console.log(JSON.stringify(Object.keys(paths)));
+`,
   });
-  const { warnings } = await analyzeRoutes(t, workspace);
 
-  assert.deepStrictEqual(
-    warnings.filter((warning) => /Unhandled (node|type)/.test(warning)),
-    [],
-  );
+  // A process of its own, so its stderr holds the warnings of this analysis alone.
+  const { exitCode, stdout, stderr } = await new Command(
+    process.execPath,
+    [join(workspace.path, 'analyze.mjs'), workspace.tsconfig],
+    { env: process.env, clock: globalThis },
+  ).run({ signal: t.signal });
+
+  assert.equal(exitCode, 0, stderr);
+  assert.deepStrictEqual(JSON.parse(stdout), [
+    '/names',
+    '/widget',
+    '/gauge',
+    '/gadget',
+    '/shorthand',
+    '/typed',
+  ]);
+  assert.doesNotMatch(stderr, /Unhandled (node|type)/);
 });

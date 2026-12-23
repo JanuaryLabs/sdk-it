@@ -8,6 +8,7 @@ import {
 } from '@typescript/native/ast/is';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { describe, test } from '@zukhruf/parameterized-test';
+import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -692,26 +693,63 @@ describe('Type Derivation', () => {
     });
 
     test('recovers empty-array satisfies annotations without transient warnings', async (t) => {
-      const warn = t.mock.method(console, 'warn', () => undefined);
-      const result = toSchema(
-        await deriveExpressionFromCode(
-          `
-            export interface UIMessage { id: string; }
-            export const payload = {
-              messages: [] satisfies UIMessage[],
-            };
-          `,
-          'payload',
-          { UIMessage: { $ref: '#/components/schemas/JsonObject' } },
-          { strictNullChecks: false },
-        ),
+      await using app = await new TemporaryFiles().directory(
+        'ts-deriver-warnings-',
+        {
+          files: {
+            'main.ts': `
+              export interface UIMessage { id: string; }
+              export const payload = {
+                messages: [] satisfies UIMessage[],
+              };
+            `,
+            'tsconfig.json': JSON.stringify({
+              compilerOptions: {
+                target: 'esnext',
+                module: 'esnext',
+                strict: true,
+                strictNullChecks: false,
+              },
+              files: ['main.ts'],
+            }),
+          },
+        },
       );
+      // A process of its own, so its stderr holds the warnings of this derivation alone.
+      const script = `
+        import { toSchema } from '@sdk-it/core';
+        import { TypeDeriver } from '@sdk-it/core/deriver.js';
+        import { openAnalysisProject } from '@sdk-it/core/program.js';
+        const [tsconfig, main] = process.argv.slice(1);
+        using project = openAnalysisProject(tsconfig);
+        const payload = project.program.getSourceFile(main).statements.at(-1);
+        const deriver = new TypeDeriver(
+          project.checker,
+          { resolve: () => undefined },
+          { UIMessage: { $ref: '#/components/schemas/JsonObject' } },
+        );
+        const [{ initializer }] = payload.declarationList.declarations;
+        console.log(JSON.stringify(toSchema(deriver.serializeNode(initializer))));
+      `;
 
-      assert.deepStrictEqual(result.properties.messages, {
+      const { exitCode, stdout, stderr } = await new Command(
+        process.execPath,
+        [
+          '--input-type=module',
+          '--eval',
+          script,
+          join(app.path, 'tsconfig.json'),
+          join(app.path, 'main.ts'),
+        ],
+        { env: process.env, clock: globalThis, cwd: import.meta.dirname },
+      ).run({ signal: t.signal });
+
+      assert.equal(exitCode, 0, stderr);
+      assert.deepStrictEqual(JSON.parse(stdout).properties.messages, {
         type: 'array',
         items: { $ref: '#/components/schemas/JsonObject' },
       });
-      assert.equal(warn.mock.callCount(), 0);
+      assert.equal(stderr, '');
     });
 
     void test.each(['messages', 'alias', '[...messages]'], (response) =>

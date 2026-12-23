@@ -1,15 +1,11 @@
-import { untilAborted } from '@zukhruf/async';
-import { TemporaryFiles } from '@zukhruf/fs';
 import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { stripVTControlCharacters } from 'node:util';
-import { createServer } from 'vite';
 
 import { workspaceDirectory } from '@sdk-it/testing';
-import sdkIt from '@sdk-it/vite';
 
 const spec = JSON.stringify({
   openapi: '3.1.0',
@@ -79,52 +75,47 @@ test('a build logs its progress as plain text when NO_COLOR is set', async (t) =
 });
 
 test('the dev server logs a failed regeneration with its error to stderr', async (t) => {
-  await using workspace = await new TemporaryFiles().directory(
-    'vite-log-output-',
-  );
+  await using workspace = await workspaceDirectory('vite-log-output-');
   const app = workspace.path;
   const specPath = join(app, 'openapi.json');
   await writeFile(join(app, 'main.js'), '');
   await writeFile(specPath, spec);
-  const generated = Promise.withResolvers<void>();
-  t.mock.method(console, 'log', (message: unknown) => {
-    if (String(message).endsWith('SDK generated successfully.')) {
-      generated.resolve();
-    }
+  await writeFile(
+    join(app, 'serve.mjs'),
+    `import { join } from 'node:path';
+import { createServer } from 'vite';
+import sdkIt from '@sdk-it/vite';
+const root = import.meta.dirname;
+await createServer({
+  configFile: false,
+  root,
+  cacheDir: join(root, '.vite'),
+  logLevel: 'silent',
+  server: { middlewareMode: true },
+  plugins: [sdkIt.file('openapi.json', { name: 'Example', packageName: '@acme/example-client', output: join(root, 'sdk'), cleanup: false, readme: false })],
+});
+`,
+  );
+  await using server = await new Command(
+    process.execPath,
+    [join(app, 'serve.mjs')],
+    { env: process.env, clock: globalThis },
+  ).start({
+    signal: t.signal,
+    stderr: 'stream',
+    ready: { line: /SDK generated successfully\.$/ },
   });
-  const failed = Promise.withResolvers<unknown>();
-  t.mock.method(console, 'error', (message: unknown, error: unknown) => {
-    if (
-      stripVTControlCharacters(String(message)) ===
-      'SDKIT: SDK generation failed.'
-    ) {
-      failed.resolve(error);
-    }
-  });
-  const server = await createServer({
-    configFile: false,
-    root: app,
-    cacheDir: join(app, '.vite'),
-    logLevel: 'silent',
-    server: { middlewareMode: true },
-    plugins: [
-      sdkIt.file('openapi.json', {
-        name: 'Example',
-        packageName: '@acme/example-client',
-        output: join(app, 'sdk'),
-        cleanup: false,
-        readme: false,
-      }),
-    ],
-  });
-  await using _server = { [Symbol.asyncDispose]: () => server.close() };
-  await untilAborted(generated.promise, t.signal);
 
   await writeFile(specPath, '{"openapi": ');
-  const error = await untilAborted(failed.promise, t.signal);
+  let stderr = '';
+  for await (const chunk of server.stderr.setEncoding('utf8')) {
+    stderr += stripVTControlCharacters(String(chunk));
+    // The end of the server ends its stderr, which holds the whole report.
+    if (stderr.includes('SDK generation failed.')) server.signal('SIGTERM');
+  }
 
-  assert.ok(Error.isError(error));
-  assert.equal(error.name, 'DocumentParseError');
-  assert.ok(Error.isError(error.cause));
-  assert.equal(error.cause.name, 'SyntaxError');
+  assert.match(
+    stderr,
+    /^SDKIT: SDK generation failed\. DocumentParseError: [^]*\[cause\]: SyntaxError: /,
+  );
 });

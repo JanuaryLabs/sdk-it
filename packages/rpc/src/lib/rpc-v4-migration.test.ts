@@ -1,5 +1,7 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
@@ -219,21 +221,28 @@ describe('Client options: custom fetch shim', () => {
     assert.deepEqual(resp.data, { users: [{ id: 1 }] });
   });
 
-  test('fetch undefined: Dispatcher falls back to global fetch', async (t) => {
-    const globalFetch = t.mock.method(globalThis, 'fetch', async () =>
-      jsonResponse({ users: [] }),
-    );
+  test('fetch undefined: Dispatcher falls back to global fetch', async () => {
+    const received: string[] = [];
+    await using server = createServer((request, response) => {
+      received.push(`${request.method} ${request.url}`);
+      response.setHeader('Content-Type', 'application/json');
+      response.end('{"users":[]}');
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    assert.ok(address !== null && typeof address === 'object');
 
     const dispatcher = new Dispatcher([], undefined);
     const config: RequestConfig = {
-      url: new URL('http://example.com/users'),
+      url: new URL(`http://127.0.0.1:${address.port}/users`),
       init: { method: 'GET', headers: new Headers() },
     };
     const resp = await dispatcher.send(config, [Ok]);
 
-    assert.equal(globalFetch.mock.callCount(), 1);
-    assert.ok(globalFetch.mock.calls[0]?.arguments[0]);
+    assert.deepEqual(received, ['GET /users']);
     assert.equal(resp.status, 200);
+    assert.deepEqual(resp.data, { users: [] });
   });
 });
 
