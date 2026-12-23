@@ -80,6 +80,9 @@
         }
       ]
     },
+    "nx:noop": {
+      "inputs": ["production", "^production"]
+    },
     "typecheck": {
       "dependsOn": ["lint", "format:check", "..."]
     },
