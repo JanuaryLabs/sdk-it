@@ -438,7 +438,7 @@ function requestToOperation(
               );
               const [contentTypeValue] =
                 contentTypeIdx !== -1
-                  ? headers.splice(contentTypeIdx).map((h) => h.value)
+                  ? headers.splice(contentTypeIdx, 1).map((h) => h.value)
                   : [];
 
               const contentType = response.body
