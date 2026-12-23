@@ -38,8 +38,8 @@
   ],
   "dependencies": {
     "@sdk-it/core": "0.51.10",
-    "@zukhruf/async": "^0.8.706",
-    "@zukhruf/fs": "^0.8.706",
+    "@zukhruf/async": "^0.8.707",
+    "@zukhruf/fs": "^0.8.707",
     "lodash-es": "^4.17.21",
     "micromatch": "4.0.8",
     "openapi3-ts": "4.6.2",
@@ -50,7 +50,7 @@
   },
   "devDependencies": {
     "@sdk-it/testing": "*",
-    "@zukhruf/parameterized-test": "^0.8.706",
-    "@zukhruf/process": "^0.8.706"
+    "@zukhruf/parameterized-test": "^0.8.707",
+    "@zukhruf/process": "^0.8.707"
   }
 }

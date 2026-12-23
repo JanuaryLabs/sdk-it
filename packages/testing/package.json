@@ -14,8 +14,8 @@
   "dependencies": {
     "@sdk-it/core": "*",
     "@typescript/native": "npm:typescript@~7.1.2",
-    "@zukhruf/fs": "^0.8.706",
-    "@zukhruf/process": "^0.8.706",
+    "@zukhruf/fs": "^0.8.707",
+    "@zukhruf/process": "^0.8.707",
     "vscode-jsonrpc": "^10.0.2"
   }
 }
