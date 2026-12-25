@@ -62,3 +62,4 @@ packages/apiref/app/_generated/
 
 # The junit report of @zukhruf/nx/test, written into each project root.
 test-results.xml
+test-cpu.jsonl
