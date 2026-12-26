@@ -1,7 +1,7 @@
 import runtime, { type RuntimeBinding } from 'runtime-module';
 
 import type { SharedZod } from './emitters/zod.ts';
-import type { References } from './references.ts';
+import type { EndpointReferences } from './references.ts';
 import { runtimeRootExports } from './root-exports.ts';
 import { type EndpointRoute, endpointTable } from './sdk.ts';
 
@@ -10,9 +10,10 @@ import { type EndpointRoute, endpointTable } from './sdk.ts';
  * and globals as marks that `assembleModule` resolves once it knows which spec
  * names take a runtime name or shadow a global; a located name is marked with
  * its location (`@` and the location JSON, then the name). Generated code never
- * contains a NUL character (JSON.stringify escapes it), so a mark cannot collide.
+ * contains a NUL character (the literals, the comments and the patterns escape
+ * it), so a mark cannot collide.
  */
-export const moduleReferences: References = {
+export const moduleReferences: EndpointReferences = {
   model: (typeName) => typeName,
   input: (_group, schemaName) => schemaName,
   status: (className) => `\0${className}\0`,

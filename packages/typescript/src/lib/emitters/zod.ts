@@ -16,6 +16,7 @@ import type { ModelNamer } from '../model-name.ts';
 import type { References } from '../references.ts';
 import { TypeScriptEmitter } from './interface.ts';
 import { annotationDoc } from './jsdoc.ts';
+import { stringLiteral } from './literal.ts';
 
 /** Zod source and the shared schemas it names. */
 export interface EmittedZod {
@@ -85,8 +86,8 @@ export class ZodEmitter {
       // A getter reads a schema that reaches this object once it validates,
       // and lets zod infer the recursive type with no annotation.
       const entry = backEdges.size
-        ? `get '${key}'() { return ${zod}; }`
-        : `'${key}': ${zod}`;
+        ? `get ${stringLiteral(key)}() { return ${zod}; }`
+        : `${stringLiteral(key)}: ${zod}`;
       return `${doc ? `${doc}\n` : ''}${entry}`;
     });
 
@@ -565,11 +566,18 @@ function stringLimits(
  * (JSON Schema 2020-12 Core §6.4), so it matches code points, not UTF-16 code
  * units. Compiling it here fails generation on a pattern that JavaScript
  * rejects, instead of the SDK failing when it is imported. The literal names
- * no global that a spec name can hide.
+ * no global that a spec name can hide. `source` escapes `/` and line breaks. A
+ * NUL is escaped here because generated code uses it to mark names, and a lone
+ * surrogate because UTF-8 cannot write it; the braces keep it from joining an
+ * escaped surrogate beside it.
  */
 function regexLiteral(pattern: string) {
   try {
-    return `/${new RegExp(pattern, 'u').source}/u`;
+    const source = new RegExp(pattern, 'u').source.replaceAll(
+      /[\0\p{Surrogate}]/gu,
+      (unit) => `\\u{${unit.charCodeAt(0).toString(16)}}`,
+    );
+    return `/${source}/u`;
   } catch (error) {
     if (error instanceof SyntaxError) {
       throw new SyntaxError(

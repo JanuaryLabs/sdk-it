@@ -923,3 +923,173 @@ test("a generated AI SDK group whose tag's x-name and x-instructions are not tex
     instructions: 'Manage users',
   });
 });
+
+/** The global that the `${...}` of a description below would set if it ran. */
+function documentCode(): unknown {
+  return Reflect.get(globalThis, 'documentCode');
+}
+
+/** An API whose tag and two operations hold `text`, one as its description and one as its summary. */
+function describedSpec(text: string): OpenAPIObject {
+  const responses = { '204': { description: 'Done' } };
+  return {
+    openapi: '3.1.0',
+    info: { title: 'Agents', version: '1.0.0' },
+    servers: [{ url: 'https://api.test' }],
+    tags: [{ name: 'notes', summary: text, description: text }],
+    paths: {
+      "/note's": {
+        get: {
+          operationId: "listNote's",
+          tags: ['notes'],
+          description: text,
+          responses,
+        },
+        delete: {
+          operationId: "clearNote's",
+          tags: ['notes'],
+          summary: text,
+          responses,
+        },
+      },
+    },
+  };
+}
+
+void test.each(
+  [
+    {
+      holds: 'an expression in ${...}',
+      text: 'Costs ${(globalThis.documentCode = 1)}',
+    },
+    {
+      holds:
+        'a backtick, ${...}, a backslash, both quotes, */ and every line break',
+      text: 'Use `limit`, ${(globalThis.documentCode = 1)}, C:\\temp, "a" and \'b\' */\nthen\r\nstop\u2028now',
+    },
+  ],
+  ({ holds, text }) =>
+    test(`the generated tools of both agent outputs describe themselves with the document's text as written when it holds ${holds}, and run none of it`, async () => {
+      await using aiSdk = await workspaceDirectory('request-agent-text-');
+      await using openAI = await workspaceDirectory('request-agent-text-');
+
+      const aiSdkBuild = await generateClient(
+        aiSdk.path,
+        describedSpec(text),
+        '',
+        'ai-sdk',
+      );
+      const openAIBuild = await generateClient(
+        openAI.path,
+        describedSpec(text),
+        '',
+        'openai-agents',
+      );
+      const aiSdkAgents = await loadAgents(aiSdk.path);
+      const openAIAgents = await loadAgents(openAI.path);
+
+      assert.deepEqual(aiSdkBuild.diagnostics, []);
+      assert.deepEqual(openAIBuild.diagnostics, []);
+      assert.equal(aiSdkAgents.value('notes', 'id'), text);
+      assert.equal(aiSdkAgents.value('notes', 'instructions'), text);
+      assert.equal(
+        aiSdkAgents.value('notes', 'tools', "listNote's", 'description'),
+        text,
+      );
+      assert.equal(
+        aiSdkAgents.value('notes', 'tools', "clearNote's", 'description'),
+        text,
+      );
+      // tool() of @openai/agents writes `_` for each character a function name cannot hold.
+      assert.deepEqual(
+        new Set(toolNames(openAIAgents, 'notes')),
+        new Set(['listNote_s', 'clearNote_s']),
+      );
+      for (const index of openAIAgents.keys('notes')) {
+        assert.equal(openAIAgents.value('notes', index, 'description'), text);
+      }
+      assert.equal(documentCode(), undefined);
+    }),
+);
+
+test("a generated AI SDK tool keeps the document's x-tool name and description as written", async () => {
+  await using workspace = await workspaceDirectory('request-agent-tool-text-');
+  const name = "it's' + (globalThis.documentCode = 1) + '";
+  const spec = notesSpec({ 'application/json': { schema: note } });
+  spec.paths = {
+    '/notes': {
+      get: {
+        operationId: 'listNotes',
+        tags: ['notes'],
+        responses: { '204': { description: 'Done' } },
+        'x-tool': { name, description: 'Use `it` \\ ${here}' },
+      },
+    },
+  };
+
+  const { diagnostics } = await generateClient(
+    workspace.path,
+    spec,
+    '',
+    'ai-sdk',
+  );
+  const agents = await loadAgents(workspace.path);
+
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(agents.keys('notes', 'tools'), [name]);
+  assert.equal(
+    agents.value('notes', 'tools', name, 'description'),
+    'Use `it` \\ ${here}',
+  );
+  assert.equal(documentCode(), undefined);
+});
+
+test('a generated AI SDK group holds a tool whose x-tool name is __proto__', async () => {
+  await using workspace = await workspaceDirectory('request-agent-proto-');
+  const spec = notesSpec({ 'application/json': { schema: note } });
+  spec.paths = {
+    '/notes': {
+      get: {
+        operationId: 'listNotes',
+        tags: ['notes'],
+        responses: { '204': { description: 'Done' } },
+        'x-tool': { name: '__proto__', description: 'Lists the notes' },
+      },
+    },
+  };
+
+  const { diagnostics } = await generateClient(
+    workspace.path,
+    spec,
+    '',
+    'ai-sdk',
+  );
+  const agents = await loadAgents(workspace.path);
+
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(agents.keys('notes', 'tools'), ['__proto__']);
+});
+
+void test.each(
+  [{ agentTools: 'ai-sdk' }, { agentTools: 'openai-agents' }] as const,
+  ({ agentTools }) =>
+    test(`generate refuses an operation description that is not a string for ${agentTools}, and names the operation`, async () => {
+      await using workspace = await workspaceDirectory('request-agent-number-');
+      const spec = describedSpec('Lists the notes');
+      Object.assign(spec.paths?.["/note's"]?.get ?? {}, { description: 2024 });
+
+      await assert.rejects(
+        generate(spec, {
+          output: workspace.path,
+          name: 'Notes',
+          packageName: '@acme/sdk',
+          agentTools,
+        }),
+        {
+          name: 'TypeError',
+          message:
+            "The description or summary of GET /note's must be a string; got 2024",
+        },
+      );
+    }),
+);

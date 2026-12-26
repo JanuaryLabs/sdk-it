@@ -3,9 +3,12 @@ import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 import { followRef, isEmpty, isRef, resolveRef } from '@sdk-it/core';
 import { type IR, annotationsOf } from '@sdk-it/spec';
 
+import { Code, isRecord } from './code.ts';
+
 /**
  * Generate example values for OpenAPI schemas
- * This emitter creates sample input payloads for API documentation and code snippets
+ * This emitter creates sample input payloads for API documentation and code snippets.
+ * An example that only an expression can make is a `Code`; every other one is data.
  */
 export class SnippetEmitter {
   private spec: IR;
@@ -63,7 +66,7 @@ export class SnippetEmitter {
     return result;
   }
 
-  public string(schema: SchemaObject): string {
+  public string(schema: SchemaObject): string | Code {
     switch (schema.format) {
       case 'date-time':
       case 'datetime':
@@ -87,7 +90,7 @@ export class SnippetEmitter {
         return 'example.com';
       case 'binary':
       case 'byte':
-        return `new Blob(['example'], { type: 'text/plain' })`;
+        return new Code(`new Blob(['example'], { type: 'text/plain' })`);
       default:
         return isEmpty(schema.pattern)
           ? 'example'
@@ -178,7 +181,7 @@ export class SnippetEmitter {
     const initial: Record<string, unknown> = {};
     return schemas.reduce<Record<string, unknown>>((result, schema) => {
       const example = this.handle(schema);
-      if (typeof example === 'object' && example !== null) {
+      if (isRecord(example)) {
         return { ...result, ...example };
       }
       return result;

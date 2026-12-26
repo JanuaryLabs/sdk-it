@@ -1,6 +1,6 @@
 import type { RequestEncoding } from '@sdk-it/spec';
 
-import { groupIdentifier } from './group-identifier.ts';
+import type { GroupNamer } from './group-identifier.ts';
 
 /** The runtime declarations that emitted code refers to, besides the response classes. */
 export type RuntimeName =
@@ -35,8 +35,6 @@ export type EmittedGlobal =
 export interface References {
   /** A model type, by its TypeScript name. */
   model(typeName: string): string;
-  /** The schema const of an operation input in `group`. */
-  input(group: string, schemaName: string): string;
   /** A declaration of the runtime's response module: a class (`Ok`, `NotFound`, `APIError`, …) or `RangeStatus`. */
   status(className: string): string;
   runtime(name: RuntimeName): string;
@@ -46,6 +44,12 @@ export interface References {
    * (RFC 6901 reference tokens, unescaped).
    */
   located(text: string, location: readonly string[]): string;
+}
+
+/** The names an endpoint table uses: those of `References`, and the operations' input schemas. */
+export interface EndpointReferences extends References {
+  /** The schema const of an operation input in `group`. */
+  input(group: string, schemaName: string): string;
 }
 
 /**
@@ -58,7 +62,6 @@ export function fileReferences(
 ): References {
   return {
     model: (typeName) => `${modelNamespace}.${typeName}`,
-    input: (group, schemaName) => `${groupIdentifier(group)}.${schemaName}`,
     status: (className) => `http.${className}`,
     runtime: (name) => name,
     global: (name) => name,
@@ -66,12 +69,22 @@ export function fileReferences(
   };
 }
 
+/** The names an endpoint file of the multi-file SDK uses. It imports its group's inputs under the group's identifier. */
+export function endpointFileReferences(
+  groupName: GroupNamer,
+): EndpointReferences {
+  return {
+    ...fileReferences('outputs'),
+    input: (group, schemaName) => `${groupName(group)}.${schemaName}`,
+  };
+}
+
 /**
  * The names an inputs file of the multi-file SDK uses. It imports the shared
  * schemas it uses by name, and a shared schema may take a global's name
  * (`Date`), so a global is a mark that `inputGlobals` resolves once the shared
- * schemas are known. Generated code never contains a NUL character
- * (JSON.stringify escapes it), so a mark cannot collide.
+ * schemas are known. Generated code never contains a NUL character (the
+ * literals, the comments and the patterns escape it), so a mark cannot collide.
  */
 export const inputFileReferences: References = {
   ...fileReferences('models'),

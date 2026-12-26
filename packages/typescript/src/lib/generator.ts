@@ -8,13 +8,15 @@ import {
 } from '@sdk-it/spec';
 
 import { type SharedZod, ZodEmitter } from './emitters/zod.ts';
-import { groupIdentifier } from './group-identifier.ts';
+import type { GroupNamer } from './group-identifier.ts';
+import { type MakeImportFn } from './import-utilities.ts';
 import { inputSchemaName } from './input-schema-name.ts';
 import type { ModelNamer } from './model-name.ts';
 import { moduleFileName } from './module-file.ts';
 import {
+  type EndpointReferences,
   type References,
-  fileReferences,
+  endpointFileReferences,
   inputFileReferences,
 } from './references.ts';
 import {
@@ -36,7 +38,7 @@ export function operationFragments(config: {
   /** How shared zod schemas name model types. */
   zodRefs: References;
   /** How endpoint entries name what they use. */
-  endpointRefs: References;
+  endpointRefs: EndpointReferences;
 }): {
   groups: Record<string, Operation[]>;
   commonZod: Map<string, SharedZod>;
@@ -84,30 +86,62 @@ export function operationFragments(config: {
   return { groups, commonZod, endpoints };
 }
 
+/** The file name of the routes of `group` in api/, where schemas.ts is the table of every group. */
+function routeFileName(group: string) {
+  const file = moduleFileName(group);
+  return file === 'schemas' ? 'schemas-' : file;
+}
+
+/** The import statements of an api/<group>.ts, besides the one of its group's inputs. */
+export function routeImports(makeImport: MakeImportFn): {
+  zod: string;
+  http: string;
+  outputs: string;
+  request: string;
+  parse: string;
+  sse: string;
+  interceptors: string;
+  dispatcher: string;
+} {
+  return {
+    zod: `import { z } from 'zod';`,
+    http: `import * as http from '${makeImport('../http/response')}';`,
+    outputs: `import * as outputs from '${makeImport('../outputs/index')}';`,
+    request: `import { toRequest, json, urlencoded, formdata, text, binary, empty, type HeadersInit } from '${makeImport('../http/request')}';`,
+    parse: `import { chunked, buffered, bodyless } from "${makeImport('../http/parse-response')}";`,
+    sse: `import { sse, type SSEListener } from "${makeImport('../http/sse')}";`,
+    interceptors: `import { createHeadersInterceptor, type Interceptor } from '${makeImport('../http/interceptors')}';`,
+    dispatcher: `import { Dispatcher, fetchType, type InstanceType } from '${makeImport('../http/dispatcher')}';`,
+  };
+}
+
 export function generateCode(config: {
   /**
    * No support for jsdoc in vscode
    * @issue https://github.com/microsoft/TypeScript/issues/38106
    */
   spec: IR;
-  makeImport: (module: string) => string;
+  makeImport: MakeImportFn;
   modelName: ModelNamer;
+  groupName: GroupNamer;
 }): {
   groups: Record<string, Operation[]>;
   commonZod: Map<string, SharedZod>;
   endpoints: Record<string, string>;
 } {
+  const { makeImport, groupName } = config;
   const { groups, commonZod, endpoints } = operationFragments({
     spec: config.spec,
     modelName: config.modelName,
     zodRefs: inputFileReferences,
-    endpointRefs: fileReferences('outputs'),
+    endpointRefs: endpointFileReferences(groupName),
   });
   const allSchemas = Object.keys(endpoints).map((it) => ({
-    import: `import ${groupIdentifier(it)} from './${config.makeImport(moduleFileName(it))}';`,
-    use: `  ...${groupIdentifier(it)}`,
-    type: `typeof ${groupIdentifier(it)}`,
+    import: `import ${groupName(it)} from './${makeImport(routeFileName(it))}';`,
+    use: `  ...${groupName(it)}`,
+    type: `typeof ${groupName(it)}`,
   }));
+  const imports = routeImports(makeImport);
 
   return {
     groups,
@@ -125,21 +159,17 @@ export default __schemas;
           const operations = endpointTable(routes);
           return [
             [
-              join('api', `${moduleFileName(name)}.ts`),
+              join('api', `${routeFileName(name)}.ts`),
               `${[
-                `import { z } from 'zod';`,
-                `import * as http from '${config.makeImport('../http/response')}';`,
-                ...(operations.includes('outputs.')
-                  ? [
-                      `import * as outputs from '${config.makeImport('../outputs/index')}';`,
-                    ]
-                  : []),
-                `import { toRequest, json, urlencoded, formdata, text, binary, empty, type HeadersInit } from '${config.makeImport('../http/request')}';`,
-                `import { chunked, buffered, bodyless } from "${config.makeImport('../http/parse-response')}";`,
-                `import { sse, type SSEListener } from "${config.makeImport('../http/sse')}";`,
-                `import * as ${groupIdentifier(name)} from '../inputs/${config.makeImport(moduleFileName(name))}';`,
-                `import { createHeadersInterceptor, type Interceptor } from '${config.makeImport('../http/interceptors')}';`,
-                `import { Dispatcher, fetchType, type InstanceType } from '${config.makeImport('../http/dispatcher')}';`,
+                imports.zod,
+                imports.http,
+                ...(operations.includes('outputs.') ? [imports.outputs] : []),
+                imports.request,
+                imports.parse,
+                imports.sse,
+                `import * as ${groupName(name)} from '../inputs/${makeImport(moduleFileName(name))}';`,
+                imports.interceptors,
+                imports.dispatcher,
               ].join('\n')}\n${operations}\nexport default __routes;`,
             ],
           ];

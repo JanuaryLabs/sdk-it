@@ -734,3 +734,390 @@ test('the README request snippet shows an example object that has a key startsWi
   ) ?? [''];
   assert.match(request, /"name": \{\s*"startsWith": "Re"\s*\}/);
 });
+
+test('the README request snippets write an example that starts with new, a path with a quote and a property name with a line separator as text, and run none of it', async (t) => {
+  const path = "/pets/it's' + (globalThis.documentCode = 1) + '";
+  const field = 'name\u2028globalThis.documentCode = 1; //';
+  const example = 'new (globalThis.documentCode = Object)';
+  const readme = await readmeOf({
+    openapi: '3.1.0',
+    info: { title: 'Demo', version: '1.0.0' },
+    servers: [{ url: 'https://api.example.com' }],
+    paths: {
+      [path]: {
+        post: {
+          operationId: 'createPet',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: [field],
+                  properties: { [field]: { type: 'string', example } },
+                },
+              },
+            },
+          },
+          responses: { '204': { description: 'Created' } },
+        },
+      },
+    },
+  });
+  await using workspace = await workspaceDirectory('readme-document-text-');
+  const requests = typescriptBlocks(readme).flatMap(
+    (block) =>
+      /^(?: {2})?const result = await demo\.request\([\s\S]+?^(?: {2})?\}\);$/m.exec(
+        block,
+      )?.[0] ?? [],
+  );
+  const script = join(workspace.path, 'requests.ts');
+  await writeFile(
+    script,
+    `const calls: unknown[] = [];
+const demo = { request: async (...call: unknown[]) => { calls.push(call); } };
+${requests.map((request) => `{\n${request}\n}`).join('\n')}
+console.log(JSON.stringify({ calls, code: 'documentCode' in globalThis }));
+`,
+  );
+
+  const { exitCode, stdout, stderr } = await new Command(
+    process.execPath,
+    [script],
+    { env: process.env, clock: globalThis },
+  ).run({ signal: t.signal });
+
+  assert.equal(exitCode, 0, stderr);
+  const sent = [`POST ${path}`, { [field]: example }];
+  const invalid = [`POST ${path}`, { [field]: 123 }];
+  assert.deepStrictEqual(JSON.parse(stdout), {
+    calls: [sent, invalid, sent, sent],
+    code: false,
+  });
+});
+
+test('the README request snippets write names and examples that look like code as text, and run none of it', async (t) => {
+  const blob = `new Blob(['example'], { type: 'text/plain' })`;
+  const examples = {
+    first: 'text',
+    news: 'news',
+    quoted: 'new "x" y',
+    underscores: 'new a__b',
+    mark: '__REPLACE__globalThis.documentCode = 1__REPLACE_END__',
+    blob,
+    said: `Say "${blob}"`,
+    [blob]: 'named for a Blob',
+    [`k"${blob}`]: ': (globalThis.documentCode = 1), //',
+    list: ['new Date()', [], {}],
+    own: Object.fromEntries([['__proto__', { empty: null }]]),
+  };
+  const readme = await readmeOf({
+    openapi: '3.1.0',
+    info: { title: 'Demo', version: '1.0.0' },
+    servers: [{ url: 'https://api.example.com' }],
+    paths: {
+      '/pets': {
+        post: {
+          operationId: 'createPet',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['first'],
+                  properties: Object.fromEntries(
+                    Object.entries(examples).map(([name, example]) => [
+                      name,
+                      typeof example === 'string'
+                        ? { type: 'string', example }
+                        : { example },
+                    ]),
+                  ),
+                },
+              },
+            },
+          },
+          responses: { '204': { description: 'Created' } },
+        },
+      },
+    },
+  });
+  await using workspace = await workspaceDirectory('readme-code-text-');
+  const requests = typescriptBlocks(readme).flatMap(
+    (block) =>
+      /^(?: {2})?const result = await demo\.request\([\s\S]+?^(?: {2})?\}\);$/m.exec(
+        block,
+      )?.[0] ?? [],
+  );
+  const script = join(workspace.path, 'requests.ts');
+  await writeFile(
+    script,
+    `const calls: unknown[] = [];
+const demo = { request: async (...call: unknown[]) => { calls.push(call); } };
+${requests.map((request) => `{\n${request}\n}`).join('\n')}
+console.log(JSON.stringify({ calls, code: 'documentCode' in globalThis }));
+`,
+  );
+
+  const { exitCode, stdout, stderr } = await new Command(
+    process.execPath,
+    [script],
+    { env: process.env, clock: globalThis },
+  ).run({ signal: t.signal });
+
+  assert.equal(exitCode, 0, stderr);
+  const sent = ['POST /pets', examples];
+  const invalid = ['POST /pets', { ...examples, first: 123 }];
+  assert.deepStrictEqual(JSON.parse(stdout), {
+    calls: [sent, invalid, sent, sent],
+    code: false,
+  });
+});
+
+test('the README request snippets of an upload make a Blob for its file', async (t) => {
+  const readme = await readmeOf({
+    openapi: '3.1.0',
+    info: { title: 'Demo', version: '1.0.0' },
+    servers: [{ url: 'https://api.example.com' }],
+    paths: {
+      '/photos': {
+        post: {
+          operationId: 'addPhoto',
+          requestBody: {
+            required: true,
+            content: {
+              'multipart/form-data': {
+                schema: {
+                  type: 'object',
+                  required: ['file', 'files'],
+                  properties: {
+                    file: { type: 'string', format: 'binary' },
+                    files: {
+                      type: 'array',
+                      items: { type: 'string', format: 'binary' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: { '204': { description: 'Added' } },
+        },
+      },
+    },
+  });
+  await using workspace = await workspaceDirectory('readme-upload-');
+  const requests = typescriptBlocks(readme).flatMap(
+    (block) =>
+      /^(?: {2})?const result = await demo\.request\([\s\S]+?^(?: {2})?\}\);$/m.exec(
+        block,
+      )?.[0] ?? [],
+  );
+  const script = join(workspace.path, 'requests.ts');
+  await writeFile(
+    script,
+    `const sent: unknown[] = [];
+const demo = { request: async (_: string, { file, files }: { file: Blob; files: Blob[] }) => { sent.push([file, ...files].map((it) => [it instanceof Blob, it.type])); } };
+${requests.map((request) => `{\n${request}\n}`).join('\n')}
+console.log(JSON.stringify(sent));
+`,
+  );
+
+  const { exitCode, stdout, stderr } = await new Command(
+    process.execPath,
+    [script],
+    { env: process.env, clock: globalThis },
+  ).run({ signal: t.signal });
+
+  assert.equal(exitCode, 0, stderr);
+  const blob = [true, 'text/plain'];
+  const sent = [blob, blob];
+  assert.deepStrictEqual(JSON.parse(stdout), [sent, sent, sent]);
+});
+
+test('the README request snippets write an example and a default that are a Date as its ISO text, and type-check against the generated SDK', async () => {
+  const day = new Date('2024-01-31');
+  await using workspace = await workspaceDirectory('readme-date-');
+  await generate(
+    {
+      openapi: '3.1.0',
+      info: { title: 'Demo', version: '1.0.0' },
+      servers: [{ url: 'https://api.example.com' }],
+      paths: {
+        '/pets': {
+          post: {
+            operationId: 'createPet',
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['born', 'seen'],
+                    properties: {
+                      born: { type: 'string', format: 'date', example: day },
+                      seen: { type: 'string', format: 'date', default: day },
+                      visits: { type: 'array', example: [day] },
+                    },
+                  },
+                },
+              },
+            },
+            responses: { '204': { description: 'Created' } },
+          },
+        },
+      },
+    },
+    {
+      output: workspace.path,
+      name: 'Demo',
+      packageName: '@acme/pets',
+      readme: true,
+      mode: 'full',
+    },
+  );
+  const readme = await readFile(join(workspace.path, 'README.md'), 'utf8');
+  const [usage = ''] = typescriptBlocks(section(readme, '### createPet'));
+  await writeFile(
+    join(workspace.path, 'src', 'usage.ts'),
+    usage.replaceAll(/(['"])@acme\/pets\1/g, "'./index.ts'"),
+  );
+
+  const { files, diagnostics } = typecheck(
+    join(workspace.path, 'tsconfig.json'),
+  );
+
+  assert.ok(files.some((file) => file.endsWith('src/usage.ts')));
+  assert.deepEqual(diagnostics, []);
+  assert.match(usage, /"born": "2024-01-31T00:00:00\.000Z"/);
+  assert.match(usage, /"seen": "2024-01-31T00:00:00\.000Z"/);
+  assert.match(usage, /"visits": \[\s*"2024-01-31T00:00:00\.000Z"\s*\]/);
+});
+
+test('the README request snippet writes a const that is a Date, and an undefined key, an undefined item, NaN and a boxed string of an example, as JSON.stringify does', async () => {
+  const boxed: unknown = Object('r1');
+  const readme = await readmeOf({
+    openapi: '3.1.0',
+    info: { title: 'Demo', version: '1.0.0' },
+    servers: [{ url: 'https://api.example.com' }],
+    paths: {
+      '/pets': {
+        post: {
+          operationId: 'createPet',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['pet'],
+                  properties: {
+                    pet: {
+                      type: 'object',
+                      example: {
+                        name: 'Rex',
+                        owner: undefined,
+                        tags: Object.assign([undefined], { 2: 'dog' }),
+                        weight: Number.NaN,
+                        code: boxed,
+                      },
+                    },
+                    born: { const: new Date('2024-01-31') },
+                  },
+                },
+              },
+            },
+          },
+          responses: { '204': { description: 'Created' } },
+        },
+      },
+    },
+  });
+
+  const [, input = ''] =
+    /request\('POST \/pets', (\{[\s\S]*?\n\})\);/.exec(readme) ?? [];
+  assert.deepStrictEqual(JSON.parse(input), {
+    pet: {
+      name: 'Rex',
+      tags: [null, null, 'dog'],
+      weight: null,
+      code: 'r1',
+    },
+    born: '2024-01-31T00:00:00.000Z',
+  });
+});
+
+test('the README pagination snippets write a path that holds code as text, and run none of it', async (t) => {
+  const path = "/pets/it's' + (globalThis.documentCode = 1) + '";
+  const readme = await readmeOf({
+    openapi: '3.1.0',
+    info: { title: 'Demo', version: '1.0.0' },
+    servers: [{ url: 'https://api.example.com' }],
+    paths: {
+      [path]: {
+        get: {
+          operationId: 'listPets',
+          parameters: [
+            { name: 'offset', in: 'query', schema: { type: 'integer' } },
+            { name: 'limit', in: 'query', schema: { type: 'integer' } },
+          ],
+          responses: {
+            '200': {
+              description: 'A page of pets',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['pets', 'hasMore'],
+                    properties: {
+                      pets: { type: 'array', items: { type: 'string' } },
+                      hasMore: { type: 'boolean' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  await using workspace = await workspaceDirectory('readme-pagination-');
+  const blocks = typescriptBlocks(
+    readme.slice(
+      readme.indexOf('## Pagination'),
+      readme.indexOf('## Error Handling'),
+    ),
+  ).map((block) => block.replace(/^import .*$/m, ''));
+  const script = join(workspace.path, 'pages.ts');
+  await writeFile(
+    script,
+    `const calls: unknown[] = [];
+const page = { hasNextPage: () => false, iterPages: async function* () {} };
+const demo = {
+  request: (endpoint: string, input: unknown) => {
+    calls.push([endpoint, input]);
+    return Object.assign(Promise.resolve(page), {
+      [Symbol.asyncIterator]: async function* () {},
+    });
+  },
+};
+${blocks.map((block) => `{\n${block}\n}`).join('\n')}
+console.log(JSON.stringify({ calls, code: 'documentCode' in globalThis }));
+`,
+  );
+
+  const { exitCode, stdout, stderr } = await new Command(
+    process.execPath,
+    [script],
+    { env: process.env, clock: globalThis },
+  ).run({ signal: t.signal });
+
+  assert.equal(exitCode, 0, stderr);
+  const sent = [`GET ${path}`, {}];
+  assert.deepStrictEqual(
+    JSON.parse(stdout.trimEnd().split('\n').at(-1) ?? ''),
+    { calls: [sent, sent], code: false },
+  );
+});

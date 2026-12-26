@@ -11,9 +11,10 @@ import {
   statusRange,
 } from '@sdk-it/spec';
 
+import { stringLiteral } from './emitters/literal.ts';
 import { type MakeImportFn } from './import-utilities.ts';
 import type { ModelNamer } from './model-name.ts';
-import type { References } from './references.ts';
+import type { EndpointReferences, References } from './references.ts';
 import statusMap from './status-map.ts';
 
 export interface Spec {
@@ -56,12 +57,19 @@ export interface EndpointRoute {
   value: string;
 }
 
+/** The parameters of a route's methods: beside them a type cannot name an import of the same name. */
+export const routeParameters: readonly string[] = [
+  'input',
+  'baseUrl',
+  'options',
+];
+
 export function toEndpoint(
-  groupName: string,
+  group: string,
   specOperation: TunedOperationObject,
   operation: Operation,
   modelName: ModelNamer,
-  refs: References,
+  refs: EndpointReferences,
 ): EndpointRoute[] {
   const routes: EndpointRoute[] = [];
   const outputs = Object.entries(specOperation.responses).map(
@@ -69,10 +77,10 @@ export function toEndpoint(
   );
 
   for (const route of operation.inputs) {
-    const schemaRef = refs.input(groupName, route.schemaName);
+    const schemaRef = refs.input(group, route.schemaName);
     routes.push({
       endpoint: route.endpoint,
-      locatedKey: refs.located(`"${route.endpoint}"`, [
+      locatedKey: refs.located(JSON.stringify(route.endpoint), [
         'paths',
         operation.path,
         operation.method,
@@ -83,7 +91,7 @@ export function toEndpoint(
           schema: ${schemaRef},
           output:[${outputs.join(',')}],
           toRequest(input: z.input<typeof ${schemaRef}>, baseUrl: string) {
-           return ${refs.runtime('toRequest')}('${operation.method.toUpperCase()}', '${operation.path}', ${refs.runtime(route.input.encoding)}(input, {
+           return ${refs.runtime('toRequest')}('${operation.method.toUpperCase()}', ${stringLiteral(operation.path)}, ${refs.runtime(route.input.encoding)}(input, {
               contentType: ${JSON.stringify(route.input.contentType)},
               inputHeaders: [${quoted(route.input.header)}],
               inputQuery: [${quoted(route.input.query)}],
@@ -113,7 +121,7 @@ export function endpointTable(routes: readonly EndpointRoute[]): string {
     `const __routes: {
 ${routes.map((route) => `  ${route.locatedKey}: typeof ${route.name};`).join('\n')}
 } = {
-${routes.map((route) => `  "${route.endpoint}": ${route.name},`).join('\n')}
+${routes.map((route) => `  ${JSON.stringify(route.endpoint)}: ${route.name},`).join('\n')}
 };`,
   ].join('\n');
 }
@@ -200,7 +208,7 @@ export function toHttpOutput(
     const type = refs.status(range === '2XX' ? 'APIResponse' : 'APIError');
     return `{type: ${type}<${data}, ${refs.status('RangeStatus')}<'${range}'>>, parser: ${parser}, range: '${range}' as const}`;
   }
-  const type = refs.status(statusMap[status] ?? 'APIResponse');
+  const type = refs.status(statusMap.get(status) ?? 'APIResponse');
   return `{type: ${type}<${data}>, parser: ${parser}}`;
 }
 
@@ -233,5 +241,5 @@ function outputName(status: string, response: TunedResponseObject) {
 }
 
 function quoted(names: readonly string[]) {
-  return names.map((name) => `"${name}"`).join(',');
+  return names.map((name) => JSON.stringify(name)).join(',');
 }

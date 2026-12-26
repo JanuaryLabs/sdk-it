@@ -12,6 +12,7 @@ import {
 import type { ModelNamer } from '../model-name.ts';
 import type { References } from '../references.ts';
 import { annotationDoc } from './jsdoc.ts';
+import { stringLiteral } from './literal.ts';
 
 export class TypeScriptEmitter {
   #spec: IR;
@@ -30,9 +31,6 @@ export class TypeScriptEmitter {
     this.#refs = refs;
     this.#side = side;
   }
-  #stringifyKey = (value: string): string => {
-    return `'${value}'`;
-  };
 
   object(schema: SchemaObject, _required = false): string {
     const properties = schema.properties ?? {};
@@ -43,7 +41,7 @@ export class TypeScriptEmitter {
       const tsType = this.handle(propSchema, isRequired);
       const annotations = annotationsOf(propSchema, this.#spec);
       const doc = annotationDoc(annotations);
-      return `${doc ? `${doc}\n` : ''}${annotations.readOnly ? 'readonly ' : ''}${this.#stringifyKey(key)}${isRequired ? '' : '?'}: ${tsType}`;
+      return `${doc ? `${doc}\n` : ''}${annotations.readOnly ? 'readonly ' : ''}${stringLiteral(key)}${isRequired ? '' : '?'}: ${tsType}`;
     });
 
     const additionalProperties = schema.additionalProperties ?? false;
@@ -176,7 +174,7 @@ export class TypeScriptEmitter {
     const enumValues = values
       .map((val) => {
         if (typeof val === 'string') {
-          return `'${val}'`;
+          return stringLiteral(val);
         }
         if (val !== null && typeof val === 'object') {
           return constType(val);

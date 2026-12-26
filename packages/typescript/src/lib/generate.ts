@@ -22,13 +22,17 @@ import {
   type PaginationConfig,
   type ResponseBody,
   cleanFiles,
+  createDefaultDocumentPlugins,
   forEachOperation,
   readWriteMetadata,
   toIR,
 } from '@sdk-it/spec';
 
-import { generateAISDKTools } from './agent/ai-sdk.ts';
-import { generateOpenAIAgentTools } from './agent/openai-agents.ts';
+import { aiSDKImports, generateAISDKTools } from './agent/ai-sdk.ts';
+import {
+  generateOpenAIAgentTools,
+  openAIAgentsImports,
+} from './agent/openai-agents.ts';
 import utilsTxt from './agent/utils.txt';
 import { clientName, refuseTakenNames } from './client-name.ts';
 import backend, {
@@ -42,8 +46,9 @@ import { TypeScriptEmitter } from './emitters/interface.ts';
 import { jsdoc } from './emitters/jsdoc.ts';
 import type { SharedZod } from './emitters/zod.ts';
 import { indexFiles } from './folder-index.ts';
-import { generateCode, operationFragments } from './generator.ts';
-import { type MakeImportFn } from './import-utilities.ts';
+import { generateCode, operationFragments, routeImports } from './generator.ts';
+import { createGroupNamer, recordTags } from './group-identifier.ts';
+import { type MakeImportFn, importedNames } from './import-utilities.ts';
 import { type ModelNamer, createModelNamer } from './model-name.ts';
 import { moduleFileName } from './module-file.ts';
 import {
@@ -52,9 +57,10 @@ import {
   moduleReferences,
 } from './one-module.ts';
 import type { TypeScriptGeneratorOptions } from './options.ts';
+import { refusePrototypeNames } from './prototype-names.ts';
 import { toReadme } from './readme/readme.ts';
 import { type References, fileReferences, inputGlobals } from './references.ts';
-import type { Operation } from './sdk.ts';
+import { type Operation, routeParameters } from './sdk.ts';
 import { expandServerUrls } from './server-urls.ts';
 import { TypeScriptSnippet } from './typescript-snippet.ts';
 
@@ -75,7 +81,8 @@ export async function render(
   openapi: OpenAPIDocument,
   options: RenderOptions,
 ): Promise<Record<string, string>> {
-  return renderFiles(await toSdkIR(openapi, options), options);
+  const { spec, authoredTags } = await toSdkSpec(openapi, options);
+  return renderFiles(spec, options, authoredTags);
 }
 
 export interface ModuleOptions {
@@ -93,7 +100,7 @@ export async function renderModule(
   openapi: OpenAPIDocument,
   options: ModuleOptions,
 ): Promise<{ text: string; spans: ModuleSpan[] }> {
-  const spec = await toSdkIR(openapi, {});
+  const { spec } = await toSdkSpec(openapi, {});
   const name = clientName(options.name);
   const modelName = createModelNamer(name);
   const { groups, commonZod, endpoints } = operationFragments({
@@ -224,8 +231,8 @@ export async function generate(
       ? {}
       : { agentTools: settings.agentTools }),
   };
-  const spec = await toSdkIR(openapi, options);
-  const files = renderFiles(spec, options);
+  const { spec, authoredTags } = await toSdkSpec(openapi, options);
+  const files = renderFiles(spec, options, authoredTags);
   const output =
     settings.mode === 'full' ? join(settings.output, 'src') : settings.output;
   const writer = settings.writer ?? writeFiles;
@@ -346,13 +353,15 @@ export async function generate(
   return { packageName };
 }
 
-async function toSdkIR(
+/** The IR of `openapi`, and the tags its operations have in the document, by `GET /pets`. */
+async function toSdkSpec(
   openapi: OpenAPIDocument,
   options: Pick<RenderOptions, 'pagination'>,
 ) {
   // A requirement with no local scheme leaves the client unable to authenticate,
   // so refuse rather than emit an SDK that always gets a 401.
   const unresolvedSecuritySchemes = new Set<string>();
+  const authoredTags = new Map<string, string>();
   const spec = await toIR(
     {
       spec: openapi,
@@ -365,19 +374,40 @@ async function toSdkIR(
           unresolvedSecuritySchemes.add(message);
         }
       },
+      // Until normalize-tags runs, an operation has its method, its path and
+      // the tag that the document gives it.
+      documentPlugins: createDefaultDocumentPlugins().flatMap((plugin) =>
+        plugin.name === 'normalize-tags'
+          ? [refusePrototypeNames(), recordTags(authoredTags), plugin]
+          : [plugin],
+      ),
     },
     false,
   );
   if (unresolvedSecuritySchemes.size) {
     throw new TypeError([...unresolvedSecuritySchemes].join('\n'));
   }
-  return spec;
+  return { spec, authoredTags };
 }
 
 const agentTools = {
   'ai-sdk': generateAISDKTools,
   'openai-agents': generateOpenAIAgentTools,
 };
+
+const sameSpecifier: MakeImportFn = (moduleSpecifier) => moduleSpecifier;
+
+/** The names that the files which name a group (api/<group>.ts, agents.ts) bind themselves, and `eval`, a name no module can bind that sanitizeTag leaves as it is. */
+const reservedGroupNames = new Set([
+  ...importedNames([
+    ...Object.values(routeImports(sameSpecifier)),
+    ...aiSDKImports(sameSpecifier),
+    ...openAIAgentsImports(sameSpecifier),
+  ]),
+  ...(utilsTxt.match(/(?<=^function )\w+/gm) ?? []),
+  ...routeParameters,
+  'eval',
+]);
 
 /** Runtime files import their siblings as './x.ts'; the SDK's import style decides the extension. */
 function withSdkImports(source: string, makeImport: MakeImportFn) {
@@ -388,17 +418,23 @@ function withSdkImports(source: string, makeImport: MakeImportFn) {
   );
 }
 
-function renderFiles(spec: IR, options: RenderOptions) {
+function renderFiles(
+  spec: IR,
+  options: RenderOptions,
+  authoredTags: ReadonlyMap<string, string>,
+) {
   const { useTsExtension } = options;
   const makeImport = (moduleSpecifier: string) => {
     return useTsExtension ? `${moduleSpecifier}.ts` : moduleSpecifier;
   };
   const name = clientName(options.name);
   const modelName = createModelNamer(name);
+  const groupName = createGroupNamer(spec, authoredTags, reservedGroupNames);
   const { endpoints, groups, commonZod } = generateCode({
     spec,
     makeImport,
     modelName,
+    groupName,
   });
   refuseTakenNames(options.name, name, inputSchemaNames(groups));
 
@@ -420,7 +456,7 @@ function renderFiles(spec: IR, options: RenderOptions) {
     ...serializeModels(spec, modelName),
     ...(options.agentTools
       ? {
-          'agents.ts': `${agentTools[options.agentTools](spec, makeImport)}\n${utilsTxt}`,
+          'agents.ts': `${agentTools[options.agentTools](spec, makeImport, groupName)}\n${utilsTxt}`,
         }
       : {}),
   };

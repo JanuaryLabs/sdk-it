@@ -9,28 +9,35 @@ import {
   operationInputs,
 } from '@sdk-it/spec';
 
-import { groupIdentifier } from '../group-identifier.ts';
+import { stringLiteral } from '../emitters/literal.ts';
+import type { GroupNamer } from '../group-identifier.ts';
 import { type MakeImportFn } from '../import-utilities.ts';
 import { inputSchemaName } from '../input-schema-name.ts';
+import { descriptionLiteral } from './description-literal.ts';
+
+/** The imports of agents.ts. */
+export function openAIAgentsImports(makeImport: MakeImportFn): string[] {
+  return [
+    `import { z } from 'zod';`,
+    `import { tool } from '@openai/agents';`,
+    `import * as schemas from '${makeImport('./inputs/index')}';`,
+  ];
+}
 
 export function generateOpenAIAgentTools(
   spec: IR,
   makeImport: MakeImportFn,
+  groupName: GroupNamer,
 ): string {
   const groups: Record<string, string[]> = {};
   forEachOperation(spec, (entry, operation) => {
     (groups[entry.tag] ??= []).push(...createTools(spec, entry, operation));
   });
-  const imports = [
-    `import { z } from 'zod';`,
-    `import { tool } from '@openai/agents';`,
-    `import * as schemas from '${makeImport('./inputs/index')}';`,
-  ];
   const tools = Object.entries(groups).map(([group, tools]) => {
-    return `export const ${groupIdentifier(group)} = [${tools.join(', ')}];`;
+    return `export const ${groupName(group)} = [${tools.join(', ')}];`;
   });
 
-  return [...imports, ...tools].join('\n\n');
+  return [...openAIAgentsImports(makeImport), ...tools].join('\n\n');
 }
 
 /**
@@ -50,14 +57,14 @@ function createTools(
     .filter((input) => !carriesBinary(spec, input))
     .map(
       (input) => `tool({
-      description: \`${description}\`,
-      name: '${inputName(operation['x-fn-name'], input)}',
+      description: ${descriptionLiteral(description, endpoint)},
+      name: ${stringLiteral(inputName(operation['x-fn-name'], input))},
       parameters: schemas.${inputSchemaName(operation.operationId, input)},
 			execute: async (input, maybeContext) => {
         const context = coerceContext(maybeContext?.context);
         const client = context.client;
         const response = await client.request(
-          '${inputEndpoint(endpoint, input)}' ,
+          ${stringLiteral(inputEndpoint(endpoint, input))} ,
           input as any,
         );
         return JSON.stringify(response);

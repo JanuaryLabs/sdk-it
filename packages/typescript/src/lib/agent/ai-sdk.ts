@@ -11,11 +11,26 @@ import {
   operationInputs,
 } from '@sdk-it/spec';
 
-import { groupIdentifier } from '../group-identifier.ts';
+import { propertyKey, stringLiteral } from '../emitters/literal.ts';
+import type { GroupNamer } from '../group-identifier.ts';
 import { type MakeImportFn } from '../import-utilities.ts';
 import { inputSchemaName } from '../input-schema-name.ts';
+import { descriptionLiteral } from './description-literal.ts';
 
-export function generateAISDKTools(ir: IR, makeImport: MakeImportFn): string {
+/** The imports of agents.ts. */
+export function aiSDKImports(makeImport: MakeImportFn): string[] {
+  return [
+    `import { z } from 'zod';`,
+    `import { tool } from 'ai';`,
+    `import * as schemas from '${makeImport('./inputs/index')}';`,
+  ];
+}
+
+export function generateAISDKTools(
+  ir: IR,
+  makeImport: MakeImportFn,
+  groupName: GroupNamer,
+): string {
   const groups: Record<
     string,
     {
@@ -33,11 +48,6 @@ export function generateAISDKTools(ir: IR, makeImport: MakeImportFn): string {
     const group = (groups[entry.tag] ??= { tools: [], definition: tagDef });
     group.tools.push(...createTools(ir, entry, operation));
   });
-  const imports = [
-    `import { z } from 'zod';`,
-    `import { tool } from 'ai';`,
-    `import * as schemas from '${makeImport('./inputs/index')}';`,
-  ];
   // Each group is ToolLoopAgent settings: new ToolLoopAgent({ model, ...group }).
   const agent = Object.entries(groups).map(([group, { tools, definition }]) => {
     const { id, instructions } = agentSettings(definition);
@@ -45,13 +55,13 @@ export function generateAISDKTools(ir: IR, makeImport: MakeImportFn): string {
       instructions === undefined
         ? ''
         : `\n    instructions: ${JSON.stringify(instructions)},`;
-    return `export const ${groupIdentifier(group)} = {
+    return `export const ${groupName(group)} = {
     id: ${JSON.stringify(id)},${instructionsLine}
     tools: { ${tools.join(', ')} },
     };`;
   });
 
-  return [...imports, ...agent].join('\n\n');
+  return [...aiSDKImports(makeImport), ...agent].join('\n\n');
 }
 
 /** A group's agent id and instructions: the tag's x-name, else its display name, and its x-instructions, else its description. rpc's toAgents repeats this rule. */
@@ -88,18 +98,22 @@ function createTools(
   const description =
     [toolInfo?.description, operation.description].find(Boolean) ??
     operation.summary;
-  const descriptionLine =
-    description === undefined ? '' : `\n      description: \`${description}\`,`;
   const endpoint = `${entry.method.toUpperCase()} ${entry.path}`;
+  const descriptionLine =
+    description === undefined
+      ? ''
+      : `\n      description: ${descriptionLiteral(description, endpoint)},`;
   return operationInputs(ir, operation)
     .filter((input) => !carriesBinary(ir, input))
     .map(
-      (input) => `'${inputName(name, input)}': tool({${descriptionLine}
+      (
+        input,
+      ) => `${propertyKey(inputName(name, input))}: tool({${descriptionLine}
       inputSchema: schemas.${inputSchemaName(operation.operationId, input)},
 			execute: async (input, options) => {
         const context = coerceContext(options.context);
         const response = await context.client.request(
-          '${inputEndpoint(endpoint, input)}' ,
+          ${stringLiteral(inputEndpoint(endpoint, input))} ,
           input,
         );
         return JSON.stringify(response);

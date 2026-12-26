@@ -17,6 +17,8 @@ import {
   operationInputs,
 } from '@sdk-it/spec';
 
+import { isRecord, toSource } from './emitters/code.ts';
+import { stringLiteral } from './emitters/literal.ts';
 import { SnippetEmitter } from './emitters/snippet.ts';
 import type { TypeScriptGeneratorOptions } from './options.ts';
 import { expandServerUrls } from './server-urls.ts';
@@ -36,7 +38,7 @@ export class TypeScriptSnippet implements Generator {
     entry: OperationEntry,
     operation: TunedOperationObject,
   ): { content: string; footer: string } {
-    const payload = this.#render(this.#example(operation));
+    const payload = toSource(this.#example(operation));
 
     const success = Object.entries(operation.responses).find(([status]) =>
       status.startsWith('2'),
@@ -77,12 +79,14 @@ export class TypeScriptSnippet implements Generator {
       return undefined;
     }
     const key = JSON.stringify(field);
-    return this.#render({ ...example, [field]: value })
+    // U+2028 and U+2029 end a line comment, though not a string literal.
+    const shownKey = key.replaceAll(/[\u2028\u2029]/g, ' ');
+    return toSource({ ...example, [field]: value })
       .split('\n')
       .flatMap((line) =>
         line.startsWith(`  ${key}:`)
           ? [
-              `  // @ts-expect-error ${key} does not accept ${JSON.stringify(value)}`,
+              `  // @ts-expect-error ${shownKey} does not accept ${JSON.stringify(value)}`,
               line,
             ]
           : [line],
@@ -90,20 +94,9 @@ export class TypeScriptSnippet implements Generator {
       .join('\n');
   }
 
-  #render(example: unknown) {
-    return JSON.stringify(
-      example,
-      (_key, value: unknown) =>
-        typeof value === 'string' && value.startsWith('new')
-          ? `__REPLACE__${value}__REPLACE_END__`
-          : value,
-      2,
-    ).replace(/"__REPLACE__([^"]*)__REPLACE_END__"/g, '$1');
-  }
-
   #pagination(entry: OperationEntry, payload: string) {
     return {
-      content: `const controller = new AbortController();\nconst result = await ${camelcase(this.#clientName)}.request('${endpointKey(entry)}', ${payload}, { signal: controller.signal });`,
+      content: `const controller = new AbortController();\nconst result = await ${camelcase(this.#clientName)}.request(${stringLiteral(endpointKey(entry))}, ${payload}, { signal: controller.signal });`,
       footer: `for await (const page of result.iterPages({ signal: controller.signal })) {\n\t\tconsole.log(page);\n}`,
     };
   }
@@ -123,7 +116,7 @@ export class TypeScriptSnippet implements Generator {
   }
 
   #toRequest(entry: OperationEntry, payload: string) {
-    return `await ${camelcase(this.#clientName)}.request('${endpointKey(entry)}', ${payload});`;
+    return `await ${camelcase(this.#clientName)}.request(${stringLiteral(endpointKey(entry))}, ${payload});`;
   }
 
   snippet(
@@ -317,7 +310,7 @@ export class TypeScriptSnippet implements Generator {
       return '';
     }
     const { entry, operation } = first;
-    const payload = this.#render(this.#example(operation));
+    const payload = toSource(this.#example(operation));
     const request = this.#pagination(entry, payload);
     const sections = [
       '## Pagination',
@@ -344,7 +337,7 @@ export class TypeScriptSnippet implements Generator {
       createCodeBlock('typescript', [
         this.client(),
         '',
-        `for await (const item of ${camelcase(this.#clientName)}.request('${endpointKey(entry)}', ${payload})) {`,
+        `for await (const item of ${camelcase(this.#clientName)}.request(${stringLiteral(endpointKey(entry))}, ${payload})) {`,
         '  console.log(item);',
         '}',
       ]),
@@ -401,7 +394,7 @@ export class TypeScriptSnippet implements Generator {
 
     if (first) {
       const { entry, operation } = first;
-      const payload = this.#render(this.#example(operation));
+      const payload = toSource(this.#example(operation));
       sections.push('### Error Response Types');
       sections.push('');
       sections.push(
@@ -529,7 +522,7 @@ export class TypeScriptSnippet implements Generator {
         ...this.#clientWith(['TooManyRequests']),
         '',
         'try {',
-        `  const result = ${this.#toRequest(entry, this.#render(this.#example(operation)))}`,
+        `  const result = ${this.#toRequest(entry, toSource(this.#example(operation)))}`,
         '  console.log(result);',
         '} catch (error) {',
         '  if (error instanceof TooManyRequests) {',
@@ -681,10 +674,6 @@ function paginationStrategy(pagination: OperationPagination) {
     case 'cursor':
       return `cursor pagination, with the \`${pagination.cursorParamName}\` and \`${pagination.limitParamName}\` parameters.`;
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** A value whose type `schema` does not accept; undefined when it accepts every candidate or names no type. */
