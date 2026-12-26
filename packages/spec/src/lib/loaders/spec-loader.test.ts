@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
+import { valueAtPointer } from '@sdk-it/core';
 import { Documents, SpecLoader } from '@sdk-it/spec';
 
 test('a SpecLoader bundles the entry content its Documents hold without reading the entry, and resolves its references against the entry URL', async () => {
@@ -45,9 +46,12 @@ test('a SpecLoader bundles the entry content its Documents hold without reading 
     pet: { type: 'object', properties: { id: { type: 'string' } } },
   });
   assert.deepEqual(
-    spec.paths?.['/pets']?.get?.responses?.['200']?.content?.[
-      'application/json'
-    ]?.schema,
+    valueAtPointer(spec.paths?.['/pets']?.get?.responses, [
+      '200',
+      'content',
+      'application/json',
+      'schema',
+    ]),
     { $ref: '#/components/schemas/pet' },
   );
   assert.deepEqual(documents.uris(), [

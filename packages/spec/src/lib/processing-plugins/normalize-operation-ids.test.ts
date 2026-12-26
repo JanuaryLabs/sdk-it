@@ -17,7 +17,7 @@ test('custom operation ID formatting preserves the previous two-pass behavior', 
     },
     operationId(operation) {
       seenOperationIds.push(operation.operationId);
-      return `${operation.operationId}Sdk`;
+      return `${operation.operationId ?? ''}Sdk`;
     },
     plugins: [normalizeOperationIds()],
   });

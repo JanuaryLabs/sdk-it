@@ -9,10 +9,12 @@ import type {
   RequestBodyObject,
   ResponseObject,
   SchemaObject,
+  SchemaObjectType,
   SecuritySchemeObject,
   TagObject,
 } from 'openapi3-ts/oas31';
 
+import { isBlank } from '../../json.ts';
 import type {
   Auth,
   Description,
@@ -31,16 +33,13 @@ import type {
 } from './spec-types.ts';
 
 function descriptionToText(description?: Description) {
-  if (!description) {
+  if (isBlank(description)) {
     return undefined;
   }
   if (typeof description === 'string') {
     return description;
   }
-  if (description.content) {
-    return description.content;
-  }
-  return undefined;
+  return isBlank(description.content) ? undefined : description.content;
 }
 
 /** The `description` key for a Postman description, absent when it has no text. */
@@ -49,18 +48,12 @@ function describedBy(description?: Description): { description?: string } {
   return text === undefined ? {} : { description: text };
 }
 
-type OurQueryParam = Omit<QueryParam, 'key'> & {
-  key: string;
-  description?: string;
-};
-type OurVariable = Omit<QueryParam, 'key'> & {
-  key: string;
-  description?: string;
-};
+/** What a query parameter or a path variable of a request becomes; its value and its `disabled` flag are not read. */
+type UrlParameter = { key: string; description?: string };
 type OurUrl = {
   path: string[];
-  query: OurQueryParam[];
-  variable: OurVariable[];
+  query: UrlParameter[];
+  variable: UrlParameter[];
 };
 
 function isFolder(item: Items): item is Folder & { name: string } {
@@ -70,7 +63,7 @@ function isFolder(item: Items): item is Folder & { name: string } {
 function isRequest(
   item: Items,
 ): item is Item & { name: string; request: Request } {
-  return !!item.request;
+  return !isBlank(item.request);
 }
 
 /**
@@ -88,7 +81,7 @@ function processItems(
   for (const item of items) {
     if (!isFolder(item) && !isRequest(item)) {
       console.warn(
-        `Skipping item ${item.name} because it is not a folder or request`,
+        `Skipping item ${String(item.name)} because it is not a folder or request`,
       );
       continue;
     }
@@ -149,8 +142,8 @@ function processItems(
   }
 }
 
-function coerceVariable(query: Variable): OurVariable {
-  if (!query.key) {
+function coerceVariable(query: Variable): UrlParameter {
+  if (isBlank(query.key)) {
     throw new Error('Invalid query parameter format');
   }
   return {
@@ -158,8 +151,8 @@ function coerceVariable(query: Variable): OurVariable {
     ...describedBy(query.description),
   };
 }
-function coerceQuery(query: QueryParam): OurQueryParam {
-  if (!query.key) {
+function coerceQuery(query: QueryParam): UrlParameter {
+  if (isBlank(query.key)) {
     throw new Error('Invalid query parameter format');
   }
   return {
@@ -168,7 +161,7 @@ function coerceQuery(query: QueryParam): OurQueryParam {
   };
 }
 function coerceUrl(url?: Url): OurUrl {
-  if (!url) {
+  if (isBlank(url)) {
     throw new Error('Invalid URL format');
   }
   if (typeof url === 'string') {
@@ -198,7 +191,7 @@ function coerceUrl(url?: Url): OurUrl {
 }
 
 function coerceResponseHeader(header?: Headers) {
-  if (!header) {
+  if (isBlank(header)) {
     return [];
   }
   if (typeof header === 'string') {
@@ -222,22 +215,23 @@ function processAuthScheme(
   auth: Auth,
   securitySchemes: Record<string, SecuritySchemeObject>,
 ): string | null {
-  if (!auth || auth.type === 'noauth') return null;
+  const { type } = auth;
+  if (type === 'noauth') return null;
 
+  /** The text of the attribute `key`; none for an attribute that Postman saved blank. */
   const getAuthAttr = (key: string): string | undefined => {
-    if (!auth || auth.type === 'noauth') return undefined;
-    const authType = auth[auth.type];
-    if (!authType) return undefined;
-    const attr = authType.find((a) => a.key === key);
-    return attr ? String(attr.value) : undefined;
+    const attributes = auth[type];
+    const attr = attributes ? attributes.find((a) => a.key === key) : undefined;
+    const text = attr ? String(attr.value) : '';
+    return text === '' ? undefined : text;
   };
 
-  const schemeId = `${auth.type}Auth`;
+  const schemeId = `${type}Auth`;
 
-  switch (auth.type) {
+  switch (type) {
     case 'apikey': {
-      const key = getAuthAttr('key') || 'api_key';
-      const in_ = getAuthAttr('in') || 'header';
+      const key = getAuthAttr('key') ?? 'api_key';
+      const in_ = getAuthAttr('in') ?? 'header';
       securitySchemes[schemeId] = {
         type: 'apiKey',
         name: key,
@@ -259,12 +253,12 @@ function processAuthScheme(
         type: 'http',
         scheme: 'bearer',
         description: 'Bearer token authentication',
-        ...(token ? { bearerFormat: 'JWT' } : {}),
+        ...(token === undefined ? {} : { bearerFormat: 'JWT' }),
       };
       break;
     }
     case 'oauth2': {
-      const flowType = getAuthAttr('grant_type') || 'implicit';
+      const flowType = getAuthAttr('grant_type') ?? 'implicit';
       securitySchemes[schemeId] = {
         type: 'oauth2',
         description: 'OAuth 2.0 authentication',
@@ -272,9 +266,9 @@ function processAuthScheme(
           [flowType === 'authorization_code' ? 'authorizationCode' : flowType]:
             {
               authorizationUrl:
-                getAuthAttr('authUrl') || 'https://example.com/oauth/authorize',
+                getAuthAttr('authUrl') ?? 'https://example.com/oauth/authorize',
               tokenUrl:
-                getAuthAttr('tokenUrl') || 'https://example.com/oauth/token',
+                getAuthAttr('tokenUrl') ?? 'https://example.com/oauth/token',
               scopes: {},
             },
         },
@@ -301,7 +295,7 @@ function processAuthScheme(
         type: 'apiKey',
         name: 'Authorization',
         in: 'header',
-        description: `${auth.type} authentication`,
+        description: `${type} authentication`,
       };
   }
 
@@ -312,7 +306,7 @@ function generateSecurityRequirement(
   auth: Auth,
   securitySchemes: Record<string, SecuritySchemeObject>,
 ) {
-  if (!auth || auth.type === 'noauth') return [];
+  if (auth.type === 'noauth') return [];
 
   const schemeId = `${auth.type}Auth`;
 
@@ -337,25 +331,17 @@ function requestToOperation(
     : [];
 
   const parameters: ParameterObject[] = [
-    ...url.query
-      .filter((param) => !param.disabled)
-      .map((param) => {
-        return {
-          in: 'query',
-          name: param.key,
-          required: false,
-          ...(param.description === undefined
-            ? {}
-            : { description: param.description }),
-          schema: {
-            ...(param.value && !isNaN(Number(param.value))
-              ? { type: 'number' }
-              : param.value === 'true' || param.value === 'false'
-                ? { type: 'boolean' }
-                : { type: 'string' }),
-          },
-        } satisfies ParameterObject;
-      }),
+    ...url.query.map((param) => {
+      return {
+        in: 'query',
+        name: param.key,
+        required: false,
+        ...(param.description === undefined
+          ? {}
+          : { description: param.description }),
+        schema: { type: 'string' },
+      } satisfies ParameterObject;
+    }),
 
     ...url.variable.map((param) => {
       return {
@@ -365,13 +351,7 @@ function requestToOperation(
         ...(param.description === undefined
           ? {}
           : { description: param.description }),
-        schema: {
-          ...(param.value && !isNaN(Number(param.value))
-            ? { type: 'number' }
-            : param.value === 'true' || param.value === 'false'
-              ? { type: 'boolean' }
-              : { type: 'string' }),
-        },
+        schema: { type: 'string' },
       } satisfies ParameterObject;
     }),
 
@@ -411,7 +391,7 @@ function requestToOperation(
   let security;
   if (item.request.auth) {
     const schemeId = processAuthScheme(item.request.auth, securitySchemes);
-    if (schemeId) {
+    if (schemeId !== null) {
       security = [{ [schemeId]: [] }];
     }
   }
@@ -441,16 +421,20 @@ function requestToOperation(
                   ? headers.splice(contentTypeIdx).map((h) => h.value)
                   : [];
 
-              const contentType = response.body
-                ? new MIMEType(contentTypeValue || 'application/json').essence
-                : 'application/octet-stream';
+              const contentType = isBlank(response.body)
+                ? 'application/octet-stream'
+                : new MIMEType(
+                    isBlank(contentTypeValue)
+                      ? 'application/json'
+                      : contentTypeValue,
+                  ).essence;
 
               return {
                 ...acc,
                 [response.code ?? 200]: {
-                  description: response.name
-                    ? response.name
-                    : `Response for ${response.code}`,
+                  description: isBlank(response.name)
+                    ? `Response for ${String(response.code)}`
+                    : response.name,
                   content: {
                     [contentType]: mediaOf(response.body),
                   },
@@ -460,7 +444,7 @@ function requestToOperation(
       ...(item.request.body
         ? {
             requestBody: requestBodyToOperationBody(
-              contentTypeValue || 'application/json',
+              isBlank(contentTypeValue) ? 'application/json' : contentTypeValue,
               item.request.body,
             ),
           }
@@ -480,13 +464,13 @@ function requestBodyToOperationBody(
       },
     };
   } else if (body.mode === 'urlencoded') {
-    const properties: Record<string, any> = {};
-    (body.urlencoded || [])
+    const properties: SchemaObject['properties'] = {};
+    (body.urlencoded ?? [])
       .filter((param) => !param.disabled)
       .forEach((param) => {
         properties[param.key] = {
           type: 'string',
-          description: descriptionToText(param.description),
+          ...describedBy(param.description),
         };
       });
 
@@ -502,7 +486,7 @@ function requestBodyToOperationBody(
     };
   } else if (body.mode === 'formdata') {
     const properties: SchemaObject['properties'] = {};
-    (body.formdata || [])
+    (body.formdata ?? [])
       .filter((param) => !param.disabled)
       .forEach((param) => {
         if (param.type === 'text') {
@@ -532,7 +516,7 @@ function requestBodyToOperationBody(
   }
 
   throw new Error(
-    `Unsupported request body mode: ${body.mode}. Supported modes are: raw, urlencoded, formdata`,
+    `Unsupported request body mode: ${String(body.mode)}. Supported modes are: raw, urlencoded, formdata`,
   );
 }
 
@@ -543,7 +527,7 @@ function mediaOf(bodyString?: string | null): MediaTypeObject {
 }
 
 function bodyToSchema(bodyString?: string | null): SchemaObject | undefined {
-  if (!bodyString) {
+  if (isBlank(bodyString)) {
     return undefined;
   }
 
@@ -561,8 +545,9 @@ function bodyToSchema(bodyString?: string | null): SchemaObject | undefined {
   return toSchema(body);
 }
 
-function toSchema(body: unknown | unknown[]): any {
-  const typeMap: Record<string, string> = {
+/** The schema of a value in a JSON body. `body` is undefined for the items of an empty array. */
+function toSchema(body: unknown): SchemaObject {
+  const typeMap: Record<string, SchemaObjectType> = {
     '<number>': 'number',
     '<string>': 'string',
     '<boolean>': 'boolean',
@@ -576,7 +561,7 @@ function toSchema(body: unknown | unknown[]): any {
     };
   }
   if (typeof body === 'object' && body !== null) {
-    const properties: Record<string, unknown> = {};
+    const properties: SchemaObject['properties'] = {};
     for (const [key, value] of Object.entries(body)) {
       properties[key] = toSchema(value);
     }
@@ -605,7 +590,10 @@ function toSchema(body: unknown | unknown[]): any {
       type: 'null',
     };
   }
-  console.warn(`Unknown type for body: ${body}. Defaulting to string.`, body);
+  console.warn(
+    `Unknown type for body: ${typeof body}. Defaulting to string.`,
+    body,
+  );
   return {
     type: 'string',
   };

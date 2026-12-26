@@ -1,7 +1,7 @@
 import type { OpenAPISecuritySchemeObject } from '@sdk-it/core';
 
 import { iterateOperations } from '../for-each-operation.ts';
-import { isJsonObject } from '../json.ts';
+import { isBlank, isJsonObject } from '../json.ts';
 import type { DocumentPlugin } from '../processing.ts';
 
 export function normalizeSecurity(): DocumentPlugin {
@@ -12,7 +12,7 @@ export function normalizeSecurity(): DocumentPlugin {
         spec.components.securitySchemes,
       )) {
         const message = invalidSecurityScheme(scheme);
-        if (message) {
+        if (message !== undefined) {
           report({
             code: 'invalid-security-scheme',
             severity: 'error',
@@ -43,8 +43,10 @@ export function normalizeSecurity(): DocumentPlugin {
             }
             if (scheme.type === 'oauth2') {
               const availableScopes = new Set(
-                Object.values(scheme.flows ?? {}).flatMap((flow) =>
-                  Object.keys(flow?.scopes ?? {}),
+                Object.values(scheme.flows ?? {}).flatMap((flow: unknown) =>
+                  isJsonObject(flow) && isJsonObject(flow.scopes)
+                    ? Object.keys(flow.scopes)
+                    : [],
                 ),
               );
               for (const scope of values) {
@@ -59,16 +61,19 @@ export function normalizeSecurity(): DocumentPlugin {
               }
             }
             const target = credentialTarget(scheme);
-            const existing = target ? targets.get(target) : undefined;
-            if (target && existing) {
+            if (target === undefined) {
+              continue;
+            }
+            const existing = targets.get(target);
+            if (existing === undefined) {
+              targets.set(target, name);
+            } else {
               report({
                 code: 'conflicting-security-target',
                 severity: 'error',
                 path,
                 message: `Security schemes ${existing} and ${name} both use ${target}`,
               });
-            } else if (target) {
-              targets.set(target, name);
             }
           }
         }
@@ -144,7 +149,7 @@ function credentialTarget(
 ): string | undefined {
   switch (scheme.type) {
     case 'apiKey': {
-      if (!scheme.in || !scheme.name) return undefined;
+      if (isBlank(scheme.in) || isBlank(scheme.name)) return undefined;
       const name =
         scheme.in === 'header' ? scheme.name.toLowerCase() : scheme.name;
       return `${scheme.in}:${name}`;

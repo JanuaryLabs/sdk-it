@@ -2,7 +2,8 @@ import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 
 import { isRef } from '@sdk-it/core/ref.js';
 
-import type { IR } from './types.ts';
+import { isJsonObject } from './json.ts';
+import type { IR, ProcessedSchemaObject } from './types.ts';
 
 export interface WalkedSchema {
   schema: SchemaObject;
@@ -17,10 +18,9 @@ function escapePointerSegment(segment: string) {
 export function* subschemas(
   schema: SchemaObject,
 ): Generator<[segment: string, child: SchemaObject | ReferenceObject]> {
+  const processed: ProcessedSchemaObject = schema;
   for (const key of ['properties', 'x-properties'] as const) {
-    const properties:
-      Record<string, SchemaObject | ReferenceObject> | undefined = schema[key];
-    for (const [name, property] of Object.entries(properties ?? {})) {
+    for (const [name, property] of Object.entries(processed[key] ?? {})) {
       yield [`${key}/${escapePointerSegment(name)}`, property];
     }
   }
@@ -32,7 +32,7 @@ export function* subschemas(
     'propertyNames',
   ] as const) {
     const child = schema[key];
-    if (typeof child === 'object' && child !== null) {
+    if (isJsonObject(child)) {
       yield [key, child];
     }
   }

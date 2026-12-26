@@ -7,6 +7,7 @@ import {
   resolveRef,
 } from '@sdk-it/core';
 
+import { isBlank } from './json.ts';
 import type { ProcessingDiagnostic } from './processing.ts';
 import { determineGenericTag, sanitizeTag } from './tag.ts';
 import type { ProcessingDocument } from './types.ts';
@@ -32,37 +33,35 @@ export type PaginationConfig = {
   guess?: boolean;
 };
 export function cleanOperationId(operationId: string): string {
-  return camelcase(operationId.split('#').pop()!);
+  return camelcase(operationId.split('#').at(-1) ?? '');
 }
 
 export const defaults: Partial<GenerateSdkConfig> &
   Required<Pick<GenerateSdkConfig, 'operationId' | 'tag'>> = {
   operationId: (operation, path, method) => {
-    if (operation.operationId) {
+    if (!isBlank(operation.operationId)) {
       return cleanOperationId(operation.operationId);
     }
 
     return camelcase(
-      [method, ...path.replace(/[\\/\\{\\}]/g, ' ').split(' ')]
+      [method, ...path.replace(/[\\/{}]/g, ' ').split(' ')]
         .filter(Boolean)
         .join(' ')
         .trim(),
     );
   },
   tag: (operation, path) => {
-    return operation.tags?.[0]
-      ? sanitizeTag(operation.tags?.[0])
-      : determineGenericTag(path, operation);
+    const tag = operation.tags?.[0];
+    return isBlank(tag)
+      ? determineGenericTag(path, operation)
+      : sanitizeTag(tag);
   },
 };
 
 export function coeraceConfig(config: GenerateSdkConfig): {
   pagination: { guess: boolean; enabled: boolean };
   responses: ResponsesConfig;
-  docs: {
-    entries: OpenAPIDocument['x-docs'];
-    sdks: OpenAPIDocument['x-sdks'];
-  };
+  docs: { entries: unknown; sdks: unknown };
   spec: ProcessingDocument;
   operationId: (
     operation: OperationObject,

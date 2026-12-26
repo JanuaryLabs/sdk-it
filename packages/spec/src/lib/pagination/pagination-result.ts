@@ -2,6 +2,7 @@ import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 import pluralize from 'pluralize';
 
 import { isRef, resolveRef } from '@sdk-it/core/ref.js';
+import { isEmpty } from '@sdk-it/core/utils.js';
 
 import { coerceTypes } from '../is.ts';
 import type { IR } from '../types.ts';
@@ -14,16 +15,15 @@ export function getNextCursorName(
   if (visited.has(schema)) return undefined;
   const ancestors = new Set(visited).add(schema);
   const properties = Object.entries(schema.properties ?? {}).map(
-    ([name, property]) =>
-      [name, resolveRef<SchemaObject>(spec, property)] as const,
+    ([name, property]) => [name, resolveRef(spec, property)] as const,
   );
   for (const [name, property] of properties) {
     if (
-      /^(nextcursor|nextpagetoken|nexttoken|continuationtoken|endcursor)$/i.test(
+      /^(?:nextcursor|nextpagetoken|nexttoken|continuationtoken|endcursor)$/i.test(
         name.replaceAll(/[_-]/g, ''),
       ) &&
       (property.anyOf ?? property.oneOf ?? [property]).some((variant) =>
-        coerceTypes(resolveRef<SchemaObject>(spec, variant)).includes('string'),
+        coerceTypes(resolveRef(spec, variant)).includes('string'),
       )
     ) {
       return name;
@@ -31,24 +31,24 @@ export function getNextCursorName(
   }
   for (const [name, property] of properties) {
     const nested = getNextCursorName(property, spec, ancestors);
-    if (nested) return `${name}.${nested}`;
+    if (nested !== undefined) return `${name}.${nested}`;
   }
   const candidates = new Set<string>();
   for (const variant of [...(schema.anyOf ?? []), ...(schema.oneOf ?? [])]) {
-    const resolved = resolveRef<SchemaObject>(spec, variant);
+    const resolved = resolveRef(spec, variant);
     const types = coerceTypes(resolved, false);
     if (types.length === 1 && types[0] === 'null') continue;
     const candidate = getNextCursorName(resolved, spec, ancestors);
-    if (!candidate) return undefined;
+    if (candidate === undefined) return undefined;
     candidates.add(candidate);
   }
   for (const variant of schema.allOf ?? []) {
     const candidate = getNextCursorName(
-      resolveRef<SchemaObject>(spec, variant),
+      resolveRef(spec, variant),
       spec,
       ancestors,
     );
-    if (candidate) candidates.add(candidate);
+    if (candidate !== undefined) candidates.add(candidate);
   }
   return candidates.size === 1 ? candidates.values().next().value : undefined;
 }
@@ -214,7 +214,7 @@ export function getItemsName(
   }
 
   // Multiple array properties exist. Apply ranked heuristics:
-  let bestCandidate: string | null = null;
+  let bestCandidate = '';
   let candidateRank = Infinity; // Lower is better
 
   const updateCandidate = (propName: string, rank: number) => {
@@ -268,15 +268,10 @@ export function getItemsName(
     }
   }
 
-  // If any of the above heuristics found a candidate, return it.
-  if (bestCandidate) {
-    return bestCandidate;
-  }
-
   // Heuristic 7: Fallback - If no keywords or clear plurals,
   // and multiple arrays exist, return the first array property encountered.
   // This ensures we always return a name if arrays are present.
-  return firstArrayProperty;
+  return bestCandidate || firstArrayProperty;
 }
 
 function guess(properties: Record<string, SchemaObject | ReferenceObject>) {
@@ -374,7 +369,7 @@ export function getHasMoreName(
   properties: Record<string, SchemaObject | ReferenceObject>,
 ): string | null {
   const rootGuess = guess(properties);
-  if (rootGuess) {
+  if (!isEmpty(rootGuess)) {
     return rootGuess;
   }
   for (const [propName, propSchema] of Object.entries(properties)) {
@@ -384,7 +379,7 @@ export function getHasMoreName(
       propSchema.properties
     ) {
       const nested = getHasMoreName(propSchema.properties);
-      if (nested) {
+      if (!isEmpty(nested)) {
         return propName + '.' + nested;
       }
     }

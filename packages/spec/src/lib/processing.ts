@@ -28,9 +28,9 @@ export interface ProcessingContext<Spec> {
   options: ProcessingOptions;
   diagnostics: ProcessingDiagnostic[];
   signal?: AbortSignal;
-  report(
+  report: (
     diagnostic: Omit<ProcessingDiagnostic, 'plugin'>,
-  ): ProcessingDiagnostic;
+  ) => ProcessingDiagnostic;
 }
 
 /** A plugin that rewrites the raw OpenAPI document before its operations are finalized. */

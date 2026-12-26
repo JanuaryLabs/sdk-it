@@ -2,6 +2,7 @@ import { untilAborted } from '@zukhruf/async';
 import type {
   MediaTypeObject,
   OperationObject,
+  ReferenceObject,
   RequestBodyObject,
   ResponseObject,
   SchemaObject,
@@ -32,7 +33,8 @@ export interface ExampleValidationInput extends ExampleEnrichmentInput {
 export interface ExampleEnrichmentOptions {
   name?: string;
   overwrite?: boolean;
-  generate(input: ExampleEnrichmentInput): unknown | Promise<unknown>;
+  /** The example, or a promise of it. */
+  generate(input: ExampleEnrichmentInput): unknown;
   validate(input: ExampleValidationInput): boolean | Promise<boolean>;
 }
 
@@ -58,7 +60,7 @@ async function enrichMediaType(
   }
 
   target.signal?.throwIfAborted();
-  const schema = resolveRef<SchemaObject>(target.spec, media.schema);
+  const schema = resolveRef(target.spec, media.schema);
   const enrichmentInput = { ...target, schema };
   const value = await untilAborted(
     Promise.resolve(options.generate(enrichmentInput)),
@@ -122,9 +124,9 @@ export function enrichExamples(
           }
         }
 
-        for (const [statusCode, responseOrRef] of Object.entries(
-          operation.responses ?? {},
-        )) {
+        const responses: Record<string, ResponseObject | ReferenceObject> =
+          operation.responses ?? {};
+        for (const [statusCode, responseOrRef] of Object.entries(responses)) {
           const response = resolveRef<ResponseObject>(spec, responseOrRef);
           for (const [mediaType, media] of Object.entries(
             response.content ?? {},

@@ -10,7 +10,11 @@ import {
   parseJsonContentType,
 } from './is.ts';
 import { withParameters } from './processing-plugins/normalize-request-bodies.ts';
-import type { IR, TunedOperationObject } from './types.ts';
+import type {
+  IR,
+  ProcessedSchemaObject,
+  TunedOperationObject,
+} from './types.ts';
 
 /** How a client writes a request body, in the order a client prefers them. */
 const requestEncodings = [
@@ -107,7 +111,7 @@ function requestObject(
       `${operation.operationId} has no ${contentType} request body.`,
     );
   }
-  const schema = resolveRef<SchemaObject>(ir, media.schema);
+  const schema: ProcessedSchemaObject = resolveRef(ir, media.schema);
   const parameters = {
     'x-properties': schema['x-properties'],
     'x-required': schema['x-required'],
@@ -163,7 +167,12 @@ function toInput(
   encoding: RequestEncoding,
   preferred: boolean,
 ): OperationInput {
-  const object = requestObject(ir, operation, contentType, encoding);
+  const object: ProcessedSchemaObject = requestObject(
+    ir,
+    operation,
+    contentType,
+    encoding,
+  );
   const input: OperationInput = {
     preferred,
     contentType,
@@ -174,11 +183,15 @@ function toInput(
     body: [],
     path: [],
   };
-  const locations: Record<string, string> = {};
-  for (const [name, parameter] of Object.entries<SchemaObject>(
-    object['x-properties'],
-  )) {
-    locations[name] = parameter['x-in'];
+  const parameters = object['x-properties'];
+  if (!parameters) {
+    throw new Error(
+      `The ${contentType} request body of ${operation.operationId} does not record the operation's parameters.`,
+    );
+  }
+  const locations: Record<string, unknown> = {};
+  for (const [name, parameter] of Object.entries(parameters)) {
+    locations[name] = 'x-in' in parameter ? parameter['x-in'] : undefined;
   }
   const names: string[] = [];
   bodyNames(ir, object, names);
@@ -202,7 +215,7 @@ function toInput(
         break;
       default:
         throw new Error(
-          `Unknown source ${location} in ${name} in ${operation.operationId}`,
+          `Unknown source ${String(location)} in ${name} in ${operation.operationId}`,
         );
     }
   }
@@ -225,7 +238,7 @@ export function operationInputs(
   const inputs: OperationInput[] = [];
   for (const encoding of requestEncodings) {
     const contentType = contentTypes.get(encoding);
-    if (contentType) {
+    if (!isEmpty(contentType)) {
       inputs.push(
         toInput(ir, operation, contentType, encoding, inputs.length === 0),
       );

@@ -13,7 +13,7 @@ export function findUniqueSchemaName(
   let name = pascalcase(initialName);
   while (spec.components.schemas[name] || reservedNames.has(name)) {
     const suffix = potentialSuffixList.shift();
-    name = pascalcase(joinSkipDigits([name, suffix || ''], ' '));
+    name = pascalcase(joinSkipDigits([name, suffix ?? ''], ' '));
   }
   return initialName === name ? (fallback ?? name) : name;
 }

@@ -4,6 +4,7 @@ import { camelcase } from 'stringcase';
 import { notNullOrUndefined } from '@sdk-it/core/file-system.js';
 
 import { forEachOperation } from './for-each-operation.ts';
+import { isBlank } from './json.ts';
 import type { IR } from './types.ts';
 
 export type ChildNavItem = {
@@ -44,7 +45,9 @@ export function toSidebar(spec: IR): SidebarData {
       operation.tags.includes(tag.name)
         ? {
             id: operation.operationId,
-            title: operation.summary || operation.operationId,
+            title: isBlank(operation.summary)
+              ? operation.operationId
+              : operation.summary,
             url: `${camelcase(tag.name)}/${camelcase(operation.operationId)}`,
           }
         : null,

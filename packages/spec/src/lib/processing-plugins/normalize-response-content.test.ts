@@ -50,10 +50,10 @@ function getResponseArtifacts(
   spec: Awaited<ReturnType<typeof toIR>>,
   contentType: string,
 ) {
-  const response = spec.paths['/text']?.get?.responses?.['200'];
+  const response = spec.paths['/text']?.get?.responses['200'];
   assert.ok(response);
-  const outputName = response['x-response-name'];
-  assert.ok(outputName);
+  const outputName = response['x-response-name'] ?? '';
+  assert.notEqual(outputName, '');
   const schemaRef = response.content[contentType]?.schema;
   const schema = spec.components.schemas[outputName];
   assert.ok(!isRef(schema));

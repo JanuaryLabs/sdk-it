@@ -2,16 +2,14 @@ import type { SchemaObject } from 'openapi3-ts/oas31';
 
 import type { OpenAPIDocument } from '@sdk-it/core';
 import { followRef, isRef, resolveRef } from '@sdk-it/core/ref.js';
+import { isEmpty } from '@sdk-it/core/utils.js';
 
 import { coerceTypes } from './is.ts';
 import { subschemas } from './walk-schemas.ts';
 
 export function isPrimitiveSchema(schema: SchemaObject): boolean {
   const types = coerceTypes(schema, false);
-  if (!types || types.length === 0) {
-    return false;
-  }
-  return types.includes('object') === false;
+  return !isEmpty(types) && !types.includes('object');
 }
 
 /**
@@ -20,7 +18,7 @@ export function isPrimitiveSchema(schema: SchemaObject): boolean {
  * primitives, since inlining a cycle never ends.
  */
 export function isInlinable(spec: OpenAPIDocument, $ref: string): boolean {
-  const target = followRef<SchemaObject>(spec, $ref);
+  const target = followRef(spec, $ref);
   return (
     isPrimitiveSchema(target) &&
     !reaches(spec, target, $ref, new Set(), isPrimitiveSchema)
@@ -32,13 +30,7 @@ export function isInlinable(spec: OpenAPIDocument, $ref: string): boolean {
  * components, so a generator must defer the reference that closes the cycle.
  */
 export function isRecursiveRef(spec: OpenAPIDocument, $ref: string): boolean {
-  return reaches(
-    spec,
-    followRef<SchemaObject>(spec, $ref),
-    $ref,
-    new Set(),
-    () => true,
-  );
+  return reaches(spec, followRef(spec, $ref), $ref, new Set(), () => true);
 }
 
 /** Whether `schema` refers to `$ref`, following each component `through` accepts. */
@@ -57,7 +49,7 @@ function reaches(
     if (child.$ref === $ref) return true;
     if (seen.has(child.$ref)) continue;
     seen.add(child.$ref);
-    const target = followRef<SchemaObject>(spec, child.$ref);
+    const target = followRef(spec, child.$ref);
     if (through(target) && reaches(spec, target, $ref, seen, through)) {
       return true;
     }
@@ -81,7 +73,7 @@ export function discriminatorOf(
   // Both together keep JSON Schema's meaning of each, which no one zod union has.
   if (schema.oneOf && schema.anyOf) return undefined;
   const branches = schema.oneOf ?? schema.anyOf;
-  if (typeof propertyName !== 'string' || !branches?.length) return undefined;
+  if (typeof propertyName !== 'string' || isEmpty(branches)) return undefined;
   const seen = new Set<unknown>();
   for (const branch of branches) {
     const values = discriminatorValues(
@@ -106,7 +98,7 @@ function discriminatorValues(
 ): unknown[] | undefined {
   if (
     branch.type !== 'object' ||
-    ('nullable' in branch && branch.nullable) ||
+    ('nullable' in branch && branch.nullable === true) ||
     branch.default !== undefined ||
     branch.allOf ||
     branch.anyOf ||
@@ -117,10 +109,13 @@ function discriminatorValues(
   }
   const property = branch.properties?.[propertyName];
   if (!property) return undefined;
-  const { const: value, enum: values } = resolveRef(spec, property);
-  const literals =
-    value !== undefined ? [value] : values?.length ? values : undefined;
-  return literals?.every(isLiteral) ? literals : undefined;
+  const target = resolveRef(spec, property);
+  const value: unknown = target.const;
+  const literals: unknown[] =
+    value === undefined ? (target.enum ?? []) : [value];
+  return literals.length > 0 && literals.every(isLiteral)
+    ? literals
+    : undefined;
 }
 
 /** A value `z.literal` takes as a discriminator. */

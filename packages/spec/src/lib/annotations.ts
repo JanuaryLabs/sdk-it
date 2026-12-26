@@ -58,10 +58,14 @@ export function annotationsOf(
     deprecated: layers.some((layer) => layer.deprecated === true),
     readOnly: layers.some((layer) => layer.readOnly === true),
     writeOnly: layers.some((layer) => layer.writeOnly === true),
-    examples: layers.flatMap((layer) => [
-      ...(layer.examples ?? []),
-      ...(Object.hasOwn(layer, 'example') ? [layer.example] : []),
-    ]),
+    examples: layers.flatMap((layer) => {
+      const examples: unknown[] = layer.examples ?? [];
+      const example: unknown = layer.example;
+      return [
+        ...examples,
+        ...(Object.hasOwn(layer, 'example') ? [example] : []),
+      ];
+    }),
   };
 }
 
@@ -71,7 +75,7 @@ export function requiredOn(
   spec: OpenAPIDocument,
   side: 'request' | 'response',
 ): string[] {
-  const object = resolveRef<SchemaObject>(spec, schema);
+  const object = resolveRef(spec, schema);
   const flag = side === 'request' ? 'readOnly' : 'writeOnly';
   return (object.required ?? []).filter((name) => {
     const property = object.properties?.[name];

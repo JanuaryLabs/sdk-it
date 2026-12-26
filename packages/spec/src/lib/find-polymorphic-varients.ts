@@ -8,15 +8,18 @@ import type {
 import { camelcase, isEmpty, isRef, resolveRef } from '@sdk-it/core';
 
 import { coerceTypes } from './is.ts';
-import type { IR } from './types.ts';
+import { isBlank } from './json.ts';
+import type { IR, ProcessedSchemaObject } from './types.ts';
 
 export type Varient = {
-  name: string;
+  /** A word or a property name, or the `const` that tells the branch apart, which can be any JSON value. */
+  name: unknown;
   type: string;
   position: number;
   priority?: number;
   description?: string;
-  source?: string;
+  /** The property that names the branch, or its `const`, as in `name`. */
+  source?: unknown;
   static?: boolean;
   subtype?: SchemaObjectType;
 };
@@ -37,7 +40,7 @@ const groupSchemasByType = (
     }>
   >((acc, schema, index) => {
     if (isRef(schema)) {
-      const referenced = resolveRef<SchemaObject>(spec, schema);
+      const referenced = resolveRef(spec, schema);
       const [type] = coerceTypes(referenced, false);
       if (type !== undefined) {
         (acc[type] ??= []).push({ schema: referenced, position: index });
@@ -46,7 +49,7 @@ const groupSchemasByType = (
     }
 
     if (isRef(schema.items)) {
-      const referenced = resolveRef<SchemaObject>(spec, schema.items);
+      const referenced = resolveRef(spec, schema.items);
       acc.array ??= [];
       acc.array.push({
         schema: { ...schema, items: referenced },
@@ -64,8 +67,10 @@ const groupSchemasByType = (
       acc['oneOf'].push({ schema: schema.anyOf, position: index });
       return acc;
     }
-    if (schema.const) {
-      switch (typeof schema.const) {
+    // The declared type groups a blank constant, below.
+    const constant: unknown = schema.const;
+    if (!isBlank(constant)) {
+      switch (typeof constant) {
         case 'string':
           acc.string ??= [];
           acc.string.push({ schema, position: index });
@@ -80,7 +85,7 @@ const groupSchemasByType = (
           return acc;
         default:
           throw new Error(
-            `Unsupported const type: ${typeof schema.const} for ${schema.const}`,
+            `Unsupported const type: ${typeof constant} for ${JSON.stringify(constant)}`,
           );
       }
     }
@@ -103,9 +108,10 @@ export function findVarients(
   const schemasByType = groupSchemasByType(spec, schemas);
   if (!isEmpty(schemasByType.string)) {
     for (const { schema, position } of schemasByType.string) {
-      if (schema.const !== undefined) {
+      const constant: unknown = schema.const;
+      if (constant !== undefined) {
         varients.push({
-          name: schema.const || 'empty',
+          name: isBlank(constant) ? 'empty' : constant,
           type: 'string',
           position,
           priority: 100 - varients.length,
@@ -113,7 +119,7 @@ export function findVarients(
         continue;
       }
 
-      if (schema.format) {
+      if (!isBlank(schema.format)) {
         varients.push({
           name: camelcase(schema.format),
           type: 'string',
@@ -237,7 +243,7 @@ export function findVarients(
         for (const subvarient of subvarients) {
           varients.push({
             ...subvarient,
-            name: `${subvarient.name}Matrix`,
+            name: `${String(subvarient.name)}Matrix`,
             type: 'array',
             position,
           });
@@ -275,21 +281,21 @@ export function findVarients(
   const matrix: Varient[][] = [];
 
   for (const { schema, position } of schemasByType.object ?? []) {
-    if (schema.additionalProperties) {
+    if (!isBlank(schema.additionalProperties)) {
       varients.push({ name: 'object', type: 'object', position });
       continue;
     }
-    if (isEmpty({ ...schema.properties, ...schema['x-properties'] })) {
+    const processed: ProcessedSchemaObject = schema;
+    if (isEmpty({ ...processed.properties, ...processed['x-properties'] })) {
       continue;
     }
 
     for (const key of ['properties', 'x-properties'] as const) {
-      if (!schema[key]) continue;
-      const entries: [string, SchemaObject | ReferenceObject][] =
-        Object.entries(schema[key]);
-      const list = entries.map(([name, schemaOrRef]) => {
-        const schema = resolveRef<SchemaObject>(spec, schemaOrRef);
-        name = schema.const ?? schema.enum?.[0] ?? name;
+      if (!processed[key]) continue;
+      const entries = Object.entries(processed[key]);
+      const list = entries.map(([propertyName, schemaOrRef]) => {
+        const schema = resolveRef(spec, schemaOrRef);
+        const name: unknown = schema.const ?? schema.enum?.[0] ?? propertyName;
         if (schema.type === 'string') {
           return {
             static: true,
@@ -332,19 +338,16 @@ export function findVarients(
 
   // Sort all variants by priority (highest first), then by original position
   return varients.sort((a, b) => {
-    const aHasPriority = a.priority !== undefined;
-    const bHasPriority = b.priority !== undefined;
-
-    if (aHasPriority && bHasPriority) {
+    if (a.priority !== undefined && b.priority !== undefined) {
       // Both have priority
       if (a.priority !== b.priority) {
-        return b.priority! - a.priority!; // Higher priority first
+        return b.priority - a.priority; // Higher priority first
       }
       // Priorities are equal, sort by original position as a tie-breaker
       return a.position - b.position;
-    } else if (aHasPriority) {
+    } else if (a.priority !== undefined) {
       return -1; // 'a' comes first
-    } else if (bHasPriority) {
+    } else if (b.priority !== undefined) {
       return 1; // 'b' comes first
     } else {
       // Neither has priority. Keep their relative order from before this sort.
@@ -361,9 +364,9 @@ export function findPolymorphicVarients(
 ): Varient[] {
   const varients = findVarients(spec, schemas);
   // prepend '-' to prevent key sortings
-  return Object.values(groupBy(varients, (it) => '-' + it.position)).flatMap(
+  return Object.values(groupBy(varients, (it) => `-${it.position}`)).flatMap(
     (group) => {
-      const first = group?.[0];
+      const first = group[0];
       return first ? [first] : [];
     },
   );

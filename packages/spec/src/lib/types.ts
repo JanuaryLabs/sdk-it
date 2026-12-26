@@ -19,6 +19,7 @@ import type {
 } from '@sdk-it/core';
 import type { Method } from '@sdk-it/core/paths.js';
 
+import type { Varient } from './find-polymorphic-varients.ts';
 import type { SdkDoc } from './overview-docs/types.ts';
 import type {
   CursorPaginationResult,
@@ -26,6 +27,20 @@ import type {
   PagePaginationResult,
 } from './pagination/guess-pagination.ts';
 import type { SidebarData } from './sidebar.ts';
+
+/** A schema with the keywords that spec processing keeps beside its own. */
+export interface ProcessedSchemaObject extends SchemaObject {
+  /** The parameters that an operation sends beside this body, by name. */
+  'x-properties'?: Record<string, ProcessedSchemaObject | ReferenceObject>;
+  /** The names a request must carry, of the body and of the parameters. */
+  'x-required'?: string[];
+  /** Where a parameter among the `x-properties` goes, such as `query`. */
+  'x-in'?: string;
+  /** Whether this is the body schema of a request, with its parameters. */
+  'x-requestbody'?: boolean;
+  /** The name of each branch of the `oneOf` or `anyOf`. */
+  'x-varients'?: Varient[];
+}
 
 type SpecDocument<Paths> = Omit<
   OpenAPIDocument,

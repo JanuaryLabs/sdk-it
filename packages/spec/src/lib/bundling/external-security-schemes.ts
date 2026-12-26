@@ -79,7 +79,7 @@ export class ExternalSecuritySchemes {
           : undefined;
         if (scopes !== undefined) {
           requirement[name] = scopes;
-          delete requirement[uri];
+          Reflect.deleteProperty(requirement, uri);
         }
       }
     }
@@ -126,7 +126,7 @@ export class ExternalSecuritySchemes {
  * turn a typo into a file read.
  */
 function isUriKey(key: string) {
-  return !/^[a-zA-Z0-9._-]+$/.test(key);
+  return !/^[\w.-]+$/.test(key);
 }
 
 function isSecurityScheme(
@@ -143,10 +143,10 @@ function schemeName(uri: string) {
   const candidate =
     lastSegment(reference.fragment) ??
     lastSegment(reference.location.replace(/\?.*$/s, ''))?.replace(
-      /\.(json|ya?ml)$/i,
+      /\.(?:json|ya?ml)$/i,
       '',
     );
-  const sanitized = (candidate ?? '').replace(/[^a-zA-Z0-9._-]/g, '');
+  const sanitized = (candidate ?? '').replace(/[^\w.-]/g, '');
   return sanitized || 'externalSecurityScheme';
 }
 

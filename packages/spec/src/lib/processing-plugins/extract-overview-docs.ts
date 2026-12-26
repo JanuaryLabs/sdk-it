@@ -1,3 +1,5 @@
+import { isEmpty } from '@sdk-it/core/utils.js';
+
 import {
   GENERATED_DOC_IDS,
   extractOverviewDocs,
@@ -106,7 +108,11 @@ function collectDocs({
       });
       return;
     }
-    if (!GENERATED_DOC_IDS.has(id) && !entry.content && !entry.description) {
+    if (
+      !GENERATED_DOC_IDS.has(id) &&
+      isEmpty(entry.content) &&
+      isEmpty(entry.description)
+    ) {
       invalid(`Custom doc "${id}" needs content or a description to render.`);
       return;
     }

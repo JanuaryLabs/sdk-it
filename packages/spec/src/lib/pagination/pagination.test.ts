@@ -429,44 +429,45 @@ describe('Pagination Type Precedence', () => {
 });
 
 describe('Regex Specificity and Word Boundaries', () => {
-  // These tests are highly dependent on the actual regexes and findParamAndKeyword logic.
-  // The simple mock won't pass these accurately.
-  test('should not match "custom_offset" as "offset" due to word boundary (with real implementation)', () => {
-    createOperation([qParam('custom_offset_param', 'string'), qParam('limit')]);
-    // Expectation with real implementation:
-    // assert.deepStrictEqual(guessPagination(op), { type: 'none' });
-    // With current simple mock, this might pass if 'limit' alone is not enough.
-    assert.ok(
-      true,
-      'Test needs real implementation for accurate regex boundary check',
+  const none = { type: 'none', reason: 'no pagination' };
+
+  test('should not match "custom_offset_param" as "offset" due to word boundary', () => {
+    const op = createOperation([
+      qParam('custom_offset_param'),
+      qParam('limit'),
+    ]);
+    assert.deepStrictEqual(
+      guessPagination(op, void 0, minimalResponse()),
+      none,
     );
   });
 
-  test('should match "offset_custom" for "offset" keyword (with real implementation)', () => {
-    createOperation([qParam('offset_custom'), qParam('limit')]);
-    // Expectation with real implementation:
-    // const result = guessPagination(op);
-    // assert.strictEqual(result.type, 'offset');
-    // assert.strictEqual(result.offsetParamName, 'offset_custom');
-    // assert.strictEqual(result.offsetKeyword, 'offset');
-    assert.ok(
-      true,
-      'Test needs real implementation for accurate keyword extraction',
+  test('should not match "offset_custom" as "offset", since an underscore is no word boundary', () => {
+    const op = createOperation([qParam('offset_custom'), qParam('limit')]);
+    assert.deepStrictEqual(
+      guessPagination(op, void 0, minimalResponse()),
+      none,
     );
   });
 
-  test('should match "page" exactly for page number, not "my_page_details" (with real implementation)', () => {
-    createOperation([qParam('my_page_details', 'string'), qParam('size')]);
-    // assert.deepStrictEqual(guessPagination(op), { type: 'none' });
-    assert.ok(true, 'Test needs real implementation for exact regex matching');
+  test('should match "page" exactly for page number, not "my_page_details"', () => {
+    const op = createOperation([qParam('my_page_details'), qParam('size')]);
+    assert.deepStrictEqual(
+      guessPagination(op, void 0, minimalResponse()),
+      none,
+    );
   });
 
-  test('should match "p" exactly for page number (with real implementation)', () => {
-    createOperation([qParam('p'), qParam('size')]);
-    // const result = guessPagination(op);
-    // assert.strictEqual(result.type, 'page');
-    // assert.strictEqual(result.pageNumberParamName, 'p');
-    // assert.strictEqual(result.pageNumberKeyword, 'p');
-    assert.ok(true, 'Test needs real implementation for exact regex matching');
+  test('should match "p" exactly for page number', () => {
+    const op = createOperation([qParam('p'), qParam('size')]);
+    assert.deepStrictEqual(guessPagination(op, void 0, minimalResponse()), {
+      type: 'page',
+      pageNumberParamName: 'p',
+      pageNumberKeyword: 'p',
+      pageSizeParamName: 'size',
+      pageSizeKeyword: 'size',
+      items: 'items',
+      hasMore: 'hasMore',
+    });
   });
 });

@@ -1,6 +1,5 @@
-import type { SchemaObject } from 'openapi3-ts/oas31';
-
 import type { IRPlugin } from '../processing.ts';
+import type { ProcessedSchemaObject } from '../types.ts';
 import { walkSchemas } from '../walk-schemas.ts';
 
 function sortRecord<T>(record: Record<string, T>): Record<string, T> {
@@ -16,14 +15,13 @@ export function canonicalizeSpec(): IRPlugin {
     name: 'canonicalize-spec',
     process({ spec }) {
       spec.components.schemas = sortRecord(spec.components.schemas);
-      for (const { schema } of walkSchemas(spec)) {
+      for (const walked of walkSchemas(spec)) {
+        const schema: ProcessedSchemaObject = walked.schema;
         if (schema.properties) {
           schema.properties = sortRecord(schema.properties);
         }
-        const extraProperties: Record<string, SchemaObject> | undefined =
-          schema['x-properties'];
-        if (extraProperties) {
-          schema['x-properties'] = sortRecord(extraProperties);
+        if (schema['x-properties']) {
+          schema['x-properties'] = sortRecord(schema['x-properties']);
         }
       }
     },

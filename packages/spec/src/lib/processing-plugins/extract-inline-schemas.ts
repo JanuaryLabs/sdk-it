@@ -4,12 +4,13 @@ import { isEmpty, isRef, joinSkipDigits, pascalcase } from '@sdk-it/core';
 
 import type { Varient } from '../find-polymorphic-varients.ts';
 import { findUniqueSchemaName } from '../find-unique-schema-name.ts';
+import { isBlank } from '../json.ts';
 import type { IRPlugin } from '../processing.ts';
-import type { IR } from '../types.ts';
+import type { IR, ProcessedSchemaObject } from '../types.ts';
 
 function extractInlineSchemaComponents(
   spec: IR,
-  schemas: Record<string, SchemaObject | ReferenceObject>,
+  schemas: Record<string, ProcessedSchemaObject | ReferenceObject>,
 ) {
   for (const [name, schema] of Object.entries(schemas)) {
     if (isRef(schema)) continue;
@@ -21,12 +22,12 @@ function extractInlineSchemaComponents(
 
           const requiredProperty = oneOf.required?.[0];
           if (
-            requiredProperty &&
+            !isBlank(requiredProperty) &&
             isEmpty(oneOf.properties) &&
             isEmpty(oneOf['x-properties'])
           ) {
             schema.oneOf[oneOfIndex] =
-              schema.properties?.[requiredProperty] ??
+              schema.properties[requiredProperty] ??
               schema['x-properties']?.[requiredProperty] ??
               oneOf;
           }
@@ -34,7 +35,7 @@ function extractInlineSchemaComponents(
         delete schema.type;
         extractInlineUnion(spec, name, schema, 'oneOf');
       }
-      if (schema.additionalProperties) {
+      if (!isBlank(schema.additionalProperties)) {
         continue;
       }
       spec.components.schemas[name] = schema;
@@ -81,8 +82,7 @@ function extractInlineSchemaComponents(
     if (!isEmpty(schema['x-properties'])) {
       spec.components.schemas[name] = schema;
 
-      const properties: Record<string, SchemaObject | ReferenceObject> =
-        schema['x-properties'];
+      const properties = schema['x-properties'];
       for (const [propertyName, value] of Object.entries(properties)) {
         if (isRef(value)) continue;
 
@@ -157,11 +157,11 @@ function extractInlineSchemaComponents(
 function extractInlineUnion(
   spec: IR,
   name: string,
-  schema: SchemaObject,
+  schema: ProcessedSchemaObject,
   kind: 'oneOf' | 'anyOf',
 ) {
-  const varients: Varient[] = schema['x-varients'];
-  if (!varients || varients.length === 0) {
+  const varients: Varient[] = schema['x-varients'] ?? [];
+  if (varients.length === 0) {
     console.warn(
       `No varients found for ${name}. This might be an error in the OpenAPI spec.`,
     );
@@ -177,7 +177,7 @@ function extractInlineUnion(
     if (isRef(varientSchema)) return;
     const refName = findUniqueSchemaName(
       spec,
-      pascalcase(`${name} ${varient.name}`),
+      pascalcase(`${name} ${String(varient.name)}`),
       ['Varient'],
     );
 

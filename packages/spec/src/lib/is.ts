@@ -1,5 +1,7 @@
 import type { SchemaObject, SchemaObjectType } from 'openapi3-ts/oas31';
 
+import { isEmpty } from '@sdk-it/core/utils.js';
+
 export function coerceTypes(
   schema: SchemaObject,
   excludeNull = true,
@@ -21,7 +23,7 @@ export function isStreamingContentType(
 export function isBinaryContentType(
   contentType: string | null | undefined,
 ): boolean {
-  if (!contentType) {
+  if (isEmpty(contentType)) {
     return false;
   }
 
@@ -90,7 +92,10 @@ export function isXmlContentType(
   contentType: string | null | undefined,
 ): boolean {
   const mainType = contentType?.replace(/;.*$/s, '').trim().toLowerCase();
-  return !!mainType && (mainType.endsWith('/xml') || mainType.endsWith('+xml'));
+  return (
+    mainType !== undefined &&
+    (mainType.endsWith('/xml') || mainType.endsWith('+xml'))
+  );
 }
 
 /** The status ranges an OpenAPI 3.2 Responses Object may declare. */
@@ -116,7 +121,6 @@ export function isSuccessStatusCode(statusCode: number | string): boolean {
   if (typeof statusCode === 'string') {
     return /^2(?:\d{2}|xx)$/i.test(statusCode.trim());
   }
-  statusCode = Number(statusCode);
   return statusCode >= 200 && statusCode < 300;
 }
 
@@ -132,14 +136,13 @@ export function isErrorStatusCode(statusCode: number | string): boolean {
       statusGroup === 1
     );
   }
-  statusCode = Number(statusCode);
   return statusCode < 200 || statusCode >= 300;
 }
 
 export function parseJsonContentType(
   contentType: string | null | undefined,
 ): 'json' | null {
-  if (!contentType) {
+  if (isEmpty(contentType)) {
     return null;
   }
 
@@ -166,7 +169,7 @@ export function parseJsonContentType(
 export function isTextContentType(
   contentType: string | null | undefined,
 ): boolean {
-  if (!contentType) {
+  if (isEmpty(contentType)) {
     return false; // Handle null, undefined, or empty string
   }
 
@@ -194,7 +197,7 @@ export function isTextContentType(
 export function isSseContentType(
   contentType: string | null | undefined,
 ): boolean {
-  if (!contentType) {
+  if (isEmpty(contentType)) {
     return false; // Handle null, undefined, or empty string
   }
 

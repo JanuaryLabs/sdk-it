@@ -18,7 +18,7 @@ export interface Slot {
  */
 export interface NodeKind {
   readonly section: string | undefined;
-  slots(node: Node): Iterable<Slot>;
+  readonly slots: (node: Node) => Iterable<Slot>;
 }
 
 function* field(node: Node, key: string, kind: NodeKind): Iterable<Slot> {

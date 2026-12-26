@@ -174,7 +174,8 @@ test('a non-object body is the $body input, required only when the request body 
 
   assert.deepStrictEqual(propertyNames(required.schema), ['$body']);
   const body = required.schema.properties?.$body;
-  assert.ok(body && !('$ref' in body));
+  assert.ok(body);
+  assert.ok(!('$ref' in body));
   assert.deepStrictEqual([body.type, body.items], [logs.type, logs.items]);
   assert.deepStrictEqual(sorted(required.schema.required), ['$body']);
   assert.deepStrictEqual(sorted(optional.schema.required), []);
@@ -217,6 +218,7 @@ test('a body in a binary media type is the $body Blob input, sent with that medi
     },
   ]);
   const body = inputs[0].schema.properties?.$body;
-  assert.ok(body && !('$ref' in body));
+  assert.ok(body);
+  assert.ok(!('$ref' in body));
   assert.deepStrictEqual([body.type, body.format], ['string', 'binary']);
 });

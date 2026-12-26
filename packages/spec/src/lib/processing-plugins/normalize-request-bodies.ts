@@ -10,26 +10,32 @@ import { isEmpty } from '@sdk-it/core/utils.js';
 
 import { findUniqueSchemaName } from '../find-unique-schema-name.ts';
 import { iterateOperations } from '../for-each-operation.ts';
+import { isBlank } from '../json.ts';
 import type { DocumentPlugin } from '../processing.ts';
-import type { IR, OurRequestBodyObject, ProcessingDocument } from '../types.ts';
+import type {
+  IR,
+  OurRequestBodyObject,
+  ProcessedSchemaObject,
+  ProcessingDocument,
+} from '../types.ts';
 
 export function patchParameters(
   spec: Pick<IR, 'components'>,
-  schema: SchemaObject,
+  schema: ProcessedSchemaObject,
   parameters: ParameterObject[],
 ): void {
   const required = new Set(
     Array.isArray(schema.required) ? schema.required : [],
   );
-  schema['x-properties'] ??= {};
+  const properties = (schema['x-properties'] ??= {});
   for (const param of parameters) {
     if (param.required) {
       required.add(param.name);
     }
-    schema['x-properties'][param.name] = {
+    properties[param.name] = {
       'x-in': param.in,
       ...(isRef(param.schema)
-        ? followRef<SchemaObject>(spec, param.schema.$ref)
+        ? followRef(spec, param.schema.$ref)
         : (param.schema ?? { type: 'string' })),
     };
   }
@@ -42,7 +48,7 @@ export function patchParameters(
  * included.
  */
 export function withParameters(schema: SchemaObject): SchemaObject {
-  const merged = structuredClone(schema);
+  const merged: ProcessedSchemaObject = structuredClone(schema);
   if (merged['x-properties']) {
     merged.properties = { ...merged.properties, ...merged['x-properties'] };
   }
@@ -101,8 +107,8 @@ function normalizeRequestBody(
 
     switch (true) {
       case isRef(mediaType.schema):
-        schema = structuredClone(
-          followRef<SchemaObject>(spec, mediaType.schema.$ref),
+        schema = structuredClone<SchemaObject>(
+          followRef(spec, mediaType.schema.$ref),
         );
         break;
       case isEmpty(mediaType.schema):
@@ -138,7 +144,7 @@ export function normalizeRequestBodies(): DocumentPlugin {
       for (const { entry, operation } of iterateOperations(spec)) {
         const { operationId, parameters } = operation;
         if (
-          !operationId ||
+          isBlank(operationId) ||
           !parameters?.every(
             (parameter): parameter is ParameterObject => !isRef(parameter),
           )
@@ -153,13 +159,14 @@ export function normalizeRequestBodies(): DocumentPlugin {
             operation.requestBody,
           );
           const schemas = Object.values(requestBody.content).map(
-            ({ schema }) =>
-              schema ? resolveRef<SchemaObject>(spec, schema) : undefined,
+            ({ schema }): ProcessedSchemaObject | undefined =>
+              schema ? resolveRef(spec, schema) : undefined,
           );
           if (
             schemas.length > 0 &&
             schemas.every(
-              (schema): schema is SchemaObject => !!schema?.['x-requestbody'],
+              (schema): schema is ProcessedSchemaObject =>
+                schema?.['x-requestbody'] === true,
             )
           ) {
             for (const schema of new Set(schemas)) {

@@ -1,6 +1,7 @@
 import type {
   MediaTypeObject,
   OperationObject,
+  ReferenceObject,
   ResponseObject,
 } from 'openapi3-ts/oas31';
 
@@ -17,6 +18,7 @@ import {
   isTextContentType,
   parseJsonContentType,
 } from '../is.ts';
+import { isBlank } from '../json.ts';
 import type { ResponsesConfig } from '../options.ts';
 import type { DocumentPlugin } from '../processing.ts';
 import type { ProcessingDocument, ResponseBody } from '../types.ts';
@@ -27,12 +29,14 @@ function normalizeOperationResponses(
   operation: OperationObject,
   responsesConfig?: ResponsesConfig,
 ) {
-  const responses = operation.responses ?? {};
   operation.responses ??= {};
+  const declared: Record<string, ResponseObject | ReferenceObject> =
+    operation.responses;
+  const responses: Record<string, ResponseObject> = {};
   let foundSuccessResponse = false;
-  for (const status in responses) {
-    operation.responses[status] = structuredClone(
-      resolveRef<ResponseObject>(spec, responses[status]),
+  for (const [status, response] of Object.entries(declared)) {
+    responses[status] = structuredClone(
+      resolveRef<ResponseObject>(spec, response),
     );
 
     if (status !== 'default' && isSuccessStatusCode(status)) {
@@ -41,7 +45,7 @@ function normalizeOperationResponses(
   }
 
   if (!foundSuccessResponse) {
-    operation.responses['200'] = {
+    responses['200'] = {
       description: 'OK',
       content: {
         'application/json': {
@@ -50,9 +54,12 @@ function normalizeOperationResponses(
       },
     };
   }
+  // Operations that a YAML alias gives one Responses Object keep sharing it.
+  for (const [status, response] of Object.entries(responses)) {
+    declared[status] = response;
+  }
 
-  for (const status in operation.responses) {
-    const response: ResponseObject = operation.responses[status];
+  for (const [status, response] of Object.entries(responses)) {
     const statusCode = +status;
     response.content ??= {};
     response['x-body'] = responseBody(response);
@@ -117,16 +124,16 @@ function normalizeOperationResponses(
         'x-responsebody': true,
         'x-response-group': operationId,
       };
-      operation.responses[status].content[contentType].schema = {
+      mediaType.schema = {
         $ref: `#/components/schemas/${outputName}`,
       };
     }
-    if (responseName) {
+    if (responseName !== undefined) {
       response['x-response-name'] = responseName;
     }
   }
 
-  return operation.responses;
+  return declared;
 }
 
 function responseBody(response: ResponseObject): ResponseBody {
@@ -187,7 +194,7 @@ export function normalizeResponses(): DocumentPlugin {
     name: 'normalize-responses',
     process({ spec, options, report }) {
       for (const { entry, operation } of iterateOperations(spec)) {
-        if (!operation.operationId) {
+        if (isBlank(operation.operationId)) {
           throw new Error(
             `Cannot normalize responses before assigning an operation ID for ${entry.method.toUpperCase()} ${entry.path}`,
           );

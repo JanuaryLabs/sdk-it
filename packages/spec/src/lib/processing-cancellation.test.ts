@@ -2,7 +2,7 @@ import { untilAborted } from '@zukhruf/async';
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
-import type { ResponseObject } from 'openapi3-ts/oas31';
+import type { ReferenceObject, ResponseObject } from 'openapi3-ts/oas31';
 
 import { resolveRef } from '@sdk-it/core/ref.js';
 import {
@@ -17,7 +17,7 @@ void test.each(
   (reason) =>
     test(`processing aborts a pending plugin with ${typeof reason} reason`, async (t) => {
       const controller = new AbortController();
-      const pending = Promise.withResolvers<void>();
+      const pending = Promise.withResolvers<undefined>();
       let nextPluginRan = false;
       const processing = processDocument({
         spec: {
@@ -43,7 +43,7 @@ void test.each(
         await untilAborted(rejected, t.signal);
         assert.equal(nextPluginRan, false);
       } finally {
-        pending.resolve();
+        pending.resolve(undefined);
         await rejected;
       }
     }),
@@ -54,9 +54,9 @@ void test.each(['generate', 'validate'] as const, (phase) =>
     test(`aborting example ${phase} ignores a late ${result} result`, async (t) => {
       const controller = new AbortController();
       const reason = new Error('stop examples');
-      const entered = Promise.withResolvers<void>();
+      const entered = Promise.withResolvers<undefined>();
       const pending = Promise.withResolvers<unknown>();
-      const finished = Promise.withResolvers<void>();
+      const finished = Promise.withResolvers<undefined>();
       const diagnostics: ProcessingDiagnostic[] = [];
       const observed: ProcessingDocument[] = [];
       let validations = 0;
@@ -66,7 +66,7 @@ void test.each(['generate', 'validate'] as const, (phase) =>
           assert.equal(signal, controller.signal);
           observed.push(spec);
           if (phase === 'generate') {
-            entered.resolve();
+            entered.resolve(undefined);
             return pending.promise;
           }
           return 'generated';
@@ -74,7 +74,7 @@ void test.each(['generate', 'validate'] as const, (phase) =>
         async validate({ signal }) {
           assert.equal(signal, controller.signal);
           validations++;
-          entered.resolve();
+          entered.resolve(undefined);
           return Boolean(await pending.promise);
         },
       });
@@ -98,7 +98,9 @@ void test.each(['generate', 'validate'] as const, (phase) =>
           },
         },
         signal: controller.signal,
-        onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+        onDiagnostic(diagnostic) {
+          diagnostics.push(diagnostic);
+        },
         plugins: [
           {
             ...enrichment,
@@ -106,7 +108,7 @@ void test.each(['generate', 'validate'] as const, (phase) =>
               try {
                 await enrichment.process(context);
               } finally {
-                finished.resolve();
+                finished.resolve(undefined);
               }
             },
           },
@@ -144,10 +146,10 @@ void test.each(['generate', 'validate'] as const, (phase) =>
       assert.ok(document);
       const operation = document.paths['/example']?.get;
       assert.ok(operation?.responses);
-      const response = resolveRef<ResponseObject>(
-        document,
-        operation.responses['200'],
-      );
+      const responses: Record<string, ResponseObject | ReferenceObject> =
+        operation.responses;
+      assert.ok(responses['200']);
+      const response = resolveRef<ResponseObject>(document, responses['200']);
       const media = response.content?.['application/json'];
       assert.ok(media);
       assert.equal(media.example, undefined);

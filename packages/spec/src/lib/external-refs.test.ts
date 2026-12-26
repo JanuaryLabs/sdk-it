@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
-import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
+import type { ReferenceObject } from 'openapi3-ts/oas31';
 
-import { isRef } from '@sdk-it/core';
+import { isRef, valueAtPointer } from '@sdk-it/core';
 import { UnresolvedReferenceError, loadSpec, toIR } from '@sdk-it/spec';
 
 test('a response schema in another file is hoisted into components', async () => {
@@ -47,18 +47,19 @@ required: [id]
   const ir = await toIR({
     spec: (await loadSpec(join(dir, 'openapi.yaml'))).spec,
   });
-  const response = ir.paths['/pets/{id}']?.get?.responses?.['200'];
+  const response = ir.paths['/pets/{id}']?.get?.responses['200'];
   assert.ok(response);
 
-  assert.deepEqual(response.content?.['application/json']?.schema, {
+  assert.deepEqual(response.content['application/json']?.schema, {
     $ref: '#/components/schemas/pet',
   });
   const pet = ir.components.schemas['pet'];
   assert.ok(!isRef(pet));
   const id = pet?.properties?.['id'];
-  assert.ok(id && !isRef(id));
+  assert.ok(id);
+  assert.ok(!isRef(id));
   assert.equal(id.type, 'string');
-  assert.deepEqual(pet?.required, ['id']);
+  assert.deepEqual(pet.required, ['id']);
 });
 
 test('a reference inside an external file resolves against that file', async () => {
@@ -108,13 +109,14 @@ Owner:
   assert.deepEqual(pet?.properties?.['owner'], {
     $ref: '#/components/schemas/Owner',
   });
-  assert.deepEqual(pet?.properties?.['tag'], {
+  assert.deepEqual(pet.properties['tag'], {
     $ref: '#/components/schemas/Tag',
   });
   const owner = ir.components.schemas['Owner'];
   assert.ok(!isRef(owner));
   const name = owner?.properties?.['name'];
-  assert.ok(name && !isRef(name));
+  assert.ok(name);
+  assert.ok(!isRef(name));
   assert.equal(name.type, 'string');
   const tag = ir.components.schemas['Tag'];
   assert.ok(!isRef(tag));
@@ -217,16 +219,18 @@ properties:
     { eval: true, workerData: join(dir, 'openapi.yaml') },
   );
   try {
-    const [schemas]: Record<string, SchemaObject>[] = await once(
-      worker,
-      'message',
-      { signal: t.signal },
-    );
-
-    assert.deepEqual(schemas?.['node']?.properties?.['parent'], {
-      $ref: '#/components/schemas/edge',
+    const message: unknown[] = await once(worker, 'message', {
+      signal: t.signal,
     });
-    assert.deepEqual(schemas?.['edge']?.properties?.['node'], {
+    const [schemas] = message;
+
+    assert.deepEqual(
+      valueAtPointer(schemas, ['node', 'properties', 'parent']),
+      {
+        $ref: '#/components/schemas/edge',
+      },
+    );
+    assert.deepEqual(valueAtPointer(schemas, ['edge', 'properties', 'node']), {
       $ref: '#/components/schemas/node',
     });
   } finally {
@@ -290,18 +294,20 @@ get:
   assert.ok(listPets);
 
   const limit = ir.components.parameters?.['limit'];
-  assert.ok(limit && !isRef(limit));
+  assert.ok(limit);
+  assert.ok(!isRef(limit));
   assert.equal(limit.name, 'limit');
   const notFound = ir.components.responses?.['NotFound'];
-  assert.ok(notFound && !isRef(notFound));
+  assert.ok(notFound);
+  assert.ok(!isRef(notFound));
   assert.equal(notFound.description, 'Not found');
   assert.ok(
-    listPets.parameters?.some(
+    listPets.parameters.some(
       (parameter) => 'name' in parameter && parameter.name === 'limit',
     ),
     JSON.stringify(listPets.parameters),
   );
-  assert.equal(listPets.responses?.['404']?.description, 'Not found');
+  assert.equal(listPets.responses['404']?.description, 'Not found');
   assert.equal(ir.paths['/health']?.get?.operationId, 'getHealth');
 });
 
@@ -574,13 +580,14 @@ Owner: { type: object, properties: { name: { type: string } } }
 
   const { spec } = await loadSpec(join(dir, 'openapi.yaml'));
 
-  const response = spec.paths?.['/pets']?.get?.responses?.['200'];
-  assert.ok(response);
-  assert.deepEqual(response.content?.['application/json'].schema, {
-    $ref: '#/components/schemas/pet',
-  });
+  const response: unknown = spec.paths?.['/pets']?.get?.responses?.['200'];
+  assert.deepEqual(
+    valueAtPointer(response, ['content', 'application/json', 'schema']),
+    { $ref: '#/components/schemas/pet' },
+  );
   const pet = spec.components?.schemas?.['pet'];
-  assert.ok(pet && !isRef(pet));
+  assert.ok(pet);
+  assert.ok(!isRef(pet));
   assert.deepEqual(pet.properties?.['owner'], {
     $ref: '#/components/schemas/Owner',
   });

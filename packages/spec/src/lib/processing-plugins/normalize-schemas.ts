@@ -12,9 +12,10 @@ import { findVarients } from '../find-polymorphic-varients.ts';
 import { formatName } from '../format-name.ts';
 import { isPrimitiveSchema } from '../is-primitive-schema.ts';
 import { coerceTypes } from '../is.ts';
+import { isBlank, isJsonObject } from '../json.ts';
 import { isNullSchema } from '../null-schema.ts';
 import type { IRPlugin } from '../processing.ts';
-import type { IR } from '../types.ts';
+import type { IR, ProcessedSchemaObject } from '../types.ts';
 
 /**
  * Where a schema sits: `merging` is the chain of components an allOf is
@@ -35,23 +36,26 @@ function beneath(path: SchemaPath): SchemaPath {
     enclosing: new Set([
       ...path.enclosing,
       ...path.merging,
-      ...(path.owner ? [path.owner] : []),
+      ...(path.owner === undefined ? [] : [path.owner]),
     ]),
   };
 }
 
 function normalizeSchemaObjects(
   spec: IR,
-  schemas: (SchemaObject | ReferenceObject)[],
+  schemas: (ProcessedSchemaObject | ReferenceObject | boolean)[],
   path: SchemaPath,
 ) {
   for (const schema of schemas) {
-    if (isRef(schema)) continue;
+    // A JSON Schema can be `true` or `false`, which holds no keyword to repair.
+    if (typeof schema !== 'object' || isRef(schema)) continue;
 
     // JSON Schema requires allOf, anyOf and oneOf to be non-empty; an empty
     // one constrains nothing, so every host reads the schema without it.
     for (const keyword of ['allOf', 'anyOf', 'oneOf'] as const) {
-      if (schema[keyword]?.length === 0) delete schema[keyword];
+      if (schema[keyword]?.length === 0) {
+        Reflect.deleteProperty(schema, keyword);
+      }
     }
 
     // JSON Schema lists required names on the parent object. An OAS 3.0 style
@@ -77,14 +81,16 @@ function normalizeSchemaObjects(
         Object.values(schema.properties),
         beneath(path),
       );
+      const defaults: unknown = schema.default;
       for (const [key, value] of Object.entries(schema.properties)) {
         if (
           notRef(value) &&
           isPrimitiveSchema(value) &&
-          schema.default?.[key] !== undefined
+          isJsonObject(defaults) &&
+          defaults[key] !== undefined
         ) {
-          value.default ??= schema.default[key];
-          delete schema.default?.[key];
+          value.default ??= defaults[key];
+          Reflect.deleteProperty(defaults, key);
         }
       }
       delete schema.default;
@@ -118,7 +124,7 @@ function normalizeSchemaObjects(
       delete schema.anyOf;
       schema.type = 'array';
       normalizeSchemaObjects(spec, [schema.items], beneath(path));
-      const items = resolveRef<SchemaObject>(spec, schema.items);
+      const items = resolveRef(spec, schema.items);
       if (Array.isArray(items.default)) {
         schema.default ??= structuredClone(items.default);
       }
@@ -134,13 +140,14 @@ function normalizeSchemaObjects(
     }
 
     if (!isEmpty(schema.enum)) {
-      if (schema.enum.length === 1) {
-        schema.const = schema.enum[0];
+      const values: unknown[] = schema.enum;
+      if (values.length === 1) {
+        schema.const = values[0];
         delete schema.enum;
       } else {
         const valuesSet = new Set<string>();
-        const valuesList = [];
-        for (const value of schema.enum) {
+        const valuesList: unknown[] = [];
+        for (const value of values) {
           const formattedValue = formatName(snakecase(formatName(value)));
           if (!valuesSet.has(formattedValue)) {
             valuesSet.add(formattedValue);
@@ -167,12 +174,10 @@ function normalizeSchemaObjects(
       }
     } else if (!isEmpty(schema.allOf)) {
       const schemas = schema.allOf;
-      const resolved = schemas.map((item) =>
-        resolveRef<SchemaObject>(spec, item),
-      );
+      const resolved = schemas.map((item) => resolveRef(spec, item));
       const hasObjects = resolved.some((item) => item.type === 'object');
       const hasOtherTypes = resolved.some(
-        (item) => item.type && item.type !== 'object',
+        (item) => !isBlank(item.type) && item.type !== 'object',
       );
       if (hasObjects && hasOtherTypes) {
         assert(false, `allOf must be an object`);
@@ -230,12 +235,13 @@ function normalizeSchemaObjects(
         }
 
         let enumSchemaIndex = -1;
-        const enumValues: string[] = [];
+        const enumValues: unknown[] = [];
         for (let index = 0; index < schema[kind].length; index++) {
           const item = schema[kind][index];
           if (notRef(item) && item.type === 'string') {
-            if (item.enum && item.enum.length > 1) {
-              enumValues.push(...item.enum);
+            const values: unknown[] = item.enum ?? [];
+            if (values.length > 1) {
+              enumValues.push(...values);
               if (enumSchemaIndex === -1) {
                 enumSchemaIndex = index;
               }
@@ -262,14 +268,14 @@ function normalizeSchemaObjects(
             : undefined;
         if (collapsed) {
           // Cleared first: the branch may be a union of the same kind.
-          delete schema[kind];
+          Reflect.deleteProperty(schema, kind);
           Object.assign(schema, collapsed);
           continue;
         }
 
         schema['x-varients'] = findVarients(spec, schema[kind]);
       } else {
-        delete schema[kind];
+        Reflect.deleteProperty(schema, kind);
       }
     }
   }
@@ -298,9 +304,14 @@ function collapse(
 
 // allOf is a conjunction, so a value must carry every part's required
 // properties; lodash's default merge would overwrite the arrays by index.
-function unionRequired(target: unknown, source: unknown, key: string) {
+function unionRequired(
+  target: unknown,
+  source: unknown,
+  key: string,
+): unknown[] | undefined {
   if (key === 'required' && Array.isArray(target) && Array.isArray(source)) {
-    return uniq([...target, ...source]);
+    const names: unknown[] = target.concat(source);
+    return uniq(names);
   }
   return undefined;
 }

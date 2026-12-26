@@ -2,6 +2,7 @@ import type { OperationObject } from 'openapi3-ts/oas31';
 
 import { camelcase } from '@sdk-it/core';
 
+import { isBlank } from './json.ts';
 import { reservedKeywords, reservedSdkKeywords } from './reserved-keywords.ts';
 
 export function sanitizeTag(tag: string): string {
@@ -12,7 +13,7 @@ export function sanitizeTag(tag: string): string {
 
   tag = tag
     // Remove any non-alphanumeric characters except underscores and dashes
-    .replace(/[^A-Za-z0-9_-]/g, '')
+    .replace(/[^\w-]/g, '')
     // Normalize multiple dashes to a single dash
     .replace(/-+/g, '-');
 
@@ -30,7 +31,7 @@ export function sanitizeImportName(tag: string): string {
 
   tag = tag
     // Remove any non-alphanumeric characters except underscores
-    .replace(/[^A-Za-z0-9_-]/g, '');
+    .replace(/[^\w-]/g, '');
 
   // Append underscore if it's a reserved keyword
   if (reservedKeywords.has(tag) || reservedSdkKeywords.has(tag)) {
@@ -50,8 +51,10 @@ export function determineGenericTag(
   pathString: string,
   operation: OperationObject,
 ): string {
-  const operationId = operation.operationId || '';
-  const VERSION_REGEX = /^[vV]\d+$/;
+  const operationId = isBlank(operation.operationId)
+    ? ''
+    : operation.operationId;
+  const VERSION_REGEX = /^v\d+$/i;
   const commonVerbs = new Set([
     // Verbs to potentially strip from operationId prefix
     'get',
@@ -77,7 +80,6 @@ export function determineGenericTag(
 
   const potentialCandidates = segments.filter(
     (segment) =>
-      segment &&
       !segment.startsWith('{') &&
       !segment.endsWith('}') &&
       !VERSION_REGEX.test(segment),
@@ -100,10 +102,10 @@ export function determineGenericTag(
     const parts = operationId
       .replace(/([a-z])([A-Z])/g, '$1_$2')
       .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2')
-      .replace(/([a-zA-Z])(\d)/g, '$1_$2')
-      .replace(/(\d)([a-zA-Z])/g, '$1_$2')
+      .replace(/([a-z])(\d)/gi, '$1_$2')
+      .replace(/(\d)([a-z])/gi, '$1_$2')
       .toLowerCase()
-      .split(/[_-\s]+/);
+      .split(/[-_\s]+/);
 
     const validParts = parts.filter(Boolean);
     const [firstPart] = validParts;
@@ -137,7 +139,7 @@ export function determineGenericTag(
             const match = operationId
               .substring(verbPrefixLength)
               .match(/[A-Z0-9]/);
-            if (match && match.index !== undefined) {
+            if (match?.index !== undefined) {
               nextPartStartIndex = verbPrefixLength + match.index;
             }
             if (
@@ -199,8 +201,7 @@ export function determineGenericTag(
       }
       if (
         isFirstPartVerb &&
-        validParts.length > 1 &&
-        validParts[1] &&
+        validParts[1] !== undefined &&
         canFallbackToPathSegment
       ) {
         const secondPartCamel = camelcase(validParts[1]);

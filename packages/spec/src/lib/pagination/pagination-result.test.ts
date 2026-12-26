@@ -230,20 +230,14 @@ describe('getItemsName()', () => {
 
   describe('Edge Cases and Specificity', () => {
     test('should handle properties that are not valid SchemaObjects gracefully (e.g. boolean)', () => {
-      const schema = createSchema(
-        JSON.parse(
-          JSON.stringify({ validArray: arraySchema(), invalidProp: true }),
-        ),
-      );
+      const schema = createSchema({ validArray: arraySchema() });
+      Reflect.set(schema, 'invalidProp', true);
       assert.strictEqual(getItemsName(schema), 'validArray');
     });
 
     test('should handle properties that are null SchemaObjects gracefully', () => {
-      const schema = createSchema(
-        JSON.parse(
-          JSON.stringify({ anotherArray: arraySchema(), nullProp: null }),
-        ),
-      );
+      const schema = createSchema({ anotherArray: arraySchema() });
+      Reflect.set(schema, 'nullProp', null);
       assert.strictEqual(getItemsName(schema), 'anotherArray');
     });
 

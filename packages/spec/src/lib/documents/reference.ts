@@ -1,5 +1,7 @@
 import { pointerTokens, valueAtPointer } from '@sdk-it/core';
 
+import { isBlank } from '../json.ts';
+
 /**
  * A URI reference to a value in a document, as a `$ref` or a security
  * requirement key writes it: the document's location, then `#` and a JSON
@@ -23,7 +25,7 @@ export class Reference {
 
   /** The URL of the document the reference points into, resolved against `base`, the URI of the document that holds it. */
   documentIn(base: string | undefined): URL {
-    if (!base && !URL.canParse(this.location)) {
+    if (isBlank(base) && !URL.canParse(this.location)) {
       throw new Error(
         'the document declares no $self, so a relative URI has no base to resolve against',
       );

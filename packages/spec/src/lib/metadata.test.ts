@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { writeFiles } from '@sdk-it/core/file-system.js';
 import { cleanFiles, readWriteMetadata } from '@sdk-it/spec';
@@ -13,24 +14,149 @@ describe('Metadata File Management - Error-First Testing', () => {
   describe('readWriteMetadata - Attack Phase: Unreadable metadata.json', () => {
     void it.each(
       [
-        ['malformed JSON', '{ invalid json }'],
+        ['malformed JSON', Buffer.from('{ invalid json }')],
         ['binary content', Buffer.from([0x00, 0x01, 0xff, 0xfe])],
-        ['an empty file', ''],
+        ['an empty file', Buffer.from('')],
       ] as const,
       ([name, content]) =>
-        it(`should reject a metadata.json holding ${name}`, async () => {
+        it(`refuses a metadata.json holding ${name} and keeps every file`, async () => {
           await using workspace = await new TemporaryFiles().directory(
             'metadata-unreadable-',
           );
           const dir = workspace.path;
-          await writeFile(join(dir, 'metadata.json'), content);
+          const metadataPath = join(dir, 'metadata.json');
+          await writeFile(metadataPath, content);
+          await writeFile(join(dir, 'mine.ts'), 'export const mine = 1;');
 
           await assert.rejects(
-            () => readWriteMetadata(dir, ['a.ts'], writeFiles),
-            { name: 'SyntaxError' },
+            async () =>
+              cleanFiles(
+                await readWriteMetadata(dir, ['/a.ts'], writeFiles),
+                dir,
+              ),
+            {
+              name: 'DocumentParseError',
+              url: pathToFileURL(metadataPath),
+              message:
+                /metadata\.json: expected JSON, but SyntaxError: .+\. No file was deleted and metadata\.json was not changed\.$/,
+            },
+          );
+
+          assert.deepStrictEqual(await readFile(metadataPath), content);
+          assert.strictEqual(
+            await readFile(join(dir, 'mine.ts'), 'utf-8'),
+            'export const mine = 1;',
           );
         }),
     );
+
+    void it.each(
+      [
+        [
+          'a null in userFiles',
+          '{"userFiles": ["/mine.ts", null]}',
+          'expected userFiles to be a list of glob strings, such as ["/custom/**"], got ["/mine.ts",null]',
+        ],
+        [
+          'a number in userFiles',
+          '{"userFiles": ["/mine.ts", 1]}',
+          'expected userFiles to be a list of glob strings, such as ["/custom/**"], got ["/mine.ts",1]',
+        ],
+        [
+          'an empty string in userFiles',
+          '{"userFiles": ["/mine.ts", ""]}',
+          'expected userFiles to be a list of glob strings, such as ["/custom/**"], got ["/mine.ts",""]',
+        ],
+        [
+          'an object for userFiles',
+          '{"userFiles": {"mine": "/mine.ts"}}',
+          'expected userFiles to be a list of glob strings, such as ["/custom/**"], got {"mine":"/mine.ts"}',
+        ],
+        [
+          'a bare string for userFiles',
+          '{"userFiles": "/mine.ts"}',
+          'expected userFiles to be a list of glob strings, such as ["/custom/**"], got "/mine.ts"',
+        ],
+        [
+          'null for userFiles',
+          '{"userFiles": null}',
+          'expected userFiles to be a list of glob strings, such as ["/custom/**"], got null',
+        ],
+        ['null', 'null', 'expected a JSON object, got null'],
+        ['a list', '["/mine.ts"]', 'expected a JSON object, got ["/mine.ts"]'],
+      ] as const,
+      ([name, content, problem]) =>
+        it(`refuses a metadata.json holding ${name} and keeps every file`, async () => {
+          await using workspace = await new TemporaryFiles().directory(
+            'metadata-refused-',
+          );
+          const dir = workspace.path;
+          const metadataPath = join(dir, 'metadata.json');
+          await writeFile(metadataPath, content);
+          await writeFile(join(dir, 'mine.ts'), 'export const mine = 1;');
+
+          await assert.rejects(
+            async () =>
+              cleanFiles(
+                await readWriteMetadata(dir, ['/a.ts'], writeFiles),
+                dir,
+              ),
+            {
+              name: 'DocumentParseError',
+              message: `Could not parse ${pathToFileURL(metadataPath).href}: ${problem}. No file was deleted and metadata.json was not changed.`,
+            },
+          );
+
+          assert.strictEqual(await readFile(metadataPath, 'utf-8'), content);
+          assert.strictEqual(
+            await readFile(join(dir, 'mine.ts'), 'utf-8'),
+            'export const mine = 1;',
+          );
+        }),
+    );
+
+    it('keeps the files that a good userFiles list names', async () => {
+      await using workspace = await new TemporaryFiles().directory(
+        'metadata-good-list-',
+      );
+      const dir = workspace.path;
+      await writeFile(
+        join(dir, 'metadata.json'),
+        '{"generatedFiles": ["/old.ts"], "userFiles": ["/mine.ts"]}',
+      );
+      await writeFile(join(dir, 'mine.ts'), 'export const mine = 1;');
+      await writeFile(join(dir, 'old.ts'), 'export const old = 1;');
+
+      await cleanFiles(
+        await readWriteMetadata(dir, ['/a.ts'], writeFiles),
+        dir,
+        ['/metadata.json'],
+      );
+
+      assert.deepStrictEqual((await readdir(dir)).toSorted(), [
+        'metadata.json',
+        'mine.ts',
+      ]);
+      assert.deepStrictEqual(
+        JSON.parse(await readFile(join(dir, 'metadata.json'), 'utf-8')),
+        { generatedFiles: ['/a.ts'], userFiles: ['/mine.ts'] },
+      );
+    });
+
+    it('writes the default userFiles when metadata.json has no such key', async () => {
+      await using workspace = await new TemporaryFiles().directory(
+        'metadata-no-key-',
+      );
+      const dir = workspace.path;
+      await writeFile(join(dir, 'metadata.json'), '{"generatedFiles": []}');
+
+      const metadata = await readWriteMetadata(dir, ['/a.ts'], writeFiles);
+
+      assert.deepStrictEqual(metadata, {
+        generatedFiles: ['/a.ts'],
+        userFiles: ['/dist/**', '/build/**', '/readme.md'],
+      });
+    });
 
     it('should reject when the writer cannot write metadata.json', async () => {
       await using workspace = await new TemporaryFiles().directory(
@@ -374,11 +500,13 @@ describe('Metadata File Management - Error-First Testing', () => {
       assert.strictEqual(packageExists, '{}');
 
       // Old files should be gone
-      await assert.rejects(() =>
-        readFile(join(transitionDir, 'old1.ts'), 'utf-8'),
+      await assert.rejects(
+        () => readFile(join(transitionDir, 'old1.ts'), 'utf-8'),
+        { code: 'ENOENT' },
       );
-      await assert.rejects(() =>
-        readFile(join(transitionDir, 'old2.ts'), 'utf-8'),
+      await assert.rejects(
+        () => readFile(join(transitionDir, 'old2.ts'), 'utf-8'),
+        { code: 'ENOENT' },
       );
     });
   });
@@ -465,7 +593,9 @@ describe('Metadata File Management - Error-First Testing', () => {
       );
       assert.strictEqual(packageExists, '{"version": "1.0.0"}');
 
-      await assert.rejects(() => readFile(join(cleanDir, 'old.ts'), 'utf-8'));
+      await assert.rejects(() => readFile(join(cleanDir, 'old.ts'), 'utf-8'), {
+        code: 'ENOENT',
+      });
     });
   });
 });

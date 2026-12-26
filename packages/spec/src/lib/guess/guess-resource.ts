@@ -3,6 +3,7 @@ import { camelcase } from 'stringcase';
 
 import { type Method } from '@sdk-it/core/paths.js';
 
+import { isBlank } from '../json.ts';
 import { cleanOperationId } from '../options.ts';
 
 const HTTP_METHOD_ACTIONS = {
@@ -45,7 +46,7 @@ function extractResourceInfo(path: string): {
   if (isSingleResource) {
     // Single resource: /users/{id} -> "users"
     const parentSegment = pathSegments[pathSegments.length - 2];
-    resourceName = parentSegment || 'item';
+    resourceName = parentSegment ?? 'item';
     resourceHierarchy = pathSegments
       .filter((segment) => !segment.startsWith('{'))
       .map((segment) => segment.replace(/[{}]/g, ''));
@@ -61,7 +62,7 @@ function extractResourceInfo(path: string): {
   const cleanResourceName = resourceName
     .replace(/[{}]/g, '')
     .replace(/[-_]/g, ' ')
-    .replace(/[^a-zA-Z0-9\s]/g, '');
+    .replace(/[^a-z0-9\s]/gi, '');
 
   // Generate a hierarchy-based group name for better conflict avoidance
   const hierarchicalName =
@@ -81,18 +82,6 @@ function guessOperationName(
   { isSingleResource, group }: ReturnType<typeof extractResourceInfo>,
 ): { name: string; group: string } {
   const methodAction = HTTP_METHOD_ACTIONS[method];
-
-  if (!methodAction) {
-    // Fallback for unknown HTTP methods
-    const fallbackAction = isSingleResource
-      ? method.toLowerCase()
-      : `${method.toLowerCase()}All`;
-    return {
-      name: camelcase(fallbackAction),
-      group: camelcase(group),
-    };
-  }
-
   const actionName = isSingleResource
     ? methodAction.single
     : methodAction.collection;
@@ -110,7 +99,7 @@ export function toResource(
 ): { name: string; group: string } {
   // Priority 1: Non-guessed operationId
   const resourceInfo = extractResourceInfo(path);
-  if (operation.operationId) {
+  if (!isBlank(operation.operationId)) {
     return {
       name: cleanOperationId(operation.operationId),
       group: camelcase(resourceInfo.resourceName),

@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { valueAtPointer } from '@sdk-it/core';
 import { loadSpec } from '@sdk-it/spec';
 
 /** Loads a Postman collection whose one request, GET /pets, saved `response`, and returns that response's content. */
@@ -38,7 +39,10 @@ async function savedPetResponse(response: {
     }),
   );
   const { spec } = await loadSpec(collection);
-  return spec.paths?.['/pets']?.get?.responses?.['200'].content;
+  return valueAtPointer(spec.paths?.['/pets']?.get?.responses, [
+    '200',
+    'content',
+  ]);
 }
 
 test('a saved response whose Content-Type is not a media type stops the collection from loading', async () => {

@@ -52,10 +52,10 @@ const reservedWords = new Set([
 const STARTS_WITH_DIGITS_PATTERN = /^-?\d/;
 const FIRST_DASH = /^_/;
 const LAST_DASH = /_$/;
-const ONLY_ENGLISH = /(^\$)|(\+)|(-)|[^A-Za-z0-9]+/g;
+const ONLY_ENGLISH = /^\$|\+|-|[^a-z0-9]+/gi;
 
-export const formatName = (it: any): string => {
-  if (reservedWords.has(it)) {
+export const formatName = (it: unknown): string => {
+  if (typeof it === 'string' && reservedWords.has(it)) {
     return `$${it}`;
   }
 

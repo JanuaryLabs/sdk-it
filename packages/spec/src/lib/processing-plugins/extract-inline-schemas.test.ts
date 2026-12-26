@@ -36,13 +36,16 @@ test('inline schema extraction never overwrites an authored component name', asy
     'Authored component',
   );
   const user = spec.components.schemas.User;
-  assert.ok(user && !('$ref' in user));
-  const profile = user?.properties?.profile;
-  assert.ok(profile && '$ref' in profile);
+  assert.ok(user);
+  assert.ok(!('$ref' in user));
+  const profile = user.properties?.profile;
+  assert.ok(profile);
+  assert.ok('$ref' in profile);
   assert.strictEqual(profile.$ref, '#/components/schemas/UserProfileProperty');
   const extractedProfile = spec.components.schemas.UserProfileProperty;
-  assert.ok(extractedProfile && !('$ref' in extractedProfile));
-  assert.deepStrictEqual(extractedProfile?.properties, {
+  assert.ok(extractedProfile);
+  assert.ok(!('$ref' in extractedProfile));
+  assert.deepStrictEqual(extractedProfile.properties, {
     displayName: { type: 'string' },
   });
 });

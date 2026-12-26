@@ -4,6 +4,7 @@ import { isRef } from '@sdk-it/core/ref.js';
 import { isEmpty } from '@sdk-it/core/utils.js';
 
 import { coerceTypes } from '../is.ts';
+import { isBlank } from '../json.ts';
 import type { TunedOperationObject } from '../types.ts';
 import { getHasMoreName, getItemsName } from './pagination-result.ts';
 
@@ -155,13 +156,13 @@ function coerceParameters(
     }
     if (param.schema.anyOf || param.schema.oneOf || param.schema.allOf) {
       const schemas = (
-        param.schema.anyOf ||
-        param.schema.oneOf ||
-        param.schema.allOf ||
+        param.schema.anyOf ??
+        param.schema.oneOf ??
+        param.schema.allOf ??
         []
       ).filter((it): it is SchemaObject => !isRef(it));
       schemas.forEach((schema) => {
-        if (schema.type) {
+        if (!isBlank(schema.type)) {
           cleanedParameters.push({
             ...param,
             schema: {
@@ -173,18 +174,16 @@ function coerceParameters(
       });
       continue;
     }
-    if (!param.schema.type) {
+    if (isBlank(param.schema.type)) {
       continue;
     }
-    if (param.schema) {
-      cleanedParameters.push({
-        ...param,
-        schema: {
-          ...param.schema,
-          type: coerceTypes(param.schema),
-        },
-      });
-    }
+    cleanedParameters.push({
+      ...param,
+      schema: {
+        ...param.schema,
+        type: coerceTypes(param.schema),
+      },
+    });
   }
   return cleanedParameters;
 }
@@ -286,13 +285,12 @@ export function guessPagination(
   body?: SchemaObject,
   response?: SchemaObject,
 ): PaginationGuess {
-  const bodyParameters =
-    body && body.properties
-      ? Object.entries(body.properties).map(([it, schema]) => ({
-          name: it,
-          schema,
-        }))
-      : [];
+  const bodyParameters = Object.entries(body?.properties ?? {}).map(
+    ([it, schema]) => ({
+      name: it,
+      schema,
+    }),
+  );
   const parameters = operation.parameters;
 
   if (isEmpty(operation.parameters) && isEmpty(bodyParameters)) {
@@ -307,27 +305,24 @@ export function guessPagination(
   const properties = response.properties;
 
   const itemsKey = getItemsName(properties);
-  if (!itemsKey) {
+  if (isEmpty(itemsKey)) {
     return { type: 'none', reason: 'no items key' };
   }
   const hasMoreKey = getHasMoreName(excludeKey(properties, itemsKey));
 
-  if (!hasMoreKey) {
+  if (isEmpty(hasMoreKey)) {
     return { type: 'none', reason: 'no hasMore key' };
   }
   const pagination =
-    isOffsetPagination(operation, [...parameters, ...bodyParameters]) ||
-    isPagePagination(operation, [...parameters, ...bodyParameters]) ||
+    isOffsetPagination(operation, [...parameters, ...bodyParameters]) ??
+    isPagePagination(operation, [...parameters, ...bodyParameters]) ??
     isCursorPagination(operation, [...parameters, ...bodyParameters]);
   return pagination
     ? { ...pagination, items: itemsKey, hasMore: hasMoreKey }
     : { type: 'none', reason: 'no pagination' };
 }
 
-function excludeKey<T extends Record<string, any>>(
-  obj: T,
-  key: string,
-): Omit<T, typeof key> {
+function excludeKey<V>(obj: Record<string, V>, key: string): Record<string, V> {
   const { [key]: _, ...rest } = obj;
   return rest;
 }

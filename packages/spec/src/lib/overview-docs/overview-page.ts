@@ -1,3 +1,4 @@
+import { isBlank } from '../json.ts';
 import type { NavItem } from '../sidebar.ts';
 import type { IR } from '../types.ts';
 import { getTextByCount, presetDocs } from './doc-text-utils.ts';
@@ -8,7 +9,7 @@ export function generateOverviewPage(spec: IR, sdks: SdkDoc[]): NavItem {
   const info = spec.info;
   const markdown: string[] = info.title ? [`# ${info.title}`] : [];
 
-  if (info.description) {
+  if (!isBlank(info.description)) {
     markdown.push(info.description);
   }
 
@@ -17,9 +18,9 @@ export function generateOverviewPage(spec: IR, sdks: SdkDoc[]): NavItem {
   }
 
   if (info.license) {
-    const license = info.license.url
-      ? `${info.license.name} ([${info.license.url}](${info.license.url}))`
-      : info.license.name;
+    const license = isBlank(info.license.url)
+      ? info.license.name
+      : `${info.license.name} ([${info.license.url}](${info.license.url}))`;
     markdown.push(`**License:** ${license}`);
   }
 
@@ -32,9 +33,9 @@ export function generateOverviewPage(spec: IR, sdks: SdkDoc[]): NavItem {
     markdown.push(
       spec.servers
         .map((server) =>
-          server.description
-            ? `- **${server.url}** - ${server.description}`
-            : `- **${server.url}**`,
+          isBlank(server.description)
+            ? `- **${server.url}**`
+            : `- **${server.url}** - ${server.description}`,
         )
         .join('\n'),
     );
@@ -42,32 +43,29 @@ export function generateOverviewPage(spec: IR, sdks: SdkDoc[]): NavItem {
 
   markdown.push(...generateSdkSection(info.title, sdks));
 
-  const supportDocs =
-    spec.externalDocs?.url &&
-    spec.externalDocs.description?.toLowerCase().includes('support')
-      ? spec.externalDocs
-      : undefined;
-
-  if (info.contact?.email || info.contact?.url || supportDocs) {
-    markdown.push(`## Need Help?`);
-
-    if (info.contact?.email) {
-      markdown.push(
-        `For support, reach out to us at [${info.contact.email}](mailto:${info.contact.email}).`,
-      );
-    }
-
-    if (info.contact?.url) {
-      markdown.push(
-        `Visit our support page: [${info.contact.url}](${info.contact.url})`,
-      );
-    }
-
-    if (supportDocs) {
-      markdown.push(
-        `For additional support, visit our [${supportDocs.description}](${supportDocs.url}).`,
-      );
-    }
+  const contacts: string[] = [];
+  const { email, url } = info.contact ?? {};
+  if (!isBlank(email)) {
+    contacts.push(
+      `For support, reach out to us at [${email}](mailto:${email}).`,
+    );
+  }
+  if (!isBlank(url)) {
+    contacts.push(`Visit our support page: [${url}](${url})`);
+  }
+  const docs = spec.externalDocs;
+  if (
+    docs &&
+    !isBlank(docs.url) &&
+    !isBlank(docs.description) &&
+    docs.description.toLowerCase().includes('support')
+  ) {
+    contacts.push(
+      `For additional support, visit our [${docs.description}](${docs.url}).`,
+    );
+  }
+  if (contacts.length > 0) {
+    markdown.push(`## Need Help?`, ...contacts);
   }
 
   return {

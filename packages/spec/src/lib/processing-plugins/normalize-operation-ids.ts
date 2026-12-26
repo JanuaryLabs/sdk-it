@@ -13,7 +13,7 @@ function findUniqueOperationId(
 
   while (usedOperationIds.has(uniqueOperationId)) {
     const prependIndex = Math.min(counter - 1, choices.length - 1);
-    const prefix = choices[prependIndex];
+    const prefix = choices[prependIndex] ?? '';
     uniqueOperationId = formatter(
       prependIndex < choices.length - 1
         ? `${prefix}${initialId.charAt(0).toUpperCase() + initialId.slice(1)}`
@@ -28,16 +28,16 @@ function findUniqueOperationId(
 function normalizeOperationIdentifier(value: string): string {
   const normalized = value
     .trim()
-    .replace(/[^A-Za-z0-9]+/g, ' ')
-    .replace(/(?:^|\s+)([A-Za-z0-9])/g, (_, character: string) =>
+    .replace(/[^a-z0-9]+/gi, ' ')
+    .replace(/(?:^|\s+)([a-z0-9])/gi, (_, character: string) =>
       character.toUpperCase(),
     )
-    .replace(/^([A-Z])/, (character) => character.toLowerCase());
+    .replace(/^[A-Z]/, (character) => character.toLowerCase());
 
   if (!normalized) {
     return 'operation';
   }
-  if (/^[A-Za-z]/.test(normalized)) {
+  if (/^[a-z]/i.test(normalized)) {
     return normalized;
   }
   return `operation${normalized.charAt(0).toUpperCase()}${normalized.slice(1)}`;

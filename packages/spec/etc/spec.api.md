@@ -95,8 +95,8 @@ export function coeraceConfig(config: GenerateSdkConfig): {
     };
     responses: ResponsesConfig;
     docs: {
-        entries: OpenAPIDocument['x-docs'];
-        sdks: OpenAPIDocument['x-sdks'];
+        entries: unknown;
+        sdks: unknown;
     };
     spec: ProcessingDocument;
     operationId: (operation: OperationObject, path: string, method: string) => string;
@@ -212,8 +212,7 @@ export interface ExampleEnrichmentInput {
 
 // @public (undocumented)
 export interface ExampleEnrichmentOptions {
-    // (undocumented)
-    generate(input: ExampleEnrichmentInput): unknown | Promise<unknown>;
+    generate(input: ExampleEnrichmentInput): unknown;
     // (undocumented)
     name?: string;
     // (undocumented)
@@ -258,7 +257,7 @@ export function findVarients(spec: IR, schemas: (SchemaObject | ReferenceObject)
 export function forEachOperation<T>(spec: IR, callback: (entry: OperationEntry, operation: TunedOperationObject) => T): T[];
 
 // @public (undocumented)
-export const formatName: (it: any) => string;
+export const formatName: (it: unknown) => string;
 
 // @public (undocumented)
 export function generateErrorsOverview(spec: IR): NavItem;
@@ -496,7 +495,7 @@ export type PaginationConfig = {
 export function parseJsonContentType(contentType: string | null | undefined): 'json' | null;
 
 // @public (undocumented)
-export function patchParameters(spec: Pick<IR, 'components'>, schema: SchemaObject, parameters: ParameterObject[]): void;
+export function patchParameters(spec: Pick<IR, 'components'>, schema: ProcessedSchemaObject, parameters: ParameterObject[]): void;
 
 // @public
 export function processDocument(config: ProcessDocumentConfig): Promise<ProcessingResult<ProcessingDocument>>;
@@ -507,6 +506,15 @@ export interface ProcessDocumentConfig extends GenerateSdkConfig {
     plugins: readonly DocumentPlugin[];
 }
 
+// @public
+export interface ProcessedSchemaObject extends SchemaObject {
+    'x-in'?: string;
+    'x-properties'?: Record<string, ProcessedSchemaObject | ReferenceObject>;
+    'x-requestbody'?: boolean;
+    'x-required'?: string[];
+    'x-varients'?: Varient[];
+}
+
 // @public (undocumented)
 export interface ProcessingContext<Spec> {
     // (undocumented)
@@ -514,7 +522,7 @@ export interface ProcessingContext<Spec> {
     // (undocumented)
     options: ProcessingOptions;
     // (undocumented)
-    report(diagnostic: Omit<ProcessingDiagnostic, 'plugin'>): ProcessingDiagnostic;
+    report: (diagnostic: Omit<ProcessingDiagnostic, 'plugin'>) => ProcessingDiagnostic;
     // (undocumented)
     signal?: AbortSignal;
     // (undocumented)
@@ -718,12 +726,12 @@ export class UnresolvedSecuritySchemeError extends Error {
 
 // @public (undocumented)
 export type Varient = {
-    name: string;
+    name: unknown;
     type: string;
     position: number;
     priority?: number;
     description?: string;
-    source?: string;
+    source?: unknown;
     static?: boolean;
     subtype?: SchemaObjectType;
 };

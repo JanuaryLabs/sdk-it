@@ -102,11 +102,11 @@ export class ExternalRefBundler {
     const key = `${url.href}#${reference.fragment}`;
     const { section } = kind;
     const hoisted = this.#hoisted.get(key);
-    if (section && hoisted) {
+    if (section !== undefined && hoisted !== undefined) {
       node.$ref = `#/components/${section}/${hoisted}`;
       return node;
     }
-    if (!section && this.#inlining.has(key)) {
+    if (section === undefined && this.#inlining.has(key)) {
       throw new UnresolvedReferenceError(node.$ref, at, {
         cause: new Error('the reference is circular'),
       });
@@ -123,7 +123,7 @@ export class ExternalRefBundler {
       tokens: pointerTokens(reference.fragment),
     };
 
-    if (!section) {
+    if (section === undefined) {
       this.#inlining.add(key);
       const inlined = await this.#visit(target, kind, targetAt);
       this.#inlining.delete(key);
@@ -150,10 +150,10 @@ function componentName(reference: Reference, section: string) {
   const candidate =
     lastSegment(reference.fragment) ??
     lastSegment(reference.location.replace(/\?.*$/s, ''))?.replace(
-      /\.(json|ya?ml)$/i,
+      /\.(?:json|ya?ml)$/i,
       '',
     );
-  const sanitized = (candidate ?? '').replace(/[^a-zA-Z0-9._-]/g, '');
+  const sanitized = (candidate ?? '').replace(/[^\w.-]/g, '');
   return sanitized || `external-${section}`;
 }
 

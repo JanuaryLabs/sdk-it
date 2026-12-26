@@ -7,5 +7,5 @@ export function isNullSchema(
   spec: OpenAPIDocument,
   schema: SchemaObject | ReferenceObject,
 ): boolean {
-  return resolveRef<SchemaObject>(spec, schema).type === 'null';
+  return resolveRef(spec, schema).type === 'null';
 }

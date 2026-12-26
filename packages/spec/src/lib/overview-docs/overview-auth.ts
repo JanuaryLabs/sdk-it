@@ -1,7 +1,12 @@
 import type { OAuthFlowsObject } from 'openapi3-ts/oas31';
 
-import { type OpenAPISecuritySchemeObject, resolveRef } from '@sdk-it/core';
+import {
+  type OpenAPISecuritySchemeObject,
+  isEmpty,
+  resolveRef,
+} from '@sdk-it/core';
 
+import { isBlank, isJsonObject } from '../json.ts';
 import type { NavItem } from '../sidebar.ts';
 import type { IR } from '../types.ts';
 import {
@@ -21,21 +26,21 @@ function getSecuritySchemeDescription(
           : scheme.in === 'query'
             ? 'query parameter'
             : 'cookie';
-      return `API Key authentication requires you to provide an API key in the ${location} named \`${scheme.name}\`.`;
+      return `API Key authentication requires you to provide an API key in the ${location} named \`${String(scheme.name)}\`.`;
     }
     case 'http':
       if (scheme.scheme === 'bearer') {
-        const format = scheme.bearerFormat
-          ? ` The expected token format is \`${scheme.bearerFormat}\`.`
-          : '';
+        const format = isBlank(scheme.bearerFormat)
+          ? ''
+          : ` The expected token format is \`${scheme.bearerFormat}\`.`;
         return `Bearer token authentication requires you to include a bearer token in the \`Authorization\` header of your requests.${format}`;
       }
       if (scheme.scheme === 'basic') {
         return `Basic authentication requires you to provide a username and password, encoded in base64 format in the \`Authorization\` header.`;
       }
-      return `HTTP ${scheme.scheme} authentication is required for accessing this API.`;
+      return `HTTP ${String(scheme.scheme)} authentication is required for accessing this API.`;
     case 'oauth2': {
-      const flows = Object.keys(scheme.flows || {});
+      const flows = Object.keys(scheme.flows ?? {});
       const flowDescriptions = flows.map((flow) => {
         switch (flow) {
           case 'authorizationCode':
@@ -59,25 +64,31 @@ function getSecuritySchemeDescription(
   }
 }
 
+const flowUrls = {
+  authorizationUrl: 'Authorization URL',
+  tokenUrl: 'Token URL',
+  refreshUrl: 'Refresh URL',
+};
+
 function formatOAuth2Flows(flows: OAuthFlowsObject): string {
   let result = '';
 
-  for (const [flowType, flow] of Object.entries(flows || {})) {
+  for (const [flowType, declared] of Object.entries(flows)) {
+    const flow: unknown = declared;
     result += `#### ${getFlowDisplayName(flowType)}\n\n`;
 
-    if (flow.authorizationUrl) {
-      result += `- **Authorization URL:** \`${flow.authorizationUrl}\`\n`;
-    }
-    if (flow.tokenUrl) {
-      result += `- **Token URL:** \`${flow.tokenUrl}\`\n`;
-    }
-    if (flow.refreshUrl) {
-      result += `- **Refresh URL:** \`${flow.refreshUrl}\`\n`;
-    }
-    if (flow.scopes && Object.keys(flow.scopes).length > 0) {
-      result += `- **Available Scopes:**\n`;
-      for (const [scope, description] of Object.entries(flow.scopes)) {
-        result += `  - \`${scope}\`: ${description}\n`;
+    if (isJsonObject(flow)) {
+      for (const [key, label] of Object.entries(flowUrls)) {
+        const url = flow[key];
+        if (typeof url === 'string' && url !== '') {
+          result += `- **${label}:** \`${url}\`\n`;
+        }
+      }
+      if (isJsonObject(flow.scopes) && !isEmpty(flow.scopes)) {
+        result += `- **Available Scopes:**\n`;
+        for (const [scope, description] of Object.entries(flow.scopes)) {
+          result += `  - \`${scope}\`: ${String(description)}\n`;
+        }
       }
     }
     result += '\n';
@@ -93,14 +104,14 @@ function getFlowDisplayName(flowType: string): string {
     password: 'Resource Owner Password Flow',
     clientCredentials: 'Client Credentials Flow',
   };
-  return flowNames[flowType] || flowType;
+  return flowNames[flowType] ?? flowType;
 }
 
 export function generateAuthOverview(spec: IR): NavItem {
   let markdown = `# Authentication\n\n`;
 
   const securitySchemes = spec.components.securitySchemes;
-  const globalSecurity = spec.security || [];
+  const globalSecurity = spec.security ?? [];
 
   const authMethodCount = Object.keys(securitySchemes).length;
   if (!authMethodCount && !globalSecurity.length) {
@@ -117,16 +128,17 @@ export function generateAuthOverview(spec: IR): NavItem {
         markdown += `### ${name}\n\n`;
       }
 
-      const description =
-        schemeObj.description || getSecuritySchemeDescription(schemeObj);
+      const description = isBlank(schemeObj.description)
+        ? getSecuritySchemeDescription(schemeObj)
+        : schemeObj.description;
       markdown += `${description}\n\n`;
 
       if (schemeObj.type === 'apiKey') {
         markdown += `**Details:**\n`;
-        markdown += `- Parameter Name: \`${schemeObj.name}\`\n`;
+        markdown += `- Parameter Name: \`${String(schemeObj.name)}\`\n`;
         markdown += `- Location: ${schemeObj.in === 'header' ? 'HTTP Header' : schemeObj.in === 'query' ? 'Query Parameter' : 'Cookie'}\n\n`;
       } else if (schemeObj.type === 'http') {
-        if (schemeObj.bearerFormat) {
+        if (!isBlank(schemeObj.bearerFormat)) {
           markdown += `- Token Format: \`${schemeObj.bearerFormat}\`\n`;
         }
         markdown += '\n';
@@ -135,7 +147,7 @@ export function generateAuthOverview(spec: IR): NavItem {
         markdown += formatOAuth2Flows(schemeObj.flows);
       } else if (schemeObj.type === 'openIdConnect') {
         markdown += `**Details:**\n`;
-        markdown += `- Discovery URL: \`${schemeObj.openIdConnectUrl}\`\n\n`;
+        markdown += `- Discovery URL: \`${String(schemeObj.openIdConnectUrl)}\`\n\n`;
       }
     }
   }

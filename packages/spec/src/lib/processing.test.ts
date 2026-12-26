@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
+import { valueAtPointer } from '@sdk-it/core';
 import {
   type DocumentPlugin,
   enrichExamples,
@@ -228,10 +229,10 @@ test('the default pipeline normalizes operations, responses, and schema order', 
   assert.deepStrictEqual(
     {
       operationId: operation.operationId,
-      parameterNames: operation.parameters?.map((parameter) =>
+      parameterNames: operation.parameters.map((parameter) =>
         '$ref' in parameter ? parameter.$ref : parameter.name,
       ),
-      hasSuccessResponse: '200' in (operation.responses ?? {}),
+      hasSuccessResponse: '200' in operation.responses,
       schemas: Object.keys(spec.components.schemas),
       userProperties: Object.keys(
         'properties' in user ? (user.properties ?? {}) : {},
@@ -281,7 +282,7 @@ test('operation IDs are generated, identifier-safe, and unique', async () => {
   ]);
   assert.ok(
     operationIds.every(
-      (id) => typeof id === 'string' && /^[A-Za-z][A-Za-z0-9]*$/.test(id),
+      (id) => typeof id === 'string' && /^[a-z][a-z0-9]*$/i.test(id),
     ),
   );
 });
@@ -376,8 +377,8 @@ test('example enrichment preserves authored examples and rejects invalid generat
     },
     plugins: [
       enrichExamples({
-        async generate({ statusCode }) {
-          assert.ok(statusCode);
+        async generate({ statusCode = '' }) {
+          assert.notEqual(statusCode, '');
           generatedFor.push(statusCode);
           return statusCode === '201' ? { id: 'generated' } : { id: 42 };
         },
@@ -397,9 +398,13 @@ test('example enrichment preserves authored examples and rejects invalid generat
   assert.ok(post?.responses);
   const responses = post.responses;
   const example = (statusCode: string) => {
-    const response = responses[statusCode];
-    assert.ok(response && !('$ref' in response));
-    return response.content?.['application/json'].example;
+    const media = valueAtPointer(responses, [
+      statusCode,
+      'content',
+      'application/json',
+    ]);
+    assert.notEqual(media, undefined, `${statusCode} has no JSON content`);
+    return valueAtPointer(media, ['example']);
   };
 
   assert.deepStrictEqual(generatedFor, ['201', '202']);

@@ -1,19 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { followRef, isRef, valueAtPointer } from '@sdk-it/core';
 import {
   type ProcessingDocument,
   normalizeRequestBodies,
   processDocument,
 } from '@sdk-it/spec';
 
-function schemaForRef(spec: ProcessingDocument, ref: string | undefined) {
-  assert.ok(ref);
-  const name = ref.split('/').at(-1);
-  assert.ok(name);
-  const schema = spec.components.schemas[name];
-  assert.ok(schema && !('$ref' in schema));
-  return schema;
+function parameterNames(spec: ProcessingDocument, ref: string) {
+  const parameters = valueAtPointer(followRef(spec, ref), ['x-properties']);
+  return Object.keys(parameters ?? {});
 }
 
 test('request body media types receive independent component schemas', async () => {
@@ -51,16 +48,17 @@ test('request body media types receive independent component schemas', async () 
   });
 
   const content = spec.paths['/documents']?.post?.requestBody;
-  assert.ok(content && !('$ref' in content));
+  assert.ok(content);
+  assert.ok(!('$ref' in content));
   const jsonSchema = content.content['application/json']?.schema;
   const xmlSchema = content.content['application/xml']?.schema;
-  assert.ok(jsonSchema && '$ref' in jsonSchema);
-  assert.ok(xmlSchema && '$ref' in xmlSchema);
+  assert.ok(isRef(jsonSchema));
+  assert.ok(isRef(xmlSchema));
   assert.notStrictEqual(jsonSchema.$ref, xmlSchema.$ref);
-  assert.deepStrictEqual(schemaForRef(spec, jsonSchema.$ref).properties, {
+  assert.deepStrictEqual(followRef(spec, jsonSchema.$ref).properties, {
     jsonValue: { type: 'string' },
   });
-  assert.deepStrictEqual(schemaForRef(spec, xmlSchema.$ref).properties, {
+  assert.deepStrictEqual(followRef(spec, xmlSchema.$ref).properties, {
     xmlValue: { type: 'string' },
   });
 });
@@ -112,12 +110,14 @@ test('referenced request bodies are isolated per operation', async () => {
 
   const firstBody = spec.paths['/first']?.post?.requestBody;
   const secondBody = spec.paths['/second']?.post?.requestBody;
-  assert.ok(firstBody && !('$ref' in firstBody));
-  assert.ok(secondBody && !('$ref' in secondBody));
+  assert.ok(firstBody);
+  assert.ok(!('$ref' in firstBody));
+  assert.ok(secondBody);
+  assert.ok(!('$ref' in secondBody));
   const firstSchema = firstBody.content['application/json']?.schema;
   const secondSchema = secondBody.content['application/json']?.schema;
-  assert.ok(firstSchema && '$ref' in firstSchema);
-  assert.ok(secondSchema && '$ref' in secondSchema);
+  assert.ok(isRef(firstSchema));
+  assert.ok(isRef(secondSchema));
 
   assert.deepStrictEqual(spec.components.requestBodies?.SharedBody, {
     content: {
@@ -129,14 +129,8 @@ test('referenced request bodies are isolated per operation', async () => {
       },
     },
   });
-  assert.deepStrictEqual(
-    Object.keys(schemaForRef(spec, firstSchema.$ref)['x-properties']),
-    ['first'],
-  );
-  assert.deepStrictEqual(
-    Object.keys(schemaForRef(spec, secondSchema.$ref)['x-properties']),
-    ['second'],
-  );
+  assert.deepStrictEqual(parameterNames(spec, firstSchema.$ref), ['first']);
+  assert.deepStrictEqual(parameterNames(spec, secondSchema.$ref), ['second']);
 });
 
 test('operations without bodies keep security credentials out of input schemas', async () => {
@@ -180,10 +174,11 @@ test('operations without bodies keep security credentials out of input schemas',
   });
 
   const requestBody = spec.paths['/users/{id}']?.post?.requestBody;
-  assert.ok(requestBody && !('$ref' in requestBody));
+  assert.ok(requestBody);
+  assert.ok(!('$ref' in requestBody));
   const schemaRef = requestBody.content['application/empty']?.schema;
-  assert.ok(schemaRef && '$ref' in schemaRef);
-  assert.deepStrictEqual(schemaForRef(spec, schemaRef.$ref), {
+  assert.ok(isRef(schemaRef));
+  assert.deepStrictEqual(followRef(spec, schemaRef.$ref), {
     'x-inputname': 'UpdateUser',
     'x-requestbody': true,
     'x-properties': {

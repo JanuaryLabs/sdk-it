@@ -51,6 +51,45 @@ test('pagination inference uses the actual successful response status', async ()
   });
 });
 
+test('an operation with x-pagination: false keeps it, whatever its parameters look like', async () => {
+  const { spec } = await processSpec({
+    spec: {
+      openapi: '3.1.0',
+      info: { title: 'Pagination', version: '1.0.0' },
+      paths: {
+        '/users': {
+          get: {
+            'x-pagination': false,
+            parameters: [
+              { in: 'query', name: 'offset', schema: { type: 'integer' } },
+              { in: 'query', name: 'limit', schema: { type: 'integer' } },
+            ],
+            responses: {
+              '200': {
+                description: 'Users',
+                content: {
+                  'application/json': {
+                    schema: {
+                      type: 'object',
+                      properties: {
+                        items: { type: 'array', items: { type: 'string' } },
+                        hasMore: { type: 'boolean' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    irPlugins: [inferPagination()],
+  });
+
+  assert.equal(spec.paths['/users']?.get?.['x-pagination'], false);
+});
+
 test("a paging parameter's spec default becomes the pagination start", async () => {
   const { spec } = await processSpec({
     spec: {
@@ -97,10 +136,7 @@ test("a paging parameter's spec default becomes the pagination start", async () 
 
   const pagination = spec.paths['/datacenters']?.get?.['x-pagination'];
   assert.equal(pagination?.type, 'page');
-  assert.equal(
-    pagination && 'start' in pagination ? pagination.start : undefined,
-    1,
-  );
+  assert.equal('start' in pagination ? pagination.start : undefined, 1);
 });
 
 test("a JSON body offset's spec default becomes the pagination start", async () => {
@@ -150,8 +186,5 @@ test("a JSON body offset's spec default becomes the pagination start", async () 
 
   const pagination = spec.paths['/listFiles']?.post?.['x-pagination'];
   assert.equal(pagination?.type, 'offset');
-  assert.equal(
-    pagination && 'start' in pagination ? pagination.start : undefined,
-    0,
-  );
+  assert.equal('start' in pagination ? pagination.start : undefined, 0);
 });

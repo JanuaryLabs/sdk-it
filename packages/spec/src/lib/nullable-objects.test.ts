@@ -61,14 +61,11 @@ void test.each(
           },
         });
         assert.ok(ir.components.schemas.Payload);
-        const payload = resolveRef<SchemaObject>(
-          ir,
-          ir.components.schemas.Payload,
-        );
+        const payload = resolveRef(ir, ir.components.schemas.Payload);
         assert.deepEqual(payload.required, ['requiredRecord']);
         assert.ok(payload.properties);
         for (const field of Object.values(payload.properties)) {
-          const resolved = resolveRef<SchemaObject>(ir, field);
+          const resolved = resolveRef(ir, field);
           const record =
             shape === 'array item'
               ? resolved.items
@@ -76,7 +73,7 @@ void test.each(
                 ? resolved.properties?.child
                 : resolved;
           assert.ok(record);
-          const normalized = resolveRef<SchemaObject>(ir, record);
+          const normalized = resolveRef(ir, record);
           assert.deepEqual(normalized.type, details.type);
           assert.deepEqual(normalized.required, ['id']);
           assert.partialDeepStrictEqual(normalized.properties, {

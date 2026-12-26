@@ -41,22 +41,23 @@ const pet: SchemaObject = {
 };
 
 function members(schema: SchemaObject | ReferenceObject | undefined) {
-  assert.ok(schema && !('$ref' in schema), JSON.stringify(schema));
+  assert.ok(schema, 'no schema');
+  assert.ok(!('$ref' in schema), JSON.stringify(schema));
   return [...(schema.anyOf ?? []), ...(schema.oneOf ?? [])];
 }
 
 /** A member's $ref, const or type: what it says the value is. */
-function label(member: SchemaObject | ReferenceObject) {
+function label(member: SchemaObject | ReferenceObject): unknown {
   return '$ref' in member ? member.$ref : (member.const ?? member.type);
 }
 
-function types(schema: SchemaObject | ReferenceObject | undefined) {
+function types(schema: SchemaObject | ReferenceObject | undefined): unknown[] {
   return members(schema)
     .flatMap((member) =>
       '$ref' in member ? [] : [member.type, ...members(member).map(label)],
     )
     .filter((type) => type !== undefined)
-    .sort();
+    .sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
 }
 
 void test('toIR keeps a union of null and a branch that cannot hold null, and folds null into a typed branch', async () => {
@@ -78,7 +79,8 @@ void test('toIR keeps a union of null and a branch that cannot hold null, and fo
 
   // Assert
   const normalized = ir.components.schemas.Flag;
-  assert.ok(normalized && !('$ref' in normalized), 'Flag');
+  assert.ok(normalized, 'Flag');
+  assert.ok(!('$ref' in normalized), 'Flag');
   const properties = normalized.properties ?? {};
   for (const name of ['maybe', 'exclusive', 'mixed']) {
     assert.deepEqual(

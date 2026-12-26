@@ -115,30 +115,22 @@ export function generateErrorsOverview(spec: IR): NavItem {
 
   // First, collect all error schemas from operations
   forEachOperation(spec, (entry, operation) => {
-    if (operation.responses) {
-      for (const [statusCode, response] of Object.entries(
-        operation.responses,
-      )) {
-        if (isErrorStatusCode(statusCode)) {
-          const content = response.content;
-          if (content?.['application/json']?.schema) {
-            const key = `${statusCode}`;
-            if (errorSchemas.has(key)) {
-              const existing = errorSchemas.get(key);
-              if (
-                existing &&
-                !existing.operations.includes(operation.operationId)
-              ) {
-                existing.operations.push(operation.operationId);
-              }
-            } else {
-              errorSchemas.set(key, {
-                statusCode,
-                description: response.description,
-                schema: content['application/json'].schema,
-                operations: [operation.operationId],
-              });
+    for (const [statusCode, response] of Object.entries(operation.responses)) {
+      if (isErrorStatusCode(statusCode)) {
+        const schema = response.content['application/json']?.schema;
+        if (schema) {
+          const existing = errorSchemas.get(statusCode);
+          if (existing) {
+            if (!existing.operations.includes(operation.operationId)) {
+              existing.operations.push(operation.operationId);
             }
+          } else {
+            errorSchemas.set(statusCode, {
+              statusCode,
+              description: response.description,
+              schema,
+              operations: [operation.operationId],
+            });
           }
         }
       }
@@ -162,14 +154,12 @@ export function generateErrorsOverview(spec: IR): NavItem {
       );
       const description =
         error.description || getStatusDescription(error.statusCode);
-      if (description) {
+      if (description !== undefined) {
         markdown.push(description);
       }
 
-      if (error.schema) {
-        markdown.push(`**Response Schema:**`);
-        markdown.push(formatSchemaForDisplay(spec, error.schema));
-      }
+      markdown.push(`**Response Schema:**`);
+      markdown.push(formatSchemaForDisplay(spec, error.schema));
     }
   }
 

@@ -48,7 +48,7 @@ test('normalized paths keep source path parameters scoped to their operations', 
     ['userId'],
   );
   assert.deepStrictEqual(
-    pathItem?.post?.parameters?.map((parameter) =>
+    pathItem.post?.parameters?.map((parameter) =>
       '$ref' in parameter ? parameter.$ref : parameter.name,
     ),
     ['x-write-token'],
@@ -82,12 +82,12 @@ test('path normalization resolves path item references and preserves metadata', 
 
   const pathItem = spec.paths['/users/{userId}'];
   assert.strictEqual(pathItem?.summary, 'Local summary');
-  assert.strictEqual(pathItem?.description, 'Referenced description');
-  assert.deepStrictEqual(pathItem?.servers, [
+  assert.strictEqual(pathItem.description, 'Referenced description');
+  assert.deepStrictEqual(pathItem.servers, [
     { url: 'https://api.example.com' },
   ]);
-  assert.strictEqual(pathItem?.get?.operationId, 'getUser');
-  assert.strictEqual(pathItem?.$ref, undefined);
+  assert.strictEqual(pathItem.get?.operationId, 'getUser');
+  assert.strictEqual(pathItem.$ref, undefined);
 });
 
 test('path normalization rejects operations that collapse onto the same method', async () => {

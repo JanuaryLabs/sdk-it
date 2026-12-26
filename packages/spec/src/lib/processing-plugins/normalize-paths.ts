@@ -3,6 +3,7 @@ import type { PathItemObject, PathsObject } from 'openapi3-ts/oas31';
 import { methods } from '@sdk-it/core/paths.js';
 import { followRef } from '@sdk-it/core/ref.js';
 
+import { isBlank } from '../json.ts';
 import type { DocumentPlugin } from '../processing.ts';
 
 export function normalizePaths(): DocumentPlugin {
@@ -14,12 +15,12 @@ export function normalizePaths(): DocumentPlugin {
       for (const [path, pathItem] of Object.entries(spec.paths)) {
         const normalizedPath = path.replace(/:([^/]+)/g, '{$1}');
         const target = (paths[normalizedPath] ??= {});
-        const source = pathItem.$ref
-          ? {
+        const source = isBlank(pathItem.$ref)
+          ? pathItem
+          : {
               ...followRef<PathItemObject>(spec, pathItem.$ref),
               ...pathItem,
-            }
-          : pathItem;
+            };
         delete source.$ref;
         Object.assign(
           target,
@@ -36,7 +37,7 @@ export function normalizePaths(): DocumentPlugin {
           if (operation) {
             const operationKey = `${normalizedPath}:${method}`;
             const previousPath = operationSources.get(operationKey);
-            if (previousPath) {
+            if (previousPath !== undefined) {
               const message = `Both ${previousPath} and ${path} define ${method.toUpperCase()} after path normalization`;
               report({
                 severity: 'error',

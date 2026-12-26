@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { SchemaObject } from 'openapi3-ts/oas31';
 
-import { isRef } from '@sdk-it/core';
+import { valueAtPointer } from '@sdk-it/core';
 import { normalizeSchemas, processSpec } from '@sdk-it/spec';
 
 test('schema normalization preserves the established recursive IR repairs', async () => {
@@ -65,15 +66,31 @@ test('schema normalization preserves the established recursive IR repairs', asyn
     type: ['string', 'null'],
   });
 
-  const dictionary = spec.components.schemas.Dictionary;
-  assert.ok(
-    dictionary &&
-      !isRef(dictionary) &&
-      typeof dictionary.additionalProperties === 'object' &&
-      !('$ref' in dictionary.additionalProperties),
+  assert.deepStrictEqual(
+    valueAtPointer(spec.components.schemas.Dictionary, [
+      'additionalProperties',
+      'properties',
+    ]),
+    { status: { type: 'string', const: 'ready' } },
   );
-  assert.deepStrictEqual(dictionary.additionalProperties.properties, {
-    status: { type: 'string', const: 'ready' },
+});
+
+test('schema normalization keeps a boolean schema, such as items: true', async () => {
+  const list: SchemaObject = { type: 'array' };
+  Reflect.set(list, 'items', true);
+
+  const { spec } = await processSpec({
+    spec: {
+      openapi: '3.1.0',
+      info: { title: 'Schemas', version: '1.0.0' },
+      components: { schemas: { List: list } },
+      paths: {},
+    },
+    irPlugins: [normalizeSchemas()],
+  });
+
+  assert.deepStrictEqual(spec.components.schemas, {
+    List: { type: 'array', items: true },
   });
 });
 

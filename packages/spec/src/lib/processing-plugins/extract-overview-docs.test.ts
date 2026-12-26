@@ -26,6 +26,23 @@ function pages(spec: IR) {
   return spec['x-docs'].flatMap((category) => category.items);
 }
 
+test('a description with nothing behind it, which YAML reads as null, stays out of the overview', async () => {
+  const { spec } = await processSpec({
+    spec: acmeSpec({
+      info: { title: 'Acme API', version: '2.0.0', description: null },
+      servers: [{ url: 'https://api.acme.dev', description: null }],
+    }),
+    irPlugins: [extractOverviewDocsPlugin()],
+  });
+
+  const [overview] = pages(spec);
+  assert.match(
+    overview?.content ?? '',
+    /^# Acme API\n\n\*\*Version:\*\* 2\.0\.0\n\n/,
+  );
+  assert.doesNotMatch(overview?.content ?? '', /null/);
+});
+
 test('generates overview, authorization, and errors pages whose urls agree with their ids', async () => {
   const { spec, diagnostics } = await processSpec({
     spec: acmeSpec(),
@@ -81,14 +98,14 @@ test('an authored x-docs entry seeds the generated page it matches', async () =>
   );
   const [overview, authorization] = items;
   assert.equal(overview?.title, 'Getting started');
-  assert.equal(overview?.description, 'Start here.');
-  assert.equal(overview?.url, '/');
+  assert.equal(overview.description, 'Start here.');
+  assert.equal(overview.url, '/');
   assert.match(
-    overview?.content ?? '',
+    overview.content ?? '',
     /^# Getting started\n\nStart here\.\n\nAcme lets you ship\./,
   );
-  assert.doesNotMatch(overview?.content ?? '', /# Acme API/);
-  assert.match(overview?.content ?? '', /https:\/\/api\.acme\.dev/);
+  assert.doesNotMatch(overview.content ?? '', /# Acme API/);
+  assert.match(overview.content ?? '', /https:\/\/api\.acme\.dev/);
   assert.match(
     authorization?.content ?? '',
     /^# Authorization\n\nKeys live in the dashboard\.\n\nThis API does not require authentication\./,
@@ -119,7 +136,7 @@ test('an authored x-docs entry without a generated match becomes its own page', 
     ],
   );
   assert.equal(items[3]?.title, 'Rate Limits & Quotas');
-  assert.equal(items[3]?.content, '100 requests per minute.');
+  assert.equal(items[3].content, '100 requests per minute.');
   assert.equal(items[4]?.content, 'What changed and when.');
   assert.match(items[0]?.content ?? '', /^# Acme API/);
   assert.deepEqual(diagnostics, []);

@@ -39,8 +39,9 @@ async function irOf(schemas: Record<string, SchemaObject>) {
 }
 
 function payloadOf(ir: Awaited<ReturnType<typeof irOf>>) {
-  const payload = ir.components?.schemas?.['Payload'];
-  assert.ok(payload && !('$ref' in payload), 'Payload is not a schema');
+  const payload = ir.components.schemas['Payload'];
+  assert.ok(payload, 'Payload is not a schema');
+  assert.ok(!('$ref' in payload), 'Payload is not a schema');
   return payload;
 }
 
@@ -188,12 +189,10 @@ describe('annotationsOf', () => {
 
     const annotations = annotationsOf(propertyOf(ir, 'status'), ir);
 
-    assert.deepEqual(annotations.examples.toSorted(), [
-      'archived',
-      'closed',
-      'draft',
-      'open',
-    ]);
+    assert.deepEqual(
+      annotations.examples.toSorted((a, b) => (String(a) < String(b) ? -1 : 1)),
+      ['archived', 'closed', 'draft', 'open'],
+    );
   });
 
   it('keeps a null default apart from no default', async () => {

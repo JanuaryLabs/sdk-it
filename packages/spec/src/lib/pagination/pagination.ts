@@ -7,6 +7,7 @@ import type {
 import { followRef, isRef } from '@sdk-it/core/ref.js';
 
 import { isSuccessStatusCode } from '../is.ts';
+import { isBlank } from '../json.ts';
 import type {
   IR,
   OperationPagination,
@@ -20,7 +21,10 @@ export function toPagination(
   tunedOperation: TunedOperationObject,
 ): OperationPagination | undefined {
   const configured = tunedOperation['x-pagination'];
-  if (configured && (configured.type !== 'cursor' || configured.nextCursor)) {
+  if (
+    configured &&
+    (configured.type !== 'cursor' || !isBlank(configured.nextCursor))
+  ) {
     return configured;
   }
   const successResponse = Object.entries(tunedOperation.responses).find(
@@ -33,17 +37,16 @@ export function toPagination(
   const schema = successResponse
     ? getResponseContentSchema(spec, successResponse[1], 'application/json')
     : undefined;
-  const body = tunedOperation.requestBody
-    ? getRequestContentSchema(
-        spec,
-        tunedOperation.requestBody,
-        'application/json',
-      )
-    : undefined;
+  const body = getRequestContentSchema(
+    spec,
+    tunedOperation.requestBody,
+    'application/json',
+  );
   const pagination =
     configured ?? guessPagination(tunedOperation, body, schema);
+  // An author can write `x-pagination: false`, which turns the guess off too.
   if (
-    pagination &&
+    !isBlank(pagination) &&
     pagination.type !== 'none' &&
     schema &&
     statusCode !== undefined
@@ -53,7 +56,7 @@ export function toPagination(
       return {
         ...pagination,
         statusCode,
-        ...(nextCursor ? { nextCursor } : {}),
+        ...(nextCursor === undefined ? {} : { nextCursor }),
       };
     }
     const start = startOf(
@@ -83,9 +86,7 @@ function startOf(
   const schema =
     operation.parameters.find((parameter) => parameter.name === name)?.schema ??
     body?.properties?.[name];
-  const resolved = isRef(schema)
-    ? followRef<SchemaObject>(spec, schema.$ref)
-    : schema;
+  const resolved = isRef(schema) ? followRef(spec, schema.$ref) : schema;
   return typeof resolved?.default === 'number' ? resolved.default : undefined;
 }
 
@@ -94,18 +95,13 @@ function getResponseContentSchema(
   response: ResponseObject,
   type: string,
 ) {
-  if (!response) {
-    return undefined;
-  }
   const content = response.content;
   if (!content) {
     return undefined;
   }
   for (const [contentType, { schema }] of Object.entries(content)) {
     if (contentType.toLowerCase() === type.toLowerCase()) {
-      return isRef(schema)
-        ? followRef<SchemaObject>(spec, schema.$ref)
-        : schema;
+      return isRef(schema) ? followRef(spec, schema.$ref) : schema;
     }
   }
   return undefined;
@@ -116,15 +112,9 @@ function getRequestContentSchema(
   requestBody: RequestBodyObject,
   type: string,
 ) {
-  const content = requestBody.content;
-  if (!content) {
-    return undefined;
-  }
-  for (const [contentType, { schema }] of Object.entries(content)) {
+  for (const [contentType, { schema }] of Object.entries(requestBody.content)) {
     if (contentType.toLowerCase() === type.toLowerCase()) {
-      return isRef(schema)
-        ? followRef<SchemaObject>(spec, schema.$ref)
-        : schema;
+      return isRef(schema) ? followRef(spec, schema.$ref) : schema;
     }
   }
   return undefined;

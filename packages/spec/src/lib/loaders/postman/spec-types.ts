@@ -37,7 +37,7 @@ export type Items = Item | Folder;
  */
 interface VariableCommon {
   /** The value that a variable holds in this collection. */
-  value?: any;
+  value?: unknown;
   /** A variable may have multiple types. */
   type?: 'string' | 'boolean' | 'any' | 'number';
   /** Variable name */
@@ -328,25 +328,8 @@ export interface PostmanRequest {
   auth?: null | Auth;
   proxy?: ProxyConfig;
   certificate?: Certificate;
-  method?:
-    | (
-        | 'GET'
-        | 'PUT'
-        | 'POST'
-        | 'PATCH'
-        | 'DELETE'
-        | 'COPY'
-        | 'HEAD'
-        | 'OPTIONS'
-        | 'LINK'
-        | 'UNLINK'
-        | 'PURGE'
-        | 'LOCK'
-        | 'UNLOCK'
-        | 'PROPFIND'
-        | 'VIEW'
-      )
-    | string;
+  /** An HTTP method, or the name of a custom one. */
+  method?: string;
   description?: Description;
   header?: HeaderList | string;
   body?: RequestBody | null;
@@ -393,7 +376,6 @@ export interface Auth {
     | 'digest'
     | 'edgegrid'
     | 'hawk'
-    | 'noauth'
     | 'noauth'
     | 'oauth1'
     | 'oauth2'

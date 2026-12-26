@@ -1,20 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ResponseObject } from 'openapi3-ts/oas31';
+import type { ReferenceObject, ResponseObject } from 'openapi3-ts/oas31';
 
-import {
-  type ProcessingDocument,
-  normalizeResponses,
-  processDocument,
-} from '@sdk-it/spec';
+import { followRef, isRef } from '@sdk-it/core';
+import { normalizeResponses, processDocument } from '@sdk-it/spec';
 
-function schemaForRef(spec: ProcessingDocument, ref: string | undefined) {
-  assert.ok(ref);
-  const name = ref.split('/').at(-1);
-  assert.ok(name);
-  const schema = spec.components.schemas[name];
-  assert.ok(schema && !('$ref' in schema));
-  return schema;
+function responseAt(
+  responses: Record<string, ResponseObject | ReferenceObject> | undefined,
+  status: string,
+) {
+  const response = responses?.[status];
+  assert.ok(response);
+  assert.ok(!isRef(response));
+  return response;
 }
 
 test('response media types receive independent component schemas', async () => {
@@ -47,17 +45,16 @@ test('response media types receive independent component schemas', async () => {
     plugins: [normalizeResponses()],
   });
 
-  const response: ResponseObject =
-    spec.paths['/events']?.get?.responses?.['200'];
+  const response = responseAt(spec.paths['/events']?.get?.responses, '200');
   const jsonSchema = response.content?.['application/json']?.schema;
   const eventSchema = response.content?.['text/event-stream']?.schema;
-  assert.ok(jsonSchema && '$ref' in jsonSchema);
-  assert.ok(eventSchema && '$ref' in eventSchema);
+  assert.ok(isRef(jsonSchema));
+  assert.ok(isRef(eventSchema));
   assert.notStrictEqual(jsonSchema.$ref, eventSchema.$ref);
-  assert.deepStrictEqual(schemaForRef(spec, jsonSchema.$ref).properties, {
+  assert.deepStrictEqual(followRef(spec, jsonSchema.$ref).properties, {
     items: { type: 'array', items: {} },
   });
-  assert.deepStrictEqual(schemaForRef(spec, eventSchema.$ref).type, 'string');
+  assert.strictEqual(followRef(spec, eventSchema.$ref).type, 'string');
   assert.strictEqual(response['x-body'], 'json');
 });
 
@@ -117,11 +114,10 @@ test('flattenErrorResponses normalizes error payloads through the plugin options
     plugins: [normalizeResponses()],
   });
 
-  const response: ResponseObject =
-    spec.paths['/jobs']?.post?.responses?.['400'];
+  const response = responseAt(spec.paths['/jobs']?.post?.responses, '400');
   const schemaRef = response.content?.['application/json']?.schema;
-  assert.ok(schemaRef && '$ref' in schemaRef);
-  assert.deepStrictEqual(schemaForRef(spec, schemaRef.$ref), {
+  assert.ok(isRef(schemaRef));
+  assert.deepStrictEqual(followRef(spec, schemaRef.$ref), {
     type: 'object',
     properties: { message: { type: 'string' } },
     'x-responsebody': true,

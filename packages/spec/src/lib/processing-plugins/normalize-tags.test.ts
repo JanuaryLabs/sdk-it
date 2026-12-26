@@ -86,8 +86,8 @@ test('an operation with no tag gets a definition for the group it is placed in',
     },
   });
 
-  const [group] = ir.paths['/health']?.get?.tags ?? [];
-  assert.ok(group);
+  const [group = ''] = ir.paths['/health']?.get?.tags ?? [];
+  assert.notEqual(group, '');
   assert.deepStrictEqual(ir.tags, [{ name: group }]);
 });
 
@@ -134,7 +134,7 @@ test("the sidebar lists a spaced tag's operations under its authored name", asyn
   const [profiles] = api?.items ?? [];
   assert.equal(profiles?.title, 'User Profiles');
   assert.deepStrictEqual(
-    profiles?.items?.map((item) => item.title),
+    profiles.items?.map((item) => item.title),
     ['List profiles'],
   );
 });
@@ -299,5 +299,5 @@ test("the sidebar puts a grandchild in its top-most ancestor's section, a tag wh
     (category) => category.category === 'Root section',
   );
   assert.equal(root?.id, 'root');
-  assert.equal(root?.description, 'Root pages');
+  assert.equal(root.description, 'Root pages');
 });

@@ -58,9 +58,9 @@ export const pronouns = {
 /**
  * Get the appropriate text based on count (singular/plural)
  */
-export function getTextByCount<T extends Record<'singular' | 'plural', string>>(
+export function getTextByCount(
   count: number,
-  textOptions: T,
+  textOptions: Record<'singular' | 'plural', string>,
 ): string {
   return count === 1 ? textOptions.singular : textOptions.plural;
 }

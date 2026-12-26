@@ -62,7 +62,7 @@ test('materializes effective operation security without losing AND, OR, or anony
     Object.fromEntries(
       Object.entries(spec.paths).map(([path, item]) => [
         path,
-        item?.get?.security,
+        item.get?.security,
       ]),
     ),
     {
