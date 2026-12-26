@@ -59,18 +59,13 @@ app.get('/tickets/current', validate(() => ({})), (c) => {
 `;
 }
 
-function filesOf(variant: { 'route.ts': string; [file: string]: string }) {
-  const { 'route.ts': head, ...rest } = variant;
-  return { 'route.ts': route(head), ...rest };
-}
-
 describe('a Date field inside a named response type', () => {
   void test.each(Object.entries(variants), ([name, variant]) =>
     test(`generated client types createdAt as string (${name})`, async () => {
-      await using workspace = await analysisWorkspace(
-        'date-in-interface-',
-        filesOf(variant),
-      );
+      await using workspace = await analysisWorkspace('date-in-interface-', {
+        ...variant,
+        'route.ts': route(variant['route.ts']),
+      });
       using project = openAnalysisProject(workspace.tsconfig);
       const spec = await analyze(project, { responseAnalyzer });
       const output = join(workspace.path, 'client');

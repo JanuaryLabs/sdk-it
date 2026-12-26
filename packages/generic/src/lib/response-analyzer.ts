@@ -114,7 +114,7 @@ class ProblemDetailsResponder implements ErrorResponder {
     const { status } = properties;
     if (status === undefined) {
       throw new Error(
-        `ProblemDetailsException ${problem.getText()} sets no status, so its response has no status code. Give the problem details a status, such as status: 404.\n  at ${nodeLocation(thrown) ?? thrown.getSourceFile().fileName}`,
+        `ProblemDetailsException ${problem.getText()} sets no status, so its response has no status code. Give the problem details a status, such as status: 404.\n  at ${nodeLocation(thrown)}`,
       );
     }
     return [

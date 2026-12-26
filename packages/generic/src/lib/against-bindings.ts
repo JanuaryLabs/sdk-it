@@ -166,7 +166,7 @@ export class AgainstBindings {
         return;
       }
       throw new Error(
-        `${context.operation} input ${context.input}: against reads ${node.text}, which is neither z nor a namespace it is given. ${againstRule}\n  at ${nodeLocation(node) ?? fileName}`,
+        `${context.operation} input ${context.input}: against reads ${node.text}, which is neither z nor a namespace it is given. ${againstRule}\n  at ${nodeLocation(node)}`,
       );
     };
     const collect = (node: Node): void => {
@@ -218,7 +218,7 @@ export class AgainstBindings {
       } catch (error) {
         const fileName = declaration.getSourceFile().fileName;
         throw new UnloadedImportError(
-          `${fileName} imports ${imported} from '${from}', which an against reads, but it does not load: ${(Error.isError(error) ? error.message : String(error)).split('\n')[0]}${typeScriptReports(program, declaration, module)}`,
+          `${fileName} imports ${imported} from '${from}', which an against reads, but it does not load: ${(Error.isError(error) ? error.message : String(error)).replace(/\n.*/s, '')}${typeScriptReports(program, declaration, module)}`,
           binding,
           error,
         );

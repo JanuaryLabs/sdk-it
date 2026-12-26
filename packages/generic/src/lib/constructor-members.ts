@@ -57,13 +57,43 @@ import {
 } from '@sdk-it/core/thrown.js';
 
 /** A function called with arguments: the parameters an expression in its body may read. */
-interface Frame {
+class Frame {
   readonly declaration: SignatureDeclaration;
   readonly arguments: readonly Expression[];
   /** The construction or call the arguments are written in. */
   readonly call: Node;
   /** The frame the arguments are read in. */
   readonly parent: Frame | undefined;
+
+  constructor(
+    declaration: SignatureDeclaration,
+    args: readonly Expression[],
+    call: Node,
+    parent: Frame | undefined,
+  ) {
+    this.declaration = declaration;
+    this.arguments = args;
+    this.call = call;
+    this.parent = parent;
+  }
+
+  /** The parameter `expression` names, when it names one of this function. */
+  parameter(
+    expression: Expression,
+    checker: Checker,
+  ): ParameterDeclaration | undefined {
+    if (!isIdentifier(expression)) {
+      return undefined;
+    }
+    // The name of `{ message }` is the property; its value is the variable.
+    const symbol = isShorthandPropertyAssignment(expression.parent)
+      ? checker.getShorthandAssignmentValueSymbol(expression.parent)
+      : checker.getSymbolAtLocation(expression);
+    const declaration = symbol?.valueDeclaration?.resolve();
+    return this.declaration.parameters.find(
+      (parameter) => parameter === declaration,
+    );
+  }
 }
 
 /** An expression a member is bound to, with the frame whose parameters it may read. */
@@ -194,12 +224,10 @@ class ConstructionReading {
     ) {
       return undefined;
     }
-    return this.constructed(construction, {
-      declaration,
-      arguments: call.arguments,
-      call,
-      parent: undefined,
-    });
+    return this.constructed(
+      construction,
+      new Frame(declaration, call.arguments, call, undefined),
+    );
   }
 
   /**
@@ -229,15 +257,11 @@ class ConstructionReading {
       (member): member is ConstructorDeclaration =>
         isConstructorDeclaration(member) && !!member.body,
     );
-    const own: Frame | undefined = constructor && {
-      declaration: constructor,
-      arguments: args,
-      call: construction,
-      parent: frame,
-    };
+    const own =
+      constructor && new Frame(constructor, args, construction, frame);
     // An implicit constructor passes its arguments to `super(...args)`.
     const superCall = own
-      ? constructor?.body?.statements
+      ? constructor.body?.statements
           .filter(isExpressionStatement)
           .map(({ expression }) => expression)
           .find(isSuperCall)
@@ -379,7 +403,7 @@ class ConstructionReading {
     const receiver = isPropertyAccessExpression(read)
       ? skipOuterExpressions(read.expression, OuterExpressionKinds.Parentheses)
       : read;
-    return this.#parameterOf(receiver, frame) !== undefined;
+    return frame.parameter(receiver, this.#checker) !== undefined;
   }
 
   /** What `expression`, written in `scope`, is, through each parameter it reads in `frame`. */
@@ -395,14 +419,14 @@ class ConstructionReading {
     if (!frame) {
       return { expression: read, scope, frame };
     }
-    const parameter = this.#parameterOf(read, frame);
+    const parameter = frame.parameter(read, this.#checker);
     if (parameter) {
       return this.#argument(parameter, frame);
     }
     if (isPropertyAccessExpression(read)) {
-      const receiver = this.#parameterOf(
+      const receiver = frame.parameter(
         skipOuterExpressions(read.expression, OuterExpressionKinds.Parentheses),
-        frame,
+        this.#checker,
       );
       if (receiver) {
         const object = this.#argument(receiver, frame);
@@ -455,23 +479,6 @@ class ConstructionReading {
       }
     }
     return undefined;
-  }
-
-  #parameterOf(
-    expression: Expression,
-    frame: Frame,
-  ): ParameterDeclaration | undefined {
-    if (!isIdentifier(expression)) {
-      return undefined;
-    }
-    // The name of `{ message }` is the property; its value is the variable.
-    const symbol = isShorthandPropertyAssignment(expression.parent)
-      ? this.#checker.getShorthandAssignmentValueSymbol(expression.parent)
-      : this.#checker.getSymbolAtLocation(expression);
-    const declaration = symbol?.valueDeclaration?.resolve();
-    return frame.declaration.parameters.find(
-      (parameter) => parameter === declaration,
-    );
   }
 }
 

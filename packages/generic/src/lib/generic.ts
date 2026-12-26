@@ -188,7 +188,7 @@ function middlewareSecurity(
     security.matched.add(rule);
     if (rule.values && !call) {
       throw new TypeError(
-        `Security middleware ${rule.middleware.import} must be called so argument ${rule.values.argument} can be read\n  at ${nodeLocation(arg) ?? 'unknown'}`,
+        `Security middleware ${rule.middleware.import} must be called so argument ${rule.values.argument} can be read\n  at ${nodeLocation(arg)}`,
       );
     }
     const requirement =
@@ -217,7 +217,7 @@ function securityWithValues(
   const resolved = constantStrings(expression, typeChecker);
   if (!resolved) {
     throw new TypeError(
-      `Could not statically resolve security values at ${nodeLocation(expression) ?? 'unknown'}`,
+      `Could not statically resolve security values at ${nodeLocation(expression)}`,
     );
   }
   if (resolved.length === 0) {
@@ -410,7 +410,7 @@ function returnTokens(node: Node, typeChecker: Checker, value = false) {
       if (!declaration || visited.has(declaration)) {
         continue;
       }
-      if (isFunctionWithBody(declaration) && declaration.body) {
+      if (isFunctionWithBody(declaration)) {
         visited.add(declaration);
         visitor(declaration.body, depth + 1, returned);
       }
@@ -423,35 +423,12 @@ function returnTokens(node: Node, typeChecker: Checker, value = false) {
    * conditional, since any of them may be the thrown value.
    */
   const visitThrown = (thrown: Expression, visited: Set<Node>): void => {
-    let expression = thrown;
-    while (true) {
-      expression = skipOuterExpressions(expression);
-      if (!isIdentifier(expression) && !isPropertyAccessExpression(expression))
-        break;
-      // Structural property types can point at another object's declaration.
-      // Only module namespace imports guarantee the referenced export binding.
-      if (
-        isPropertyAccessExpression(expression) &&
-        !typeChecker
-          .getSymbolAtLocation(expression.expression)
-          ?.declarations.some(isNamespaceImport.Handle)
-      )
-        break;
-      const declaration = resolvedSymbol(
-        expression,
-        typeChecker,
-      )?.valueDeclaration?.resolve();
-      if (
-        !declaration ||
-        visited.has(declaration) ||
-        !isVariableDeclaration(declaration) ||
-        !isVariableDeclarationList(declaration.parent) ||
-        !(declaration.parent.flags & NodeFlags.Const) ||
-        !declaration.initializer
-      )
-        break;
-      visited.add(declaration);
-      expression = declaration.initializer;
+    const expression = skipOuterExpressions(thrown);
+    const initializer = constInitializer(expression, typeChecker);
+    if (initializer && !visited.has(initializer)) {
+      visited.add(initializer);
+      visitThrown(initializer, visited);
+      return;
     }
     if (
       isBinaryExpression(expression) &&
@@ -542,6 +519,38 @@ function returnTokens(node: Node, typeChecker: Checker, value = false) {
   return tokens;
 }
 
+/**
+ * The initializer of the const `expression` names. A property access names one
+ * only on a module namespace import: a structural property type can point at
+ * another object's declaration.
+ */
+function constInitializer(
+  expression: Expression,
+  checker: Checker,
+): Expression | undefined {
+  if (
+    !isIdentifier(expression) &&
+    !(
+      isPropertyAccessExpression(expression) &&
+      checker
+        .getSymbolAtLocation(expression.expression)
+        ?.declarations.some(isNamespaceImport.Handle)
+    )
+  ) {
+    return undefined;
+  }
+  const declaration = resolvedSymbol(
+    expression,
+    checker,
+  )?.valueDeclaration?.resolve();
+  return declaration &&
+    isVariableDeclaration(declaration) &&
+    isVariableDeclarationList(declaration.parent) &&
+    declaration.parent.flags & NodeFlags.Const
+    ? declaration.initializer
+    : undefined;
+}
+
 const logger = debuglog('@sdk-it/generic');
 
 const jsDocsTags = [
@@ -621,34 +630,43 @@ function visit(
   honoMethods: ReadonlySet<TsSymbol>,
   security?: SecurityAnalysis,
 ) {
+  if (!isCall(node)) {
+    moveOn();
+    return;
+  }
+  const [pathArgument, ...others] = node.arguments;
+  const handlerArgument = others.at(-1);
   if (
-    !isCall(node) ||
-    node.arguments.length < 2 ||
+    pathArgument === undefined ||
+    handlerArgument === undefined ||
     !isPropertyAccessExpression(node.expression) ||
     !isIdentifier(node.expression.name) ||
     !isHttpMethod(node.expression.name.text)
   ) {
-    return moveOn();
+    moveOn();
+    return;
   }
   const validate = node.arguments
     .filter(isCall)
     .find((arg) => callsValidate(arg, validators, typeChecker));
   if (!validate || !callsHonoMethod(node, honoMethods, typeChecker)) {
-    return moveOn();
+    moveOn();
+    return;
   }
   const metadata = parseJSDocComment(node.parent);
   // Skip endpoints marked as private access
   if (metadata.access === 'private') {
-    return moveOn();
+    moveOn();
+    return;
   }
   const method = node.expression.name.text;
-  const path = routePath(node, typeChecker);
-  const handler = registeredHandler(node, node.arguments.at(-1), typeChecker);
+  const path = routePath(node, pathArgument, typeChecker);
+  const handler = registeredHandler(node, handlerArgument, typeChecker);
   const operationName =
-    metadata.name ||
-    camelcase(`${method} ${path.replace(/[^a-zA-Z0-9]/g, '')}`);
+    metadata.name || camelcase(`${method} ${path.replace(/[^a-z0-9]/gi, '')}`);
   if (!validate.arguments.length) {
-    return moveOn();
+    moveOn();
+    return;
   }
 
   let selector: Expression | undefined;
@@ -659,15 +677,14 @@ function visit(
   } else {
     selector = validate.arguments[0];
   }
-  if (!selector || !isArrowFunction(selector)) {
-    return moveOn();
-  }
   if (
     !selector ||
+    !isArrowFunction(selector) ||
     !isParenthesizedExpression(selector.body) ||
     !isObjectLiteralExpression(selector.body.expression)
   ) {
-    return moveOn();
+    moveOn();
+    return;
   }
 
   // Collect all middleware declarations for analysis
@@ -738,7 +755,7 @@ function visit(
         continue;
       }
       const items = responseAnalyzer(scope, token);
-      if (middleware.name) {
+      if (middleware.name !== undefined) {
         for (const item of items) {
           item.middlewareName = middleware.name;
         }
@@ -800,12 +817,15 @@ function visit(
  * string literal (a literal, or a const of one). Any other path fails, naming
  * the route, since the route serves requests the document would not name.
  */
-function routePath(route: CallExpression, checker: Checker): string {
-  const [pathNode] = route.arguments;
-  const type = pathNode && checker.getTypeAtLocation(pathNode);
-  if (!type?.isStringLiteralType()) {
+function routePath(
+  route: CallExpression,
+  path: Expression,
+  checker: Checker,
+): string {
+  const type = checker.getTypeAtLocation(path);
+  if (!type.isStringLiteralType()) {
     throw new Error(
-      `${route.expression.getText()} at ${nodeLocation(route)} registers the path ${pathNode?.getText()}${type ? `, whose type is ${checker.typeToString(type)}` : ''}, not one string literal, so the document cannot name the route. Write the path as a string literal, or a const whose type is one (\`as const\`).`,
+      `${route.expression.getText()} at ${nodeLocation(route)} registers the path ${path.getText()}, whose type is ${checker.typeToString(type)}, not one string literal, so the document cannot name the route. Write the path as a string literal, or a const whose type is one (\`as const\`).`,
     );
   }
   return type.value;
@@ -904,7 +924,7 @@ function toSelectors(
   return fields.map((field) => {
     const fail = (input: string, reason: string): never => {
       throw new Error(
-        `${operation} input ${input}: ${reason}\n  at ${nodeLocation(field) ?? field.getSourceFile().fileName}`,
+        `${operation} input ${input}: ${reason}\n  at ${nodeLocation(field)}`,
       );
     };
     if (!isPropertyAssignment(field)) {
@@ -972,15 +992,16 @@ function payloadSource(
   if (payload === undefined) {
     return undefined;
   }
-  if (isPropertyAccessExpression(callee) && isIdentifier(callee.expression)) {
-    return declarationOf(callee.expression, checker) === payload
-      ? callee.name.text
-      : undefined;
-  }
-  if (!isIdentifier(callee)) {
+  const named = isPropertyAccessExpression(callee) ? callee.expression : callee;
+  if (!isIdentifier(named)) {
     return undefined;
   }
-  const declaration = declarationOf(callee, checker);
+  const declaration = checker
+    .getSymbolAtLocation(named)
+    ?.valueDeclaration?.resolve();
+  if (isPropertyAccessExpression(callee)) {
+    return declaration === payload ? callee.name.text : undefined;
+  }
   if (
     declaration === undefined ||
     !isBindingElement(declaration) ||
@@ -992,88 +1013,84 @@ function payloadSource(
   return key !== undefined && isIdentifier(key) ? key.text : undefined;
 }
 
-function declarationOf(identifier: Identifier, checker: Checker) {
-  return checker.getSymbolAtLocation(identifier)?.valueDeclaration?.resolve();
-}
+/** The handlers the program registers on its Hono app, beside its routes. */
+class AppHandlers {
+  readonly #program: AnalysisProject['program'];
+  readonly #checker: Checker;
+  readonly #honoMethods: ReadonlySet<TsSymbol>;
 
-/**
- * What the app's not-found handler (`app.notFound(handler)`) sends, read like a
- * route handler; undefined when the program registers none. A route that
- * returns `c.notFound()` sends it (Hono's Context.notFound calls the handler).
- */
-function notFoundResponses(
-  program: AnalysisProject['program'],
-  honoMethods: ReadonlySet<TsSymbol>,
-  checker: Checker,
-  respond: Respond,
-): ResponseItem[] | undefined {
-  const handlers: FunctionWithBody[] = [];
-  const find = (node: Node): void => {
-    if (
-      isCall(node) &&
-      isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === 'notFound' &&
-      node.arguments.length === 1 &&
-      callsHonoMethod(node, honoMethods, checker)
-    ) {
-      handlers.push(registeredHandler(node, node.arguments[0], checker));
-    }
-    node.forEachChild(find);
-  };
-  for (const sourceFile of sourceFiles(program)) {
-    find(sourceFile);
+  constructor(
+    { program, checker }: AnalysisProject,
+    honoMethods: ReadonlySet<TsSymbol>,
+  ) {
+    this.#program = program;
+    this.#checker = checker;
+    this.#honoMethods = honoMethods;
   }
-  if (handlers.length === 0) {
-    return undefined;
-  }
-  return handlers.flatMap((handler) => {
-    const scope = responseScope(handler);
-    // What the app sends for an error the not-found handler throws is not read yet.
-    return returnTokens(handler, checker).flatMap((token) =>
-      token.kind === 'returned' ? respond(scope, token.node) : [],
-    );
-  });
-}
 
-/**
- * The app's error handler (`app.onError(handler)`), when the program registers
- * one: an inline function, or a reference to a function's declaration. A
- * handler that resolves to no function with a body fails, naming the call. A
- * sub-app's handler cannot be told apart from the app's yet, so a program that
- * registers more than one fails, naming each.
- */
-function errorHandlerOf(
-  program: AnalysisProject['program'],
-  honoMethods: ReadonlySet<TsSymbol>,
-  checker: Checker,
-): ErrorHandler | undefined {
-  const handlers: FunctionWithBody[] = [];
-  const find = (node: Node): void => {
-    if (
-      isCall(node) &&
-      isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === 'onError' &&
-      node.arguments.length === 1 &&
-      callsHonoMethod(node, honoMethods, checker)
-    ) {
-      handlers.push(registeredHandler(node, node.arguments[0], checker));
+  /**
+   * What the app's not-found handler (`app.notFound(handler)`) sends, read like
+   * a route handler; undefined when the program registers none. A route that
+   * returns `c.notFound()` sends it (Hono's Context.notFound calls the handler).
+   */
+  notFoundResponses(respond: Respond): ResponseItem[] | undefined {
+    const handlers = this.#registered('notFound');
+    if (handlers.length === 0) {
+      return undefined;
     }
-    node.forEachChild(find);
-  };
-  for (const sourceFile of sourceFiles(program)) {
-    find(sourceFile);
+    return handlers.flatMap((handler) => {
+      const scope = responseScope(handler);
+      // What the app sends for an error the not-found handler throws is not read yet.
+      return returnTokens(handler, this.#checker).flatMap((token) =>
+        token.kind === 'returned' ? respond(scope, token.node) : [],
+      );
+    });
   }
-  if (handlers.length > 1) {
-    throw new Error(
-      `analyze reads one app.onError, and the program registers ${handlers.length}: ${handlers.map((handler) => nodeLocation(handler)).join(', ')}. A sub-app's onError is not read yet.`,
-    );
-  }
-  const [handler] = handlers;
-  return handler
-    ? new ErrorHandler(handler, checker, (node, value) =>
-        returnTokens(node, checker, value),
+
+  /**
+   * The app's error handler (`app.onError(handler)`), when the program
+   * registers one: an inline function, or a reference to a function's
+   * declaration. A handler that resolves to no function with a body fails,
+   * naming the call. A sub-app's handler cannot be told apart from the app's
+   * yet, so a program that registers more than one fails, naming each.
+   */
+  errorHandler(): ErrorHandler | undefined {
+    const handlers = this.#registered('onError');
+    if (handlers.length > 1) {
+      throw new Error(
+        `analyze reads one app.onError, and the program registers ${handlers.length}: ${handlers.map((handler) => nodeLocation(handler)).join(', ')}. A sub-app's onError is not read yet.`,
+      );
+    }
+    const [handler] = handlers;
+    return (
+      handler &&
+      new ErrorHandler(handler, this.#checker, (node, value) =>
+        returnTokens(node, this.#checker, value),
       )
-    : undefined;
+    );
+  }
+
+  #registered(method: 'notFound' | 'onError'): FunctionWithBody[] {
+    const handlers: FunctionWithBody[] = [];
+    const find = (node: Node): void => {
+      if (isCall(node) && isPropertyAccessExpression(node.expression)) {
+        const [handler, ...others] = node.arguments;
+        if (
+          node.expression.name.text === method &&
+          handler !== undefined &&
+          others.length === 0 &&
+          callsHonoMethod(node, this.#honoMethods, this.#checker)
+        ) {
+          handlers.push(registeredHandler(node, handler, this.#checker));
+        }
+      }
+      node.forEachChild(find);
+    };
+    for (const sourceFile of sourceFiles(this.#program)) {
+      find(sourceFile);
+    }
+    return handlers;
+  }
 }
 
 /** A route handler or middleware, whose first parameter is its Hono context. */
@@ -1146,16 +1163,16 @@ function honoMethodSymbols(
  */
 function registeredHandler(
   call: CallExpression,
-  argument: Expression | undefined,
+  argument: Expression,
   checker: Checker,
 ): FunctionWithBody {
   const handler =
-    argument && (isIdentifier(argument) || isPropertyAccessExpression(argument))
+    isIdentifier(argument) || isPropertyAccessExpression(argument)
       ? referencedFunction(argument, checker)?.node
       : argument;
   if (!isFunctionWithBody(handler)) {
     throw new Error(
-      `${call.expression.getText()} at ${nodeLocation(call)} registers ${argument?.getText()}, which analyze cannot resolve to a function with a body, so the responses it sends cannot be documented. Register an inline function, or a function declaration, a variable or an object property initialized with a function, that the program reads as source.`,
+      `${call.expression.getText()} at ${nodeLocation(call)} registers ${argument.getText()}, which analyze cannot resolve to a function with a body, so the responses it sends cannot be documented. Register an inline function, or a function declaration, a variable or an object property initialized with a function, that the program reads as source.`,
     );
   }
   return handler;
@@ -1299,21 +1316,13 @@ export async function analyze(
     return read(scope, typeDeriver, returned);
   };
   const honoMethods = honoMethodSymbols(exports, typeChecker);
-  const notFound = notFoundResponses(
-    project.program,
-    honoMethods,
-    typeChecker,
-    respond,
-  );
+  const appHandlers = new AppHandlers(project, honoMethods);
+  const notFound = appHandlers.notFoundResponses(respond);
   const dispatch: Respond = (scope, returned) =>
     notFound && returnsNotFound(scope, returned)
       ? notFound.map((item) => ({ ...item }))
       : respond(scope, returned);
-  const errorHandler = errorHandlerOf(
-    project.program,
-    honoMethods,
-    typeChecker,
-  );
+  const errorHandler = appHandlers.errorHandler();
   const validators = validatorSymbols(exports);
   const errorReaders = resolvedErrorReaders(analyzer.errors, exports);
 
