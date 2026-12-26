@@ -1,45 +1,32 @@
 import { test } from '@zukhruf/parameterized-test';
-import type { Hono } from 'hono';
+import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
+import { notRef } from '@sdk-it/core';
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import {
+  AnalyzedDocument,
+  type Endpoint,
+  analysisWorkspace,
+  analyzedDocument,
+  loadGeneratedModule,
+} from '@sdk-it/testing';
 
-/** Analyzes `route.ts` and returns the document as consumers write it to openapi.json. */
-async function documented(route: string, files: Record<string, string> = {}) {
-  await using workspace = await analysisWorkspace('error-handler-responses-', {
-    'route.ts': route,
-    ...files,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
-  const { paths, components } = await analyze(project, { responseAnalyzer });
-  return JSON.parse(JSON.stringify({ paths, components }));
-}
-
-function bodyOf(responses: any, status: string) {
-  const schema = responses[status]?.content?.['application/json']?.schema;
-  return schema;
-}
-
-/** The JSON body schema of `responses[status]`, through a `$ref` into components. */
-function resolvedBody(
-  document: { paths: any; components: any },
-  responses: any,
-  status: string,
-) {
-  const schema = bodyOf(responses, status);
-  const ref: string | undefined = schema?.$ref;
-  return ref
-    ? document.components.schemas[ref.replace('#/components/schemas/', '')]
-    : schema;
+/** Analyzes `route.ts` and returns its document. */
+function documented(
+  route: string,
+  files: Record<string, string> = {},
+): Promise<AnalyzedDocument> {
+  return analyzedDocument({ 'route.ts': route, ...files }, (project) =>
+    analyze(project, { responseAnalyzer }),
+  );
 }
 
 test("a route that throws an error class documents what app.onError's branch for that class sends", async () => {
-  const { paths } = await documented(`import { Hono } from 'hono';
+  const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 class LlmError extends Error {
@@ -60,27 +47,25 @@ app.onError((error, c) => {
 });
 `);
 
-  const responses = paths['/providers/models'].get.responses;
-  const body = bodyOf(responses, '502');
-  assert.ok(body, 'the route documents the 502 its LlmError becomes');
+  const body = document.body('GET /providers/models', 502);
   assert.deepStrictEqual(
-    bodyOf(responses, '500'),
+    document.body('GET /providers/models', 500),
     { $ref: '#/components/schemas/validate500_application_json' },
     "the 500 is validate()'s fallthrough alone; the LlmError adds no body to it",
   );
   assert.equal(
-    body.oneOf,
+    document.inline(body).oneOf,
     undefined,
     "the 502 is the LlmError branch's one body; no other throw takes that branch",
   );
-  assert.deepStrictEqual(Object.keys(body.properties).sort(), [
+  assert.deepStrictEqual(document.propertyNames(body).sort(), [
     'cause',
     'error',
   ]);
 });
 
 test("a thrown HTTPException documents app.onError's body for it, with the status the throw gives, not Hono's default text", async () => {
-  const { paths } = await documented(`import { Hono } from 'hono';
+  const document = await documented(`import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
@@ -99,14 +84,10 @@ app.onError((error, c) => {
 });
 `);
 
-  const body = bodyOf(paths['/monitors/{id}'].get.responses, '422');
-  assert.ok(
-    body,
-    'the 422 the throw gives is documented with the handler body',
-  );
-  assert.deepStrictEqual(Object.keys(body.properties), ['error']);
+  const body = document.body('GET /monitors/{id}', 422);
+  assert.deepStrictEqual(document.propertyNames(body), ['error']);
   assert.deepStrictEqual(
-    body.properties.error.properties.message,
+    document.property(body, 'error', 'message'),
     { type: 'string', enum: ['Bad id'] },
     "the throw's message literal is bound into the body",
   );
@@ -114,7 +95,7 @@ app.onError((error, c) => {
 
 test("an HTTPException thrown with no status documents app.onError's branch for it at Hono's default 500", async () => {
   // hono/dist/http-exception.js: constructor(status = 500, options).
-  const { paths } = await documented(`import { Hono } from 'hono';
+  const document = await documented(`import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
@@ -133,21 +114,21 @@ app.onError((error, c) => {
 });
 `);
 
-  const body = bodyOf(paths['/monitors/{id}'].get.responses, '500');
+  const body = document.body('GET /monitors/{id}', 500);
   assert.deepStrictEqual(
-    body?.properties?.error?.properties?.code,
+    document.property(body, 'error', 'code'),
     { type: 'string', enum: ['http'] },
     "the status-less HTTPException takes the HTTPException branch at Hono's 500, not the fallthrough",
   );
   assert.deepStrictEqual(
-    body?.properties?.status,
+    document.property(body, 'status'),
     { type: 'number', enum: [500] },
     'a body that sends the default status documents it as the literal 500',
   );
 });
 
 test("a thrown error that no app.onError branch narrows documents the handler's fallthrough response", async () => {
-  const { paths } = await documented(`import { Hono } from 'hono';
+  const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 class QuotaError extends Error {}
@@ -167,9 +148,18 @@ app.onError((error, c) => {
 });
 `);
 
-  const responses = paths['/reports'].post.responses;
-  assert.equal(responses['502'], undefined, 'QuotaError is not an LlmError');
-  assert.ok(bodyOf(responses, '500'), 'the fallthrough 500 is documented');
+  assert.equal(
+    document.statuses('POST /reports').includes('502'),
+    false,
+    'QuotaError is not an LlmError',
+  );
+  assert.deepStrictEqual(
+    document
+      .branches(document.body('POST /reports', 500))
+      .map((body) => document.propertyNames(body)),
+    [['error'], ['error']],
+    "the fallthrough 500 is documented for the QuotaError beside validate()'s",
+  );
 });
 
 test("a route whose only throws are validate()'s documents the fallthrough app.onError sends for them, and no branch for a class nothing throws", async () => {
@@ -187,10 +177,13 @@ app.onError((error, c) => {
 });
 `);
 
-  const responses = document.paths['/health'].get.responses;
-  assert.equal(responses['502'], undefined, 'nothing throws an LlmError');
+  assert.equal(
+    document.statuses('GET /health').includes('502'),
+    false,
+    'nothing throws an LlmError',
+  );
   assert.deepStrictEqual(
-    Object.keys(resolvedBody(document, responses, '500')?.properties ?? {}),
+    document.propertyNames(document.resolve(document.body('GET /health', 500))),
     ['error'],
     "validate()'s HTTPException falls through to the 500",
   );
@@ -223,15 +216,14 @@ app.onError((error, c) => {
 });
 `);
 
-  const responses = document.paths['/reports'].post.responses;
   assert.deepStrictEqual(
-    Object.keys(resolvedBody(document, responses, '502')?.properties ?? {}),
+    document.propertyNames(document.body('POST /reports', 502)),
     ['error'],
     'the LlmError branch is documented',
   );
   assert.equal(
-    responses['500'],
-    undefined,
+    document.statuses('POST /reports').includes('500'),
+    false,
     'the re-thrown QuotaError gets no documented response',
   );
 });
@@ -261,15 +253,14 @@ app.onError((error, c) => {
 });
 `);
 
-  const responses = document.paths['/reports'].post.responses;
   assert.deepStrictEqual(
-    Object.keys(resolvedBody(document, responses, '502')?.properties ?? {}),
+    document.propertyNames(document.body('POST /reports', 502)),
     ['error'],
     'the LlmError branch is documented',
   );
   assert.equal(
-    responses['418'],
-    undefined,
+    document.statuses('POST /reports').includes('418'),
+    false,
     "the handler's own HTTPException is not a response",
   );
 });
@@ -293,19 +284,19 @@ app.onError((error, c) => {
 });
 `);
 
-  const responses = document.paths['/reports'].post.responses;
+  const fallthrough = document.body('POST /reports', 500);
   assert.deepStrictEqual(
-    Object.keys(resolvedBody(document, responses, '502')?.properties ?? {}),
+    document.propertyNames(document.body('POST /reports', 502)),
     ['error'],
     'the QuotaError is an LlmError',
   );
   assert.deepStrictEqual(
-    bodyOf(responses, '500'),
+    fallthrough,
     { $ref: '#/components/schemas/validate500_application_json' },
     "fault comes only from validate()'s fallthrough, never for the QuotaError",
   );
   assert.deepStrictEqual(
-    Object.keys(resolvedBody(document, responses, '500').properties),
+    document.propertyNames(document.resolve(fallthrough)),
     ['fault'],
   );
 });
@@ -331,12 +322,11 @@ app.onError((error, c) =>
 );
 `);
 
-  const responses = document.paths['/reports'].post.responses;
-  const thrown = bodyOf(responses, '500').oneOf.filter(
-    (body: any) => !body.$ref,
-  );
+  const thrown = document
+    .members(document.body('POST /reports', 500), 'oneOf')
+    .filter(notRef);
   assert.deepStrictEqual(
-    thrown.map((body: any) => Object.keys(body.properties)),
+    thrown.map((body) => document.propertyNames(body)),
     [['error', 'hint'], ['error']],
     'the LlmError has hint and the QuotaError has none',
   );
@@ -365,40 +355,17 @@ app.onError((error, c) =>
 );
 `);
 
-  const responses = document.paths['/monitors/{id}'].get.responses;
   assert.deepStrictEqual(
-    Object.keys(resolvedBody(document, responses, '422')?.properties ?? {}),
+    document.propertyNames(document.body('GET /monitors/{id}', 422)),
     ['error'],
     "the 422 carries the conditional's true branch, not the HTTPException options",
   );
   assert.deepStrictEqual(
-    Object.keys(resolvedBody(document, responses, '500')?.properties ?? {}),
+    document.propertyNames(document.body('GET /monitors/{id}', 500)),
     ['fault'],
     "the QuotaError gets the conditional's false branch",
   );
 });
-
-/** Every JSON body schema `responses[status]` documents, through `$ref`s and `oneOf`. */
-function bodiesOf(
-  document: { paths: any; components: any },
-  responses: any,
-  status: string,
-): any[] {
-  const expand = (schema: any): any[] => {
-    if (!schema) {
-      return [];
-    }
-    if (schema.$ref) {
-      return expand(
-        document.components.schemas[
-          schema.$ref.replace('#/components/schemas/', '')
-        ],
-      );
-    }
-    return schema.oneOf ? schema.oneOf.flatMap(expand) : [schema];
-  };
-  return expand(bodyOf(responses, status));
-}
 
 test("a thrown HTTPException's object-literal cause keeps its literals in app.onError's body, so its code is a const", async () => {
   const document = await documented(`import { Hono } from 'hono';
@@ -423,18 +390,20 @@ app.onError((error, c) => {
 });
 `);
 
-  const responses = document.paths['/auth/google'].post.responses;
-  const google = bodiesOf(document, responses, '400').find(
-    (body) =>
-      body.properties?.cause?.properties?.code?.enum?.[0] ===
-      'google/invalid-grant',
-  );
+  const google = document
+    .members(document.body('POST /auth/google', 400), 'oneOf')
+    .filter(notRef)
+    .find((body) =>
+      document
+        .literals(document.property(body, 'cause', 'code'))
+        .includes('google/invalid-grant'),
+    );
   assert.ok(google, 'the 400 carries the cause the throw gives');
-  assert.deepStrictEqual(google.properties.cause.properties.code, {
+  assert.deepStrictEqual(document.property(google, 'cause', 'code'), {
     type: 'string',
     enum: ['google/invalid-grant'],
   });
-  assert.deepStrictEqual(google.properties.error, {
+  assert.deepStrictEqual(document.property(google, 'error'), {
     type: 'string',
     enum: ['Google authorization belongs to another app'],
   });
@@ -560,13 +529,12 @@ test('a status read from a table declared as const documents each code at its ow
     ),
   );
 
-  const responses = document.paths['/bookings'].post.responses;
-  const codes = (status: string) =>
-    bodiesOf(document, responses, status).flatMap(
-      (body) => body.properties?.code?.enum ?? [],
-    );
-  assert.deepStrictEqual(codes('404'), ['patient_not_found']);
-  assert.deepStrictEqual(codes('400'), ['already_booked']);
+  const codes = (status: number) =>
+    document
+      .branches(document.body('POST /bookings', status))
+      .flatMap((body) => document.literals(document.property(body, 'code')));
+  assert.deepStrictEqual(codes(404), ['patient_not_found']);
+  assert.deepStrictEqual(codes(400), ['already_booked']);
 });
 
 function helperStatus(body: string) {
@@ -643,9 +611,8 @@ function handleError(error: Error, c: Context) {
 app.onError(handleError);
 `);
 
-  const responses = document.paths['/providers/models'].get.responses;
   assert.deepStrictEqual(
-    Object.keys(resolvedBody(document, responses, '502')?.properties ?? {}),
+    document.propertyNames(document.body('GET /providers/models', 502)),
     ['error'],
     'the route documents the 502 handleError sends for its LlmError',
   );
@@ -702,15 +669,14 @@ app.onError((error, c) => {
 });
 `);
 
-  const responses = document.paths['/health'].get.responses;
   assert.deepStrictEqual(
-    Object.keys(resolvedBody(document, responses, '403')?.properties ?? {}),
+    document.propertyNames(document.resolve(document.body('GET /health', 403))),
     ['denied'],
     'the Forbidden the returned middleware throws is documented',
   );
   assert.equal(
-    responses['500'],
-    undefined,
+    document.statuses('GET /health').includes('500'),
+    false,
     "the factory's own throw is not a response",
   );
 });
@@ -725,13 +691,12 @@ test("a status read from an as-const table at a code the body does not send docu
     ),
   );
 
-  const responses = document.paths['/bookings'].post.responses;
   assert.deepStrictEqual(
-    Object.keys(resolvedBody(document, responses, '404')?.properties ?? {}),
+    document.propertyNames(document.body('POST /bookings', 404)),
     ['error'],
   );
   assert.deepStrictEqual(
-    Object.keys(resolvedBody(document, responses, '400')?.properties ?? {}),
+    document.propertyNames(document.body('POST /bookings', 400)),
     ['error'],
   );
 });
@@ -744,13 +709,12 @@ test("a status that a conditional on the error's code decides documents each cod
     ),
   );
 
-  const responses = document.paths['/bookings'].post.responses;
-  const codes = (status: string) =>
-    bodiesOf(document, responses, status).flatMap(
-      (body) => body.properties?.code?.enum ?? [],
-    );
-  assert.deepStrictEqual(codes('404'), ['patient_not_found']);
-  assert.deepStrictEqual(codes('400'), ['already_booked']);
+  const codes = (status: number) =>
+    document
+      .branches(document.body('POST /bookings', status))
+      .flatMap((body) => document.literals(document.property(body, 'code')));
+  assert.deepStrictEqual(codes(404), ['patient_not_found']);
+  assert.deepStrictEqual(codes(400), ['already_booked']);
 });
 
 test('a status read from an as-const table at a key that is no literal fails analyze, saying the key is the problem, not the table', async () => {
@@ -811,16 +775,15 @@ app.onError((error, c) =>
 );
 `);
 
-  const responses = document.paths['/models/{id}'].get.responses;
   assert.deepStrictEqual(
-    Object.keys(resolvedBody(document, responses, '502')?.properties ?? {}),
+    document.propertyNames(document.body('GET /models/{id}', 502)),
     ['error'],
     "the app's onError documents the LlmError",
   );
   assert.deepStrictEqual(
-    bodiesOf(document, responses, '404').map((body) =>
-      Object.keys(body.properties ?? {}),
-    ),
+    document
+      .branches(document.body('GET /models/{id}', 404))
+      .map((body) => document.propertyNames(body)),
     [['missing']],
     "c.notFound() documents only the app's notFound body",
   );
@@ -868,16 +831,15 @@ app.onError((error, c) =>
     },
   );
 
-  const responses = document.paths['/models/{id}'].get.responses;
   assert.deepStrictEqual(
-    Object.keys(resolvedBody(document, responses, '502')?.properties ?? {}),
+    document.propertyNames(document.body('GET /models/{id}', 502)),
     ['error'],
     "the app's onError documents the LlmError",
   );
   assert.deepStrictEqual(
-    bodiesOf(document, responses, '404').map((body) =>
-      Object.keys(body.properties ?? {}),
-    ),
+    document
+      .branches(document.body('GET /models/{id}', 404))
+      .map((body) => document.propertyNames(body)),
     [['missing']],
     "c.notFound() documents only the app's notFound body",
   );
@@ -900,7 +862,7 @@ void test.each(
       'a method',
       `const handlers = {\n  handleError(error: Error, c: Context) {\n    return ${branch};\n  },\n};`,
     ],
-  ],
+  ] as const,
   ([form, handlers]) =>
     test(`an app.onError handler held in an object as ${form} documents its branch for the class a route throws`, async () => {
       const document =
@@ -919,9 +881,8 @@ ${handlers}
 app.onError(handlers.handleError);
 `);
 
-      const responses = document.paths['/providers/models'].get.responses;
       assert.deepStrictEqual(
-        Object.keys(resolvedBody(document, responses, '502')?.properties ?? {}),
+        document.propertyNames(document.body('GET /providers/models', 502)),
         ['error'],
         'the route documents the 502 the held handler sends for its LlmError',
       );
@@ -948,26 +909,38 @@ app.post('/items', validate('application/json', (payload) => ({
 })), (c) => c.json({ ok: true }));
 `);
 
-  const responses = document.paths['/items'].post.responses;
-  for (const [status, messages] of [
-    ['400', ['Invalid JSON body', 'Invalid request body', 'Validation failed']],
-    ['415', ['Unsupported Media Type']],
-  ] as const) {
-    assert.deepStrictEqual(bodyOf(responses, status), {
-      $ref: `#/components/schemas/validate${status}_application_json`,
-    });
-    const bodies = bodiesOf(document, responses, status);
-    assert.deepStrictEqual(
-      bodies.map((body) => Object.keys(body.properties)),
-      bodies.map(() => ['problem']),
-      `each ${status} is the body app.onError sends`,
-    );
-    assert.deepStrictEqual(
-      bodies.flatMap((body) => body.properties.problem.enum).sort(),
-      messages,
-      `each ${status} body carries the message of the throw it answers`,
-    );
-  }
+  const invalid = document.body('POST /items', 400);
+  const unsupported = document.body('POST /items', 415);
+  assert.deepStrictEqual(
+    [invalid, unsupported],
+    [
+      { $ref: '#/components/schemas/validate400_application_json' },
+      { $ref: '#/components/schemas/validate415_application_json' },
+    ],
+  );
+  const bodies = [
+    document.members(document.resolve(invalid), 'oneOf'),
+    [document.resolve(unsupported)],
+  ];
+  assert.deepStrictEqual(
+    bodies.flat().map((body) => document.propertyNames(body)),
+    bodies.flat().map(() => ['problem']),
+    'each is the body app.onError sends',
+  );
+  assert.deepStrictEqual(
+    bodies.map((sent) =>
+      sent
+        .flatMap((body) =>
+          document.literals(document.property(body, 'problem')),
+        )
+        .sort((left, right) => String(left).localeCompare(String(right))),
+    ),
+    [
+      ['Invalid JSON body', 'Invalid request body', 'Validation failed'],
+      ['Unsupported Media Type'],
+    ],
+    'each body carries the message of the throw it answers',
+  );
 });
 
 test("an evlog catalog throw documents app.onError's EvlogError branch at the catalog entry's status, not evlog's own JSON", async () => {
@@ -993,13 +966,16 @@ app.onError((error, c) => {
 });
 `);
 
-  const responses = document.paths['/pay'].post.responses;
-  const body = resolvedBody(document, responses, '402');
-  assert.ok(body, 'the 402 the catalog entry gives is documented');
-  assert.deepStrictEqual(Object.keys(body.properties), ['error']);
-  assert.deepStrictEqual(body.properties.error.properties, {
-    code: { enum: ['billing.PAYMENT_DECLINED'], type: 'string' },
-    message: { enum: ['Card declined'], type: 'string' },
+  const body = document.inline(document.body('POST /pay', 402));
+  assert.deepStrictEqual(document.propertyNames(body), ['error']);
+  assert.deepStrictEqual(document.property(body, 'error'), {
+    type: 'object',
+    properties: {
+      code: { enum: ['billing.PAYMENT_DECLINED'], type: 'string' },
+      message: { enum: ['Card declined'], type: 'string' },
+    },
+    required: ['code', 'message'],
+    additionalProperties: false,
   });
 });
 
@@ -1019,9 +995,9 @@ async function sentAndDocumented(
     'route.ts': route,
     ...files,
   });
-  const { app }: { app: Hono } = await import(
-    pathToFileURL(join(workspace.path, 'route.ts')).href
-  );
+  const module = await loadGeneratedModule(join(workspace.path, 'route.ts'));
+  const app = module.value('app');
+  assert.ok(app instanceof Hono, 'route.ts exports its Hono app');
   const response = await app.request(path);
   const sent = {
     status: response.status,
@@ -1029,15 +1005,12 @@ async function sentAndDocumented(
     body: await response.text(),
   };
   using project = openAnalysisProject(workspace.tsconfig);
-  const { paths } = await analyze(project, { responseAnalyzer });
-  return {
-    sent,
-    responses: JSON.parse(JSON.stringify(paths))[path].get.responses,
-  };
+  const analysis = await analyze(project, { responseAnalyzer });
+  return { sent, document: new AnalyzedDocument(analysis) };
 }
 
 test("an HTTPException thrown in an app with no app.onError documents Hono's default: its message as text/plain at its status", async () => {
-  const { sent, responses } = await sentAndDocumented(
+  const { sent, document } = await sentAndDocumented(
     `import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
@@ -1055,13 +1028,13 @@ app.get('/item', validate(() => ({})), () => {
     mediaType: 'text/plain',
     body: 'Bad id',
   });
-  assert.deepStrictEqual(responses['422'].content, {
+  assert.deepStrictEqual(document.response('GET /item', 422).content, {
     'text/plain': { schema: { type: 'string', enum: ['Bad id'] } },
   });
 });
 
 test('an HTTPException thrown with a res in an app with no app.onError documents what that Response sends, its body, content type and headers, not the message', async () => {
-  const { sent, responses } = await sentAndDocumented(
+  const { sent, document } = await sentAndDocumented(
     `import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
@@ -1085,7 +1058,7 @@ app.get('/vault', validate(() => ({})), () => {
     mediaType: 'text/plain',
     body: 'Unauthorized',
   });
-  assert.deepStrictEqual(responses['401'], {
+  assert.deepStrictEqual(document.response('GET /vault', 401), {
     description: 'Response for 401',
     content: {
       'text/plain': { schema: { type: 'string', enum: ['Unauthorized'] } },
@@ -1095,7 +1068,7 @@ app.get('/vault', validate(() => ({})), () => {
 });
 
 test("an HTTPException thrown with a res whose status differs documents the exception's status, which getResponse sends with the res body", async () => {
-  const { sent, responses } = await sentAndDocumented(
+  const { sent, document } = await sentAndDocumented(
     `import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
@@ -1115,8 +1088,12 @@ app.get('/vault', validate(() => ({})), () => {
     mediaType: 'text/plain',
     body: 'Forbidden',
   });
-  assert.equal(responses['401'], undefined, 'Hono never sends the res status');
-  assert.deepStrictEqual(responses['403'].content, {
+  assert.equal(
+    document.statuses('GET /vault').includes('401'),
+    false,
+    'Hono never sends the res status',
+  );
+  assert.deepStrictEqual(document.response('GET /vault', 403).content, {
     'text/plain': { schema: { type: 'string', enum: ['Forbidden'] } },
   });
 });
@@ -1138,7 +1115,7 @@ app.get('/vault', validate(() => ({})), () => {
 });
 
 test("an HTTPException thrown with a res in an app with app.onError documents app.onError's response, not the res", async () => {
-  const { paths } = await documented(`import { Hono } from 'hono';
+  const document = await documented(`import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
@@ -1160,15 +1137,15 @@ app.onError((error, c) => {
 });
 `);
 
-  const { responses } = paths['/vault'].get;
-  assert.deepStrictEqual(Object.keys(responses['401'].content), [
+  const response = document.response('GET /vault', 401);
+  assert.deepStrictEqual(Object.keys(response.content ?? {}), [
     'application/json',
   ]);
-  assert.equal(responses['401'].headers, undefined);
-  assert.deepStrictEqual(bodyOf(responses, '401').properties.message, {
-    type: 'string',
-    enum: ['Sign in first'],
-  });
+  assert.equal(response.headers, undefined);
+  assert.deepStrictEqual(
+    document.property(document.body('GET /vault', 401), 'message'),
+    { type: 'string', enum: ['Sign in first'] },
+  );
 });
 
 test('an HTTPException whose status is not one literal, thrown in an app with no app.onError, fails analyze naming the throw', async () => {
@@ -1188,7 +1165,7 @@ app.get('/item', validate(() => ({})), () => refuse(404));
 });
 
 test("an app's own class named HTTPException, thrown in an app with no app.onError, documents the response its getResponse sends, not Hono's HTTPException's", async () => {
-  const { sent, responses } = await sentAndDocumented(
+  const { sent, document } = await sentAndDocumented(
     `import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 class HTTPException extends Error {
@@ -1219,13 +1196,13 @@ app.get('/tea', validate(() => ({})), () => {
     mediaType: 'text/plain',
     body: 'Teapot',
   });
-  assert.deepStrictEqual(responses['418'].content, {
+  assert.deepStrictEqual(document.response('GET /tea', 418).content, {
     'text/plain': { schema: { type: 'string', enum: ['Teapot'] } },
   });
 });
 
 test("an error that is no HTTPException, thrown in an app with no app.onError, documents Hono's default 500 text/plain", async () => {
-  const { sent, responses } = await sentAndDocumented(
+  const { sent, document } = await sentAndDocumented(
     `import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 class QuotaError extends Error {}
@@ -1243,7 +1220,7 @@ app.get('/quota', validate(() => ({})), () => {
     mediaType: 'text/plain',
     body: 'Internal Server Error',
   });
-  assert.deepStrictEqual(responses['500'].content, {
+  assert.deepStrictEqual(document.response('GET /quota', 500).content, {
     'text/plain': {
       schema: { type: 'string', enum: ['Internal Server Error'] },
     },
@@ -1251,7 +1228,7 @@ app.get('/quota', validate(() => ({})), () => {
 });
 
 test("an evlog catalog throw in an app with no app.onError documents Hono's default 500 text/plain, not the catalog entry's status", async () => {
-  const { sent, responses } = await sentAndDocumented(
+  const { sent, document } = await sentAndDocumented(
     `import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 import { billingErrors } from './catalog.ts';
@@ -1271,11 +1248,11 @@ app.get('/pay', validate(() => ({})), () => {
     body: 'Internal Server Error',
   });
   assert.equal(
-    responses['402'],
-    undefined,
+    document.statuses('GET /pay').includes('402'),
+    false,
     'Hono never sends the entry status',
   );
-  assert.deepStrictEqual(responses['500'].content, {
+  assert.deepStrictEqual(document.response('GET /pay', 500).content, {
     'text/plain': {
       schema: { type: 'string', enum: ['Internal Server Error'] },
     },
@@ -1338,21 +1315,28 @@ test("an error class whose constructor assigns its code from a parameter documen
     ),
   );
 
-  const patient = document.paths['/patients'].get.responses;
-  const reading = document.paths['/readings'].post.responses;
-  assert.ok(bodyOf(patient, '404'), "getPatient's ClinicalRefusal is a 404");
   assert.deepStrictEqual(
-    [patient['400'], patient['409']],
-    [undefined, undefined],
+    document.propertyNames(document.body('GET /patients', 404)),
+    ['error'],
+    "getPatient's ClinicalRefusal is a 404",
+  );
+  assert.deepStrictEqual(
+    document
+      .statuses('GET /patients')
+      .filter((status) => ['400', '409'].includes(status)),
+    [],
     'getPatient throws no other refusal code',
   );
-  assert.ok(
-    bodyOf(reading, '400'),
+  assert.deepStrictEqual(
+    document.propertyNames(document.body('POST /readings', 400)),
+    ['error'],
     "recordReading's ReadingRefused passes reading_out_of_range to super, a 400",
   );
   assert.deepStrictEqual(
-    [reading['404'], reading['409']],
-    [undefined, undefined],
+    document
+      .statuses('POST /readings')
+      .filter((status) => ['404', '409'].includes(status)),
+    [],
     'recordReading throws no other refusal code',
   );
 });
@@ -1374,24 +1358,24 @@ test("an error class's code that its constructor assigns from a parameter docume
     ),
   );
 
-  const causeOf = (responses: any) => {
-    const body = resolvedBody(document, responses, '422');
+  const refusalCause = (endpoint: Endpoint) => {
+    const body = document.inline(document.body(endpoint, 422));
     assert.equal(body.oneOf, undefined, 'each route throws one refusal code');
-    return body.properties.cause;
+    return document.property(body, 'cause');
   };
-  const patient = causeOf(document.paths['/patients'].get.responses);
-  const reading = causeOf(document.paths['/readings'].post.responses);
-  assert.deepStrictEqual(patient.properties.code, {
+  const patient = refusalCause('GET /patients');
+  const reading = refusalCause('POST /readings');
+  assert.deepStrictEqual(document.property(patient, 'code'), {
     type: 'string',
     enum: ['patient_not_found'],
   });
-  assert.equal(patient.properties.problems, undefined);
-  assert.deepStrictEqual(reading.properties.code, {
+  assert.equal(document.propertyNames(patient).includes('problems'), false);
+  assert.deepStrictEqual(document.property(reading, 'code'), {
     type: 'string',
     enum: ['reading_out_of_range'],
   });
   assert.ok(
-    reading.properties.problems,
+    document.propertyNames(reading).includes('problems'),
     "ReadingRefused's problems parameter property is in its cause",
   );
 });
@@ -1427,21 +1411,17 @@ app.onError((error, c) => {
 });
 `);
 
-  const body = resolvedBody(
-    document,
-    document.paths['/quota'].get.responses,
-    '429',
-  );
+  const body = document.inline(document.body('GET /quota', 429));
   assert.equal(body.oneOf, undefined, 'the route throws the free plan alone');
-  assert.deepStrictEqual(body.properties.plan, {
+  assert.deepStrictEqual(document.property(body, 'plan'), {
     type: 'string',
     enum: ['free'],
   });
-  assert.deepStrictEqual(body.properties.retryAfter, {
+  assert.deepStrictEqual(document.property(body, 'retryAfter'), {
     type: 'number',
     enum: [60],
   });
-  assert.deepStrictEqual(body.properties.kind, {
+  assert.deepStrictEqual(document.property(body, 'kind'), {
     type: 'string',
     enum: ['quota/exceeded'],
   });
@@ -1470,12 +1450,8 @@ app.onError((error, c) => {
 });
 `);
 
-  const body = resolvedBody(
-    document,
-    document.paths['/limit'].get.responses,
-    '429',
-  );
-  assert.deepStrictEqual(body.properties.code, {
+  const body = document.inline(document.body('GET /limit', 429));
+  assert.deepStrictEqual(document.property(body, 'code'), {
     type: 'string',
     enum: ['limit/hit'],
   });
@@ -1522,21 +1498,24 @@ app.onError((error, c) => {
     },
   );
 
-  const responses = document.paths['/providers/models'].get.responses;
-  assert.equal(responses['400'], undefined, 'the throw gives 502, not 400');
-  const body = resolvedBody(document, responses, '502');
-  assert.deepStrictEqual(body.properties.error, {
+  assert.equal(
+    document.statuses('GET /providers/models').includes('400'),
+    false,
+    'the throw gives 502, not 400',
+  );
+  const body = document.inline(document.body('GET /providers/models', 502));
+  assert.deepStrictEqual(document.property(body, 'error'), {
     type: 'string',
     enum: ['The provider did not answer'],
   });
-  assert.deepStrictEqual(body.properties.cause.properties.code, {
+  assert.deepStrictEqual(document.property(body, 'cause', 'code'), {
     type: 'string',
     enum: ['llm/unavailable'],
   });
 });
 
 test("a thrown call to a function that returns an HTTPException documents Hono's default at the status the call passes", async () => {
-  const { sent, responses } = await sentAndDocumented(
+  const { sent, document } = await sentAndDocumented(
     `import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
@@ -1558,7 +1537,7 @@ app.get('/booking', validate(() => ({})), () => {
     mediaType: 'text/plain',
     body: 'Already booked',
   });
-  assert.deepStrictEqual(responses['409'].content, {
+  assert.deepStrictEqual(document.response('GET /booking', 409).content, {
     'text/plain': { schema: { type: 'string', enum: ['Already booked'] } },
   });
 });
@@ -1568,10 +1547,10 @@ void test.each(
     ['a ?? b', 'refusalOf(error) ?? error'],
     ['a || b', 'refusalOf(error) || error'],
     ['a conditional', 'refusalOf(error) ? refusalOf(error)! : error'],
-  ],
+  ] as const,
   ([form, thrown]) =>
     test(`a throw of ${form} documents each operand: the HTTPException a call returns at its status`, async () => {
-      const { sent, responses } = await sentAndDocumented(
+      const { sent, document } = await sentAndDocumented(
         `import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
@@ -1596,14 +1575,14 @@ app.get('/booking', validate(() => ({})), () => {
         mediaType: 'text/plain',
         body: 'Already booked',
       });
-      assert.deepStrictEqual(responses['409']?.content, {
+      assert.deepStrictEqual(document.response('GET /booking', 409).content, {
         'text/plain': { schema: { type: 'string', enum: ['Already booked'] } },
       });
     }),
 );
 
 test("a caught error that a throw passes on documents what the app sends for an error of its type: Hono's default 500 for unknown", async () => {
-  const { sent, responses } = await sentAndDocumented(
+  const { sent, document } = await sentAndDocumented(
     `import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
@@ -1630,16 +1609,19 @@ app.get('/booking', validate(() => ({})), (c) => {
     mediaType: 'text/plain',
     body: 'Internal Server Error',
   });
-  assert.deepStrictEqual(responses['500']?.content, {
+  assert.deepStrictEqual(document.response('GET /booking', 500).content, {
     'text/plain': {
       schema: { type: 'string', enum: ['Internal Server Error'] },
     },
   });
-  assert.ok(responses['409'], 'the refusal is documented beside it');
+  assert.ok(
+    document.statuses('GET /booking').includes('409'),
+    'the refusal is documented beside it',
+  );
 });
 
 test("a thrown call to a helper that returns undefined or one construction documents that construction at its status, as Meddit's refusalOf does", async () => {
-  const { sent, responses } = await sentAndDocumented(
+  const { sent, document } = await sentAndDocumented(
     `import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
@@ -1667,7 +1649,7 @@ app.get('/booking', validate(() => ({})), () => {
     mediaType: 'text/plain',
     body: 'Already booked',
   });
-  assert.deepStrictEqual(responses['409']?.content, {
+  assert.deepStrictEqual(document.response('GET /booking', 409).content, {
     'text/plain': { schema: { type: 'string', enum: ['Already booked'] } },
   });
 });
@@ -1684,10 +1666,10 @@ void test.each(
       'class Conflict extends HTTPException {\n  constructor(id: string) {\n    super(409, { message: id });\n  }\n}',
       "new Conflict('b1')",
     ],
-  ],
+  ] as const,
   ([shape, declaration, construction]) =>
     test(`a thrown subclass of HTTPException ${shape} documents Hono's default at the status its construction gives HTTPException`, async () => {
-      const { sent, responses } = await sentAndDocumented(
+      const { sent, document } = await sentAndDocumented(
         `import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
@@ -1706,14 +1688,14 @@ app.get('/booking', validate(() => ({})), () => {
         mediaType: 'text/plain',
         body: 'b1',
       });
-      assert.deepStrictEqual(responses['409'].content, {
+      assert.deepStrictEqual(document.response('GET /booking', 409).content, {
         'text/plain': { schema: { type: 'string', enum: ['b1'] } },
       });
     }),
 );
 
 test("an HTTPException thrown with no message documents Hono's default body as the empty text it sends", async () => {
-  const { sent, responses } = await sentAndDocumented(
+  const { sent, document } = await sentAndDocumented(
     `import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
@@ -1731,7 +1713,7 @@ app.get('/item', validate(() => ({})), () => {
     mediaType: 'text/plain',
     body: '',
   });
-  assert.deepStrictEqual(responses['404'].content, {
+  assert.deepStrictEqual(document.response('GET /item', 404).content, {
     'text/plain': { schema: { type: 'string', enum: [''] } },
   });
 });
@@ -1812,43 +1794,48 @@ app.onError((error, c) => {
 test("a const that app.onError's branch declares from the error is documented per throw site, so a refusal's cause has its own code and only a subclass that carries problems documents them", async () => {
   const document = await documented(refusalsWithLocalCause('const'));
 
-  const patient = document.paths['/patients'].get.responses;
-  const reading = document.paths['/readings'].post.responses;
+  const refusalStatuses = (endpoint: Endpoint) =>
+    document
+      .statuses(endpoint)
+      .filter((status) => ['400', '404', '409'].includes(status));
   assert.deepStrictEqual(
-    [patient['400'], patient['409'], reading['404'], reading['409']],
-    [undefined, undefined, undefined, undefined],
+    [refusalStatuses('GET /patients'), refusalStatuses('POST /readings')],
+    [['404'], ['400']],
     'each route documents the one status its refusal code reads',
   );
-  const patientBody = resolvedBody(document, patient, '404');
-  const readingBody = resolvedBody(document, reading, '400');
+  const patientBody = document.inline(document.body('GET /patients', 404));
+  const readingBody = document.inline(document.body('POST /readings', 400));
   assert.equal(patientBody.oneOf, undefined, 'getPatient throws one code');
   assert.equal(readingBody.oneOf, undefined, 'recordReading throws one code');
-  const patientCause = patientBody.properties.cause;
-  const readingCause = readingBody.properties.cause;
-  assert.deepStrictEqual(patientCause.properties.code, {
+  const patientCause = document.property(patientBody, 'cause');
+  const readingCause = document.property(readingBody, 'cause');
+  assert.deepStrictEqual(document.property(patientCause, 'code'), {
     type: 'string',
     enum: ['patient_not_found'],
   });
-  assert.deepStrictEqual(readingCause.properties.code, {
+  assert.deepStrictEqual(document.property(readingCause, 'code'), {
     type: 'string',
     enum: ['reading_refused'],
   });
   assert.deepStrictEqual(
-    patientCause.properties.detail,
+    document.property(patientCause, 'detail'),
     { type: 'string' },
     'the message is refusalMessage[code], a Record of strings',
   );
   assert.equal(
-    patientCause.properties.problems,
-    undefined,
+    document.propertyNames(patientCause).includes('problems'),
+    false,
     'a plain ClinicalRefusal never sends problems',
   );
-  assert.deepStrictEqual(patientCause.required.toSorted(), ['code', 'detail']);
-  assert.deepStrictEqual(readingCause.properties.problems, {
+  assert.deepStrictEqual(document.inline(patientCause).required?.toSorted(), [
+    'code',
+    'detail',
+  ]);
+  assert.deepStrictEqual(document.property(readingCause, 'problems'), {
     type: 'array',
     items: { type: 'string' },
   });
-  assert.deepStrictEqual(readingCause.required.toSorted(), [
+  assert.deepStrictEqual(document.inline(readingCause).required?.toSorted(), [
     'code',
     'detail',
     'problems',
@@ -1858,10 +1845,12 @@ test("a const that app.onError's branch declares from the error is documented pe
 test("a let that app.onError's branch declares from the error is documented by its type, since a let can be reassigned before it is sent", async () => {
   const document = await documented(refusalsWithLocalCause('let'));
 
-  const patient = document.paths['/patients'].get.responses;
-  const patientCause = resolvedBody(document, patient, '404').properties.cause;
+  const patientCause = document.property(
+    document.body('GET /patients', 404),
+    'cause',
+  );
   assert.deepStrictEqual(
-    patientCause.properties.code,
+    document.property(patientCause, 'code'),
     {
       anyOf: [
         { type: 'string', enum: ['already_booked'] },
@@ -1873,7 +1862,7 @@ test("a let that app.onError's branch declares from the error is documented by i
     "the let's code is every RefusalCode",
   );
   assert.ok(
-    patientCause.properties.problems,
+    document.propertyNames(patientCause).includes('problems'),
     "the let's type has the problems its spread may add",
   );
 });
@@ -1910,9 +1899,10 @@ test('a code that app.onError reads only through a const that another const name
     return c.json({ cause }, 409);`),
   );
 
-  const body = bodyOf(document.paths['/slots'].post.responses, '409');
   assert.deepStrictEqual(
-    body.oneOf.map((branch: any) => branch.properties.cause.properties.code),
+    document
+      .members(document.body('POST /slots', 409), 'oneOf')
+      .map((member) => document.property(member, 'cause', 'code')),
     [
       { type: 'string', enum: ['slot_closed'] },
       { type: 'string', enum: ['slot_taken'] },
@@ -1926,9 +1916,10 @@ test("a const that app.onError's branch declares from the error and names inside
     return c.json({ cause }, 409);`),
   );
 
-  const body = bodyOf(document.paths['/slots'].post.responses, '409');
   assert.deepStrictEqual(
-    body.oneOf.map((branch: any) => branch.properties.cause),
+    document
+      .members(document.body('POST /slots', 409), 'oneOf')
+      .map((member) => document.property(member, 'cause')),
     ['slot_closed', 'slot_taken'].map((code) => ({
       type: 'object',
       properties: { code: { type: 'string', enum: [code] } },
@@ -1944,29 +1935,26 @@ void test.each(
     [
       'as a property value',
       'return c.json({ cause: cause }, 409);',
-      (branch: any) => branch.properties.cause,
+      ['cause', 'code'],
     ],
-    [
-      'as the whole body',
-      'return c.json(cause, 409);',
-      (branch: any) => branch,
-    ],
-    [
-      'as a spread',
-      'return c.json({ ...cause }, 409);',
-      (branch: any) => branch,
-    ],
+    ['as the whole body', 'return c.json(cause, 409);', ['code']],
+    ['as a spread', 'return c.json({ ...cause }, 409);', ['code']],
   ] as const,
-  ([form, body, causeOf]) =>
+  ([form, body, code]: readonly [
+    form: string,
+    body: string,
+    code: readonly [string, ...string[]],
+  ]) =>
     test(`a const that app.onError's branch declares from the error and sends ${form} documents one body for each code the throw may give`, async () => {
       const document = await documented(
         refusalOf(`const cause = { code: error.code };
     ${body}`),
       );
 
-      const sent = bodyOf(document.paths['/slots'].post.responses, '409');
       assert.deepStrictEqual(
-        sent.oneOf.map((branch: any) => causeOf(branch).properties.code),
+        document
+          .members(document.body('POST /slots', 409), 'oneOf')
+          .map((member) => document.property(member, ...code)),
         [
           { type: 'string', enum: ['slot_closed'] },
           { type: 'string', enum: ['slot_taken'] },
@@ -2006,20 +1994,15 @@ app.onError((error, c) => {
 }
 
 /** The schema of the cause the route's own throw sends in its 500, through a `$ref` into components. */
-function routeCause(document: { paths: any; components: any }) {
-  const route = bodyOf(
-    document.paths['/quota'].get.responses,
-    '500',
-  ).oneOf.find(
-    (branch: any) =>
-      branch.$ref !== '#/components/schemas/validate500_application_json',
-  );
-  const cause = route.properties.cause;
-  return cause.$ref
-    ? document.components.schemas[
-        cause.$ref.replace('#/components/schemas/', '')
-      ]
-    : cause;
+function routeCause(document: AnalyzedDocument) {
+  const route = document
+    .members(document.body('GET /quota', 500), 'oneOf')
+    .find(
+      (member) =>
+        member.$ref !== '#/components/schemas/validate500_application_json',
+    );
+  assert.ok(route, "the 500 documents the body of the route's own throw");
+  return document.resolve(document.property(route, 'cause'));
 }
 
 test("an Error that app.onError sends as a member documents the empty object JSON.stringify writes for it, since Error's name, message, stack and cause are not enumerable", async () => {

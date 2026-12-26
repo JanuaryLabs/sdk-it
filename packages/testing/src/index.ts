@@ -8,8 +8,15 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { preEmitDiagnostics } from '@sdk-it/core/program.js';
+import {
+  type AnalysisProject,
+  openAnalysisProject,
+  preEmitDiagnostics,
+} from '@sdk-it/core/program.js';
 
+import { type Analysis, AnalyzedDocument } from './analyzed-document.ts';
+
+export { AnalyzedDocument, type Endpoint } from './analyzed-document.ts';
 export {
   type GeneratedClient,
   GeneratedModule,
@@ -90,6 +97,20 @@ export async function analysisWorkspace(
   }
   pending.move();
   return { ...directory, tsconfig };
+}
+
+/**
+ * The document that `read` gives for an app of `files`. `read` is the test's
+ * own `analyze()` call, since this package does not depend on `@sdk-it/generic`.
+ * The app and its project are gone when the document is there.
+ */
+export async function analyzedDocument(
+  files: Record<string, string>,
+  read: (project: AnalysisProject) => Promise<Analysis>,
+): Promise<AnalyzedDocument> {
+  await using workspace = await analysisWorkspace('analyzed-document-', files);
+  using project = openAnalysisProject(workspace.tsconfig);
+  return new AnalyzedDocument(await read(project));
 }
 
 /** A tsconfig.json path, or tsconfig content whose relative paths start at `directory`. */

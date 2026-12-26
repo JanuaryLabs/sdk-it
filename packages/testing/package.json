@@ -16,6 +16,7 @@
     "@typescript/native": "npm:typescript@~7.1.2",
     "@zukhruf/fs": "^0.8.796",
     "@zukhruf/process": "^0.8.796",
+    "openapi3-ts": "^4.6.2",
     "vscode-jsonrpc": "^10.0.2",
     "zod": "^4.6.7"
   }
