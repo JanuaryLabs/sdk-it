@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -57,16 +57,13 @@ export function pets() {
 }
 `,
   );
-  const generated = JSON.parse(
-    await readFile(join(workspace.path, 'sdk/tsconfig.json'), 'utf8'),
-  );
 
   const { diagnostics } = typecheck({
     directory: join(workspace.path, 'app'),
     tsconfig: {
+      extends: '../sdk/tsconfig.json',
       include: ['src/**/*.ts'],
       compilerOptions: {
-        ...generated.compilerOptions,
         noEmit: false,
         declaration: true,
         emitDeclarationOnly: true,

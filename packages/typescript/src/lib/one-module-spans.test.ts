@@ -6,6 +6,7 @@ import type {
   SchemaObject,
 } from 'openapi3-ts/oas31';
 
+import { valueAtPointer } from '@sdk-it/core/json-pointer.js';
 import { renderModule } from '@sdk-it/typescript';
 
 function storeSpec(servers: string[]): OpenAPIObject {
@@ -153,19 +154,6 @@ function storeSpec(servers: string[]): OpenAPIObject {
   };
 }
 
-/** The value `location` names in `document`, walking its reference tokens. */
-function valueAt(document: unknown, location: readonly string[]) {
-  let value = document;
-  for (const token of location) {
-    assert.ok(
-      typeof value === 'object' && value !== null && token in value,
-      `${JSON.stringify(location)} is not in the document`,
-    );
-    value = Reflect.get(value, token);
-  }
-  return value;
-}
-
 void test('the span table maps each endpoint key to its operation, each model to its schema or inline body, and create<Name> and the default instance to info.title', async () => {
   const response = (
     path: string,
@@ -231,24 +219,22 @@ void test('every span covers the declared name or key as written, in order and a
   assert.ok(spans.length > 0);
   for (const [index, { start, end, location }] of spans.entries()) {
     const name = text.slice(start, end);
-    const value = valueAt(spec, location);
     assert.ok(start < end, JSON.stringify(location));
     const previous = spans[index - 1];
     assert.ok(previous === undefined || previous.end <= start, 'sorted, apart');
-    assert.match(name, /^(?:"[^"]+"|[A-Za-z_$][\w$]*)$/);
+    assert.match(name, /^(?:"[^"]+"|[a-z_$][\w$]*)$/i);
     if (location.join('/') === 'info/title') {
-      assert.equal(value, 'Pet Store', name);
-    } else if (name.startsWith('"')) {
-      assert.ok(isObject(value) && 'responses' in value, name);
+      assert.equal(valueAtPointer(spec, location), 'Pet Store', name);
     } else {
-      assert.ok(isObject(value) && 'type' in value, name);
+      const member = name.startsWith('"') ? 'responses' : 'type';
+      assert.notEqual(
+        valueAtPointer(spec, [...location, member]),
+        undefined,
+        `${name}: no ${member} at ${JSON.stringify(location)}`,
+      );
     }
   }
 });
-
-function isObject(value: unknown): value is object {
-  return typeof value === 'object' && value !== null;
-}
 
 void test('a spec with two servers has no default instance, so only create<Name> maps to info.title', async () => {
   const { text, spans } = await renderModule(

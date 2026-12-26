@@ -90,7 +90,7 @@ test('generated SDK imports zod by name so bundlers can drop the parts it does n
   for (const file of await readdir(workspace.path, { recursive: true })) {
     if (!file.endsWith('.ts')) continue;
     const text = await readFile(join(workspace.path, file), 'utf8');
-    const statement = /import\s+[^;]*?\s+from\s+['"]zod['"]/.exec(text);
+    const statement = /import\s[^;]*?\sfrom\s+['"]zod['"]/.exec(text);
     if (statement) importsZod.set(file, statement[0]);
   }
 

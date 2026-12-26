@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
+import { valueAtPointer } from '@sdk-it/core/json-pointer.js';
 import { typecheck, workspaceDirectory } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
@@ -79,8 +80,10 @@ void test('a user index.ts that metadata.json userFiles declares survives regene
   await generate(withOperations, settingsFor(directory.path));
   addUserBarrel(src);
   const metadataPath = join(src, 'metadata.json');
-  const metadata = JSON.parse(readFileSync(metadataPath, 'utf8'));
-  metadata.userFiles.push('/models/extra/**');
+  const metadata: unknown = JSON.parse(readFileSync(metadataPath, 'utf8'));
+  const userFiles = valueAtPointer(metadata, ['userFiles']);
+  assert.ok(Array.isArray(userFiles));
+  userFiles.push('/models/extra/**');
   writeFileSync(metadataPath, JSON.stringify(metadata));
 
   // Act

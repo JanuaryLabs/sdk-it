@@ -269,7 +269,7 @@ void test.each(
     ['openai-agents', false],
   ] as const,
   ([agentTools, useTsExtension]) =>
-    test(`render returns the source files generate writes (${agentTools}, useTsExtension ${useTsExtension})`, async () => {
+    test(`render returns the source files generate writes (${agentTools}, useTsExtension ${String(useTsExtension)})`, async () => {
       await using directory = await new TemporaryFiles().directory(
         'render-parity-',
       );
@@ -289,10 +289,12 @@ void test.each(
         agentTools,
       });
 
-      assert.ok(
-        files['index.ts'] && files['agents.ts'] && files['http/security.ts'],
-        Object.keys(files).join(),
-      );
+      const missingOrEmpty = [
+        'index.ts',
+        'agents.ts',
+        'http/security.ts',
+      ].filter((path) => (files[path] ?? '') === '');
+      assert.deepStrictEqual(missingOrEmpty, []);
       assert.deepStrictEqual(files, sourceFiles(join(directory.path, 'src')));
     }),
 );

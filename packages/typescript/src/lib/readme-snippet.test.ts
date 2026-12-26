@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
+import { valueAtPointer } from '@sdk-it/core/json-pointer.js';
 import { typecheck, workspaceDirectory } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
@@ -206,7 +207,7 @@ test('every README code block that uses the client type-checks against the gener
   });
   const readme = await readFile(join(workspace.path, 'README.md'), 'utf8');
   const blocks = typescriptBlocks(readme).filter((code) =>
-    /\b(demo|createDemo)\b/.test(code),
+    /\b(?:demo|createDemo)\b/.test(code),
   );
 
   for (const [index, code] of blocks.entries()) {
@@ -238,13 +239,13 @@ test('the package.json and the README name the package that generate is given', 
     readme: true,
     mode: 'full',
   });
-  const manifest = JSON.parse(
+  const manifest: unknown = JSON.parse(
     await readFile(join(output.path, 'package.json'), 'utf8'),
   );
   const readme = await readFile(join(output.path, 'README.md'), 'utf8');
 
   assert.equal(packageName, '@acme/pets');
-  assert.equal(manifest.name, '@acme/pets');
+  assert.equal(valueAtPointer(manifest, ['name']), '@acme/pets');
   assert.match(readme, /^npm install @acme\/pets$/m);
   assert.match(readme, /from '@acme\/pets';/);
   assert.doesNotMatch(readme, /@demo\/sdk/);
@@ -278,11 +279,11 @@ test('the README of a spec without a paginated operation has no pagination secti
 test("a bodyless operation's input documents its parameters and no unknown type", async () => {
   const readme = await readmeOf(catalog);
 
-  const input = section(
+  const [, input = ''] = section(
     readme,
     '### listOwnerPets | _GET /owners/{ownerId}/pets_',
-  ).split('#### Input')[1];
-  assert.ok(input, 'the operation has an Input section');
+  ).split('#### Input');
+  assert.notEqual(input, '', 'the operation has an Input section');
   const documented = input.slice(0, input.indexOf('#### Output'));
   assert.match(
     documented,
@@ -303,10 +304,10 @@ test("a bodyless operation's input documents its parameters and no unknown type"
 test('the README stream download reads the stream with the Web Streams API', async () => {
   const readme = await readmeOf(catalog);
 
-  const [download] = typescriptBlocks(
+  const [download = ''] = typescriptBlocks(
     section(readme, '### downloadPhoto | _GET /pets/{petId}/photo_'),
   );
-  assert.ok(download);
+  assert.notEqual(download, '');
   assert.match(download, /^for await \(const chunk of stream\) \{$/m);
   assert.doesNotMatch(download, /writeFile|node:/);
 });
@@ -318,11 +319,15 @@ test('a README authentication block imports the client it creates', async () => 
     readme.indexOf('## Authentication'),
     readme.indexOf('## Pagination'),
   );
-  const blocks = typescriptBlocks(authentication);
-  assert.equal(blocks.length, 2);
-  for (const code of blocks) {
-    assert.match(code, /^import \{ createDemo \} from '@acme\/pets';$/m);
-  }
+  assert.deepEqual(
+    typescriptBlocks(authentication).map(
+      (code) => /^import \{ createDemo \} .*$/m.exec(code)?.[0],
+    ),
+    [
+      "import { createDemo } from '@acme/pets';",
+      "import { createDemo } from '@acme/pets';",
+    ],
+  );
 });
 
 test('the README error examples call the first operation of the spec', async () => {
@@ -351,10 +356,10 @@ test('the README ParseError example sends an input the client refuses', async (t
     mode: 'full',
   });
   const readme = await readFile(join(workspace.path, 'README.md'), 'utf8');
-  const [example] = typescriptBlocks(readme).filter((code) =>
+  const [example = ''] = typescriptBlocks(readme).filter((code) =>
     code.includes('@ts-expect-error'),
   );
-  assert.ok(example);
+  assert.notEqual(example, '');
   const script = join(workspace.path, 'src', 'parse-error.ts');
   await writeFile(
     script,
@@ -504,7 +509,7 @@ test('every README code block of a document with const properties type-checks ag
   await using workspace = await generated('readme-const-');
   const readme = await readFile(join(workspace.path, 'README.md'), 'utf8');
   const blocks = typescriptBlocks(readme).filter((code) =>
-    /\b(demo|createDemo)\b/.test(code),
+    /\b(?:demo|createDemo)\b/.test(code),
   );
 
   for (const [index, code] of blocks.entries()) {
@@ -553,11 +558,11 @@ test('a const false response property is typed as the literal false', async () =
 test('the README request snippet gives an optional const property its value', async () => {
   await using workspace = await generated('readme-optional-const-');
   const readme = await readFile(join(workspace.path, 'README.md'), 'utf8');
-  const [usage] = typescriptBlocks(
+  const [usage = ''] = typescriptBlocks(
     readme.slice(readme.indexOf('### submitIntake')),
   );
 
-  assert.ok(usage);
+  assert.notEqual(usage, '');
   assert.match(usage, /^ {2}"flag": false,$/m);
 });
 
