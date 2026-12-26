@@ -107,7 +107,7 @@ test("nx sync writes each stale derived document a project's tsconfig declares, 
     join(workspace.path, 'web/tsconfig.app.json'),
   );
   const derivation = await document?.derive();
-  assert.ok(derivation?.kind === 'derived');
+  assert.equal(derivation?.kind, 'derived');
   assert.equal(
     await readFile(join(workspace.path, 'web/src/backend.openapi'), 'utf8'),
     derivation.text,
@@ -146,7 +146,7 @@ test('nx sync writes the derived document of every project, two apps of one back
     join(workspace.path, 'web/tsconfig.app.json'),
   );
   const derivation = await document?.derive();
-  assert.ok(derivation?.kind === 'derived');
+  assert.equal(derivation?.kind, 'derived');
   assert.equal(
     await readFile(join(workspace.path, 'web/src/backend.openapi'), 'utf8'),
     derivation.text,
@@ -225,6 +225,35 @@ const second = await run();
 process.stdout.write(JSON.stringify({ first, second }));
 `;
 
+function isDaemonRuns(
+  value: unknown,
+): value is { first: string; second: string } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'first' in value &&
+    typeof value.first === 'string' &&
+    'second' in value &&
+    typeof value.second === 'string'
+  );
+}
+
+function hasPaths(value: unknown): value is { paths: object } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'paths' in value &&
+    typeof value.paths === 'object' &&
+    value.paths !== null
+  );
+}
+
+function documentPaths(text: string) {
+  const document: unknown = JSON.parse(text);
+  assert.ok(hasPaths(document), text);
+  return Object.keys(document.paths);
+}
+
 test('the generator run again in one process, as the Nx daemon runs it, derives after a backend edit the document a fresh nx sync writes', async (t) => {
   await using workspace = await workspaceDirectory('nx-openapi-sync-daemon-');
   await writeWorkspace(workspace.path);
@@ -257,13 +286,12 @@ test('the generator run again in one process, as the Nx daemon runs it, derives 
 
   assert.equal(daemon.exitCode, 0, daemon.stdout + daemon.stderr);
   assert.equal(fresh.exitCode, 0, fresh.stdout + fresh.stderr);
-  const runs: { first: string; second: string } = JSON.parse(daemon.stdout);
-  assert.deepStrictEqual(Object.keys(JSON.parse(runs.first).paths), ['/books']);
+  const runs: unknown = JSON.parse(daemon.stdout);
+  assert.ok(isDaemonRuns(runs), daemon.stdout);
+  assert.deepStrictEqual(documentPaths(runs.first), ['/books']);
   assert.equal(
     runs.second,
     await readFile(join(root, 'web/src/backend.openapi'), 'utf8'),
   );
-  assert.deepStrictEqual(Object.keys(JSON.parse(runs.second).paths), [
-    '/shelves',
-  ]);
+  assert.deepStrictEqual(documentPaths(runs.second), ['/shelves']);
 });
