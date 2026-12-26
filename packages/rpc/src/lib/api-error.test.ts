@@ -74,9 +74,8 @@ test('RPC client rejects a declared error status with its APIError subclass, an 
         error.message,
         'Request failed with status code 400: {"message":"id must be numeric"}',
       );
-      assert.ok(error.stack);
       assert.match(
-        error.stack,
+        error.stack ?? '',
         /^APIError: Request failed with status code 400/,
       );
       return true;

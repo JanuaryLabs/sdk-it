@@ -55,9 +55,9 @@ test('a const property accepts its value', async () => {
   await using dir = await new TemporaryFiles().directory('rpc-const-');
   const client = await constClient(dir);
 
-  await assert.doesNotReject(
-    client.request('POST /answers', { answer: 'none' }),
-  );
+  const response = await client.request('POST /answers', { answer: 'none' });
+
+  assert.equal(response.status, 204);
 });
 
 function answers(property: object, required: string[]) {
@@ -132,9 +132,8 @@ test('a const false property refuses true and accepts false', async () => {
     client.request('POST /answers', { answer: true }),
     parseErrorFor('answer'),
   );
-  await assert.doesNotReject(
-    client.request('POST /answers', { answer: false }),
-  );
+  const response = await client.request('POST /answers', { answer: false });
+  assert.equal(response.status, 204);
 });
 
 test('an object const accepts exactly its JSON value', async () => {
@@ -144,9 +143,11 @@ test('an object const accepts exactly its JSON value', async () => {
     answers({ const: { x: 1, tags: ['a'] } }, ['answer']),
   );
 
-  await assert.doesNotReject(
-    client.request('POST /answers', { answer: { x: 1, tags: ['a'] } }),
-  );
+  const response = await client.request('POST /answers', {
+    answer: { x: 1, tags: ['a'] },
+  });
+
+  assert.equal(response.status, 204);
 });
 
 void test.each(

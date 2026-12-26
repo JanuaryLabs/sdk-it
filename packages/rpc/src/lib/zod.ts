@@ -44,7 +44,7 @@ export class RuntimeZodConverter {
   }
 
   #object(schema: SchemaObject): ZodType {
-    const properties = schema.properties || {};
+    const properties = schema.properties ?? {};
     const required = requiredOn(schema, this.#spec, 'request');
 
     // Convert each property
@@ -57,14 +57,11 @@ export class RuntimeZodConverter {
 
     let result = z.object(shape);
 
-    // Handle additional properties
-    if (schema.additionalProperties) {
-      if (typeof schema.additionalProperties === 'object') {
-        const addPropSchema = this.handle(schema.additionalProperties, true);
-        result = result.catchall(addPropSchema);
-      } else if (schema.additionalProperties === true) {
-        result = result.catchall(z.unknown());
-      }
+    const additionalProperties = schema.additionalProperties ?? false;
+    if (additionalProperties === true) {
+      result = result.catchall(z.unknown());
+    } else if (typeof additionalProperties === 'object') {
+      result = result.catchall(this.handle(additionalProperties, true));
     }
 
     return result;
@@ -394,7 +391,7 @@ export class RuntimeZodConverter {
           : [];
 
       // Backward compatibility with OpenAPI 3.0 nullable
-      if ('nullable' in schema && schema.nullable) {
+      if ('nullable' in schema && schema.nullable === true) {
         types.push('null');
       }
 

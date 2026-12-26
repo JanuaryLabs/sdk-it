@@ -82,10 +82,9 @@ test('a const property the input leaves out is refused, not filled with its valu
     client.request('POST /patients', { medications: { answer: 'none' } }),
     parseErrorFor('kind'),
   );
-  await assert.doesNotReject(
-    client.request('POST /patients', {
-      kind: 'intake',
-      medications: { answer: 'none' },
-    }),
-  );
+  const response = await client.request('POST /patients', {
+    kind: 'intake',
+    medications: { answer: 'none' },
+  });
+  assert.equal(response.status, 204);
 });

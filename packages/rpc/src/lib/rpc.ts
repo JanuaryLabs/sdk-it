@@ -7,7 +7,6 @@ import * as http from '@sdk-it/runtime';
 import {
   Dispatcher,
   type HeadersInit,
-  type Interceptor,
   type Method,
   type OutputType,
   type Parser,
@@ -93,11 +92,13 @@ const baseUrlSchema: z.ZodPipe<
   if (/^[a-z][a-z\d+.-]*:/i.test(value)) {
     return value;
   }
-  const page: { href: string } | undefined = Reflect.get(
-    globalThis,
-    'location',
-  );
-  if (page === undefined) {
+  const page: unknown = Reflect.get(globalThis, 'location');
+  if (
+    typeof page !== 'object' ||
+    page === null ||
+    !('href' in page) ||
+    typeof page.href !== 'string'
+  ) {
     throw new TypeError(
       `baseUrl "${value}" is relative, and there is no page location to resolve it against.`,
     );
@@ -105,26 +106,23 @@ const baseUrlSchema: z.ZodPipe<
   return new URL(value, page.href).href;
 });
 
-const optionsSchema: z.ZodObject<
-  {
-    token: z.ZodPipe<
-      z.ZodOptional<z.ZodUnion<readonly [z.ZodString, typeof callable]>>,
-      z.ZodTransform<
-        string | undefined,
-        string | (() => string | Promise<string>) | undefined
-      >
-    >;
-    fetch: typeof fetchType;
-    baseUrl: typeof baseUrlSchema;
-    headers: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
-  },
-  z.core.$strip
-> = z.object({
+const optionsSchema: z.ZodObject<{
+  token: z.ZodPipe<
+    z.ZodOptional<z.ZodUnion<readonly [z.ZodString, typeof callable]>>,
+    z.ZodTransform<
+      string | undefined,
+      string | (() => string | Promise<string>) | undefined
+    >
+  >;
+  fetch: typeof fetchType;
+  baseUrl: typeof baseUrlSchema;
+  headers: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+}> = z.object({
   token: z
     .union([z.string(), callable])
     .optional()
     .transform(async (token, ctx) => {
-      if (!token) return undefined;
+      if (token === undefined || token === '') return undefined;
       const value = typeof token === 'function' ? await token() : token;
       if (typeof value !== 'string') {
         ctx.addIssue({
@@ -142,24 +140,50 @@ const optionsSchema: z.ZodObject<
 
 export type ClientOptions = z.input<typeof optionsSchema>;
 
+/** One way to call an operation of the spec, under its endpoint key in `Client.schemas`. */
+export interface Endpoint extends Pick<http.Route, 'schema' | 'output'> {
+  operationId: string;
+  dispatch(
+    input: object,
+    options: http.DispatchOptions,
+  ): Promise<http.APIResponse>;
+}
+
+function endpointAt(schemas: Record<string, Endpoint>, key: string) {
+  const endpoint = schemas[key];
+  if (endpoint === undefined) {
+    throw new TypeError(`The spec has no endpoint '${key}'`);
+  }
+  return endpoint;
+}
+
 export class Client {
   public options: ClientOptions;
-  public schemas: Record<string, any>;
-  constructor(options: ClientOptions, schemas: Record<string, any>) {
+  public schemas: Record<string, Endpoint>;
+  constructor(options: ClientOptions, schemas: Record<string, Endpoint>) {
     this.options = options;
     this.schemas = schemas;
   }
 
   async request(
     endpoint: string,
-    input: any,
+    input: unknown,
     options?: { signal?: AbortSignal; headers?: HeadersInit },
-  ): Promise<any> {
-    const route = this.schemas[endpoint];
-    const withDefaultInputs = Object.assign({}, this.#defaultInputs, input);
+  ): Promise<http.APIResponse> {
+    const route = endpointAt(this.schemas, endpoint);
+    const withDefaultInputs: unknown = Object.assign(
+      {},
+      this.#defaultInputs,
+      input,
+    );
     const parsedInput = parseInput(route.schema, withDefaultInputs);
+    if (typeof parsedInput !== 'object' || parsedInput === null) {
+      throw new TypeError(
+        `The input schema of '${endpoint}' gives a value that is not an object`,
+      );
+    }
     const clientOptions = await optionsSchema.parseAsync(this.options);
-    const result = await route.dispatch(parsedInput, {
+    return route.dispatch(parsedInput, {
       fetch: clientOptions.fetch,
       baseUrl: clientOptions.baseUrl,
       interceptors: [
@@ -168,9 +192,8 @@ export class Client {
           options?.headers ?? {},
         ),
       ],
-      signal: options?.signal,
+      ...(options?.signal ? { signal: options.signal } : {}),
     });
-    return result;
   }
 
   async #defaultHeaders() {
@@ -216,7 +239,7 @@ export function createRpc(
   ir: IR,
   options: Partial<ClientOptions> = {},
 ): Client {
-  const schemas: Record<string, any> = {};
+  const schemas: Record<string, Endpoint> = {};
   forEachOperation(ir, (entry, operation) => {
     const method = httpMethods[entry.method];
     for (const sent of operationInputs(ir, operation)) {
@@ -224,15 +247,7 @@ export function createRpc(
         operationId: operation.operationId,
         output: toOutputs(operation),
         schema: schemaToZod(sent.schema, ir, { required: true }),
-        async dispatch(
-          input: any,
-          options: {
-            signal?: AbortSignal;
-            interceptors: Interceptor[];
-            fetch: z.infer<typeof fetchType>;
-            baseUrl: string;
-          },
-        ) {
+        async dispatch(input, options) {
           const dispatcher = new Dispatcher(
             options.interceptors,
             options.fetch,
@@ -312,18 +327,22 @@ export async function toAgents(
       includeTool = !!toolInfo;
     }
     if (includeTool) {
-      const name = toolInfo?.name || operation['x-fn-name'];
+      const name =
+        toolInfo?.name === undefined || toolInfo.name === ''
+          ? operation['x-fn-name']
+          : toolInfo.name;
       for (const sent of operationInputs(ir, operation)) {
         if (carriesBinary(ir, sent)) {
           continue;
         }
         const key = inputEndpoint(endpoint, sent);
         const description =
-          toolInfo?.description || operation.description || operation.summary;
+          [toolInfo?.description, operation.description].find(Boolean) ??
+          operation.summary;
         group.tools[inputName(name, sent)] = tool({
           type: 'function',
           ...(description === undefined ? {} : { description }),
-          inputSchema: toToolSchema(client.schemas[key].schema),
+          inputSchema: toToolSchema(endpointAt(client.schemas, key).schema),
           execute: async (input) => {
             const response = await client.request(key, input);
             return JSON.stringify(response);
@@ -340,15 +359,25 @@ export async function toAgents(
   for (const [agentName, { tools, definition }] of Object.entries(groups)) {
     // The tag's x-name, else its display name; its x-instructions, else its
     // description. The TypeScript generator's agentSettings repeats this rule.
-    const id: string =
-      definition['x-name'] ?? definition.summary ?? definition.name;
-    const instructions: string | undefined =
-      definition['x-instructions'] ?? definition.description;
+    const id =
+      authoredText(definition, 'x-name') ??
+      definition.summary ??
+      definition.name;
+    const instructions =
+      authoredText(definition, 'x-instructions') ?? definition.description;
     agents[agentName] =
       instructions === undefined ? { id, tools } : { id, instructions, tools };
   }
 
   return agents;
+}
+
+function authoredText(
+  definition: TagObject,
+  key: 'x-name' | 'x-instructions',
+): string | undefined {
+  const text: unknown = definition[key];
+  return typeof text === 'string' ? text : undefined;
 }
 
 const TOOL_COERCE_MARKER = 'x-sdkit-tool-coerce';
@@ -359,13 +388,11 @@ const TOOL_COERCE_MARKER = 'x-sdkit-tool-coerce';
  * every tool call shaped exactly as the advertised schema instructs would be
  * rejected by the validator.
  */
-function coerceToolValue(value: any, schema: any): any {
-  if (
-    !schema ||
-    typeof schema !== 'object' ||
-    value === null ||
-    value === undefined
-  ) {
+function coerceToolValue(
+  value: unknown,
+  schema: z.core.JSONSchema._JSONSchema | undefined,
+): unknown {
+  if (typeof schema !== 'object' || value === null || value === undefined) {
     return value;
   }
   const marker = schema[TOOL_COERCE_MARKER];
@@ -374,37 +401,34 @@ function coerceToolValue(value: any, schema: any): any {
     return Number.isNaN(date.getTime()) ? value : date;
   }
   if (Array.isArray(value)) {
-    if (Array.isArray(schema.items)) {
+    const { items = false, additionalItems } = schema;
+    if (Array.isArray(items)) {
       return value.map((item, index) =>
-        coerceToolValue(item, schema.items[index] ?? schema.additionalItems),
+        coerceToolValue(item, items[index] ?? additionalItems),
       );
     }
-    if (schema.items) {
-      return value.map((item) => coerceToolValue(item, schema.items));
-    }
-    return value;
+    return items === false
+      ? value
+      : value.map((item) => coerceToolValue(item, items));
   }
+  const { properties, additionalProperties = false } = schema;
   if (
     typeof value === 'object' &&
-    (schema.properties || schema.additionalProperties)
+    (properties !== undefined || additionalProperties !== false)
   ) {
-    const out: Record<string, any> = { ...value };
+    const out: Record<string, unknown> = { ...value };
     for (const [key, propValue] of Object.entries(out)) {
-      const propSchema =
-        schema.properties?.[key] ??
-        (typeof schema.additionalProperties === 'object'
-          ? schema.additionalProperties
-          : undefined);
-      if (propSchema) out[key] = coerceToolValue(propValue, propSchema);
+      out[key] = coerceToolValue(
+        propValue,
+        properties?.[key] ?? additionalProperties,
+      );
     }
     return out;
   }
-  for (const key of ['anyOf', 'oneOf', 'allOf']) {
-    if (Array.isArray(schema[key])) {
-      for (const member of schema[key]) {
-        const coerced = coerceToolValue(value, member);
-        if (coerced !== value) return coerced;
-      }
+  for (const members of [schema.anyOf, schema.oneOf, schema.allOf]) {
+    for (const member of members ?? []) {
+      const coerced = coerceToolValue(value, member);
+      if (coerced !== value) return coerced;
     }
   }
   return value;
@@ -431,11 +455,14 @@ function toToolSchema(schema: z.ZodType) {
       }
     },
   });
-  const advertised = JSON.parse(
-    JSON.stringify(marked, (key, value) =>
+  const advertised: unknown = JSON.parse(
+    JSON.stringify(marked, (key, value: unknown) =>
       key === TOOL_COERCE_MARKER ? undefined : value,
     ),
   );
+  if (typeof advertised !== 'object' || advertised === null) {
+    throw new TypeError('The JSON schema of a tool input is not an object');
+  }
   return jsonSchema(advertised, {
     validate: (value) => {
       const coerced = coerceToolValue(value, marked);

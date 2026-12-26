@@ -137,12 +137,11 @@ test('a discriminated oneOf refuses an unknown discriminator value at the discri
       return true;
     },
   );
-  await assert.doesNotReject(
-    client.request('POST /patients', {
-      kind: 'intake',
-      medications: { answer: 'yes', entries: ['a'] },
-    }),
-  );
+  const response = await client.request('POST /patients', {
+    kind: 'intake',
+    medications: { answer: 'yes', entries: ['a'] },
+  });
+  assert.equal(response.status, 204);
 });
 
 test('a discriminator whose branches declare no literal value still validates as oneOf', async () => {
@@ -155,9 +154,10 @@ test('a discriminator whose branches declare no literal value still validates as
     fetch: async () => new Response(null, { status: 204 }),
   });
 
-  await assert.doesNotReject(
-    client.request('POST /pets', { $body: { petType: 'cat', lives: 9 } }),
-  );
+  const response = await client.request('POST /pets', {
+    $body: { petType: 'cat', lives: 9 },
+  });
+  assert.equal(response.status, 204);
 });
 
 function things(
@@ -236,9 +236,10 @@ test('a mapping-only discriminator refuses an input that matches more than one b
     }),
     (error: { name: string }) => error.name === 'ParseError',
   );
-  await assert.doesNotReject(
-    client.request('POST /pets', { $body: { petType: 'cat', lives: 9 } }),
-  );
+  const response = await client.request('POST /pets', {
+    $body: { petType: 'cat', lives: 9 },
+  });
+  assert.equal(response.status, 204);
 });
 
 test('branches that share a discriminator value validate as oneOf', async () => {
@@ -262,9 +263,11 @@ test('branches that share a discriminator value validate as oneOf', async () => 
     }),
   );
 
-  await assert.doesNotReject(
-    client.request('POST /things', { value: { k: 'a', x: 's' } }),
-  );
+  const response = await client.request('POST /things', {
+    value: { k: 'a', x: 's' },
+  });
+
+  assert.equal(response.status, 204);
 });
 
 test('a branch that does not require the discriminator accepts an input without it', async () => {
@@ -284,7 +287,9 @@ test('a branch that does not require the discriminator accepts an input without 
     }),
   );
 
-  await assert.doesNotReject(client.request('POST /things', { value: {} }));
+  const response = await client.request('POST /things', { value: {} });
+
+  assert.equal(response.status, 204);
 });
 
 test('a branch typed object or null accepts null', async () => {
@@ -308,7 +313,9 @@ test('a branch typed object or null accepts null', async () => {
     }),
   );
 
-  await assert.doesNotReject(client.request('POST /things', { value: null }));
+  const response = await client.request('POST /things', { value: null });
+
+  assert.equal(response.status, 204);
 });
 
 test('an OpenAPI 3.0 nullable branch accepts null', async () => {
@@ -337,7 +344,9 @@ test('an OpenAPI 3.0 nullable branch accepts null', async () => {
     ),
   );
 
-  await assert.doesNotReject(client.request('POST /things', { value: null }));
+  const response = await client.request('POST /things', { value: null });
+
+  assert.equal(response.status, 204);
 });
 
 test('a branch with a default accepts a valid input', async () => {
@@ -362,9 +371,9 @@ test('a branch with a default accepts a valid input', async () => {
     }),
   );
 
-  await assert.doesNotReject(
-    client.request('POST /things', { value: { k: 'a' } }),
-  );
+  const response = await client.request('POST /things', { value: { k: 'a' } });
+
+  assert.equal(response.status, 204);
 });
 
 test('a discriminator given by an enum refuses an unknown value at the discriminator', async () => {
@@ -431,9 +440,8 @@ test('a discriminator whose const is not a literal validates as oneOf', async ()
     }),
   );
 
-  await assert.doesNotReject(
-    client.request('POST /things', { value: { k: 'b' } }),
-  );
+  const response = await client.request('POST /things', { value: { k: 'b' } });
+  assert.equal(response.status, 204);
   await assert.rejects(
     client.request('POST /things', { value: { k: 'z' } }),
     refusedAt('value', ['value']),
@@ -474,9 +482,8 @@ test('referenced branches, one recursive, refuse an unknown value at the discrim
     client.request('POST /things', { value: { kind: 'link' } }),
     refusedAt('value', ['value', 'kind']),
   );
-  await assert.doesNotReject(
-    client.request('POST /things', {
-      value: { kind: 'folder', parent: { kind: 'folder' } },
-    }),
-  );
+  const response = await client.request('POST /things', {
+    value: { kind: 'folder', parent: { kind: 'folder' } },
+  });
+  assert.equal(response.status, 204);
 });

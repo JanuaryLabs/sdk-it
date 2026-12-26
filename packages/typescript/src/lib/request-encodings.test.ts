@@ -823,3 +823,42 @@ test("a generated AI SDK group takes the tag's authored x-name and x-instruction
   assert.deepEqual(Object.keys(agents.plain).sort(), ['id', 'tools']);
   assert.equal(agents.plain.id, 'plain');
 });
+
+test("a generated AI SDK group whose tag's x-name and x-instructions are not text takes the tag's summary as its id and its description as its instructions", async () => {
+  await using workspace = await workspaceDirectory('request-agent-no-text-');
+
+  const generated = await generateClient(
+    workspace.path,
+    {
+      openapi: '3.1.0',
+      info: { title: 'Agents', version: '1.0.0' },
+      servers: [{ url: 'https://api.test' }],
+      tags: [
+        {
+          name: 'users',
+          summary: 'Users',
+          description: 'Manage users',
+          'x-name': 2024,
+          'x-instructions': ['List users', 'Add users'],
+        },
+      ],
+      paths: {
+        '/users': {
+          get: {
+            operationId: 'listUsers',
+            tags: ['users'],
+            responses: { '204': { description: 'Done' } },
+          },
+        },
+      },
+    },
+    '',
+    'ai-sdk',
+  );
+
+  assert.deepEqual(generated.diagnostics, []);
+  assert.partialDeepStrictEqual(
+    { ...generated.agents },
+    { users: { id: 'Users', instructions: 'Manage users' } },
+  );
+});

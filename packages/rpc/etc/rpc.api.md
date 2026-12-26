@@ -6,6 +6,7 @@
 
 import { fetchType } from '@sdk-it/runtime';
 import { HeadersInit as HeadersInit_2 } from '@sdk-it/runtime';
+import * as http from '@sdk-it/runtime';
 import { IR } from '@sdk-it/spec';
 import { OpenAPIDocument } from '@sdk-it/core';
 import type { ReferenceObject } from 'openapi3-ts/oas31';
@@ -16,16 +17,16 @@ import { ZodType } from 'zod';
 
 // @public (undocumented)
 export class Client {
-    constructor(options: ClientOptions, schemas: Record<string, any>);
+    constructor(options: ClientOptions, schemas: Record<string, Endpoint>);
     // (undocumented)
     options: ClientOptions;
     // (undocumented)
-    request(endpoint: string, input: any, options?: {
+    request(endpoint: string, input: unknown, options?: {
         signal?: AbortSignal;
         headers?: HeadersInit_2;
-    }): Promise<any>;
+    }): Promise<http.APIResponse>;
     // (undocumented)
-    schemas: Record<string, any>;
+    schemas: Record<string, Endpoint>;
     // (undocumented)
     setOptions(options: Partial<ClientOptions>): void;
 }
@@ -37,6 +38,14 @@ export type ClientOptions = z.input<typeof optionsSchema>;
 
 // @public (undocumented)
 export function createRpc(ir: IR, options?: Partial<ClientOptions>): Client;
+
+// @public
+export interface Endpoint extends Pick<http.Route, 'schema' | 'output'> {
+    // (undocumented)
+    dispatch(input: object, options: http.DispatchOptions): Promise<http.APIResponse>;
+    // (undocumented)
+    operationId: string;
+}
 
 // @public (undocumented)
 export function rpc(openapi: string, options?: Partial<ClientOptions>): Promise<Client>;

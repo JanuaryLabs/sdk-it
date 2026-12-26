@@ -4,7 +4,6 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { setTimeout } from 'node:timers/promises';
 
 import { rpc } from '@sdk-it/rpc';
 import {
@@ -99,24 +98,24 @@ describe('Client options: token resolution', () => {
 
     current = 'second';
     await client.request('GET /users', {});
-    assert.equal(received?.headers.get('authorization'), 'Bearer second');
+    assert.equal(received.headers.get('authorization'), 'Bearer second');
   });
 
   test('token as async function: awaited before Authorization header is set', async () => {
     await using spec = await specFile(okSpec);
+    const token = Promise.withResolvers<string>();
     let received: Request | undefined;
     const client = await rpc(spec.specPath, {
-      token: async () => {
-        await setTimeout(5);
-        return 'async-token';
-      },
+      token: async () => token.promise,
       fetch: async (req) => {
         received = req;
         return jsonResponse({ users: [] });
       },
     });
 
-    await client.request('GET /users', {});
+    const request = client.request('GET /users', {});
+    token.resolve('async-token');
+    await request;
     assert.equal(received?.headers.get('authorization'), 'Bearer async-token');
   });
 
@@ -173,19 +172,19 @@ describe('Client options: baseUrl resolution', () => {
 
   test('baseUrl as async function: awaited', async () => {
     await using spec = await specFile(okSpec);
+    const baseUrl = Promise.withResolvers<string>();
     let received: Request | undefined;
     const client = await rpc(spec.specPath, {
-      baseUrl: async () => {
-        await setTimeout(5);
-        return 'http://async.example.com';
-      },
+      baseUrl: async () => baseUrl.promise,
       fetch: async (req) => {
         received = req;
         return jsonResponse({ users: [] });
       },
     });
 
-    await client.request('GET /users', {});
+    const request = client.request('GET /users', {});
+    baseUrl.resolve('http://async.example.com');
+    await request;
     assert.ok(received?.url.startsWith('http://async.example.com/users'));
   });
 
@@ -222,16 +221,18 @@ describe('Client options: custom fetch shim', () => {
   });
 
   test('fetch undefined: Dispatcher falls back to global fetch', async () => {
-    const received: string[] = [];
+    const received: unknown[] = [];
     await using server = createServer((request, response) => {
-      received.push(`${request.method} ${request.url}`);
+      received.push([request.method, request.url]);
       response.setHeader('Content-Type', 'application/json');
       response.end('{"users":[]}');
     });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const address = server.address();
-    assert.ok(address !== null && typeof address === 'object');
+    if (address === null || typeof address === 'string') {
+      throw new TypeError('the server listens on no TCP port');
+    }
 
     const dispatcher = new Dispatcher([], undefined);
     const config: RequestConfig = {
@@ -240,7 +241,7 @@ describe('Client options: custom fetch shim', () => {
     };
     const resp = await dispatcher.send(config, [Ok]);
 
-    assert.deepEqual(received, ['GET /users']);
+    assert.deepEqual(received, [['GET', '/users']]);
     assert.equal(resp.status, 200);
     assert.deepEqual(resp.data, { users: [] });
   });
@@ -263,7 +264,7 @@ describe('Client options: headers record', () => {
 
     await client.request('GET /users', {});
     assert.equal(received?.headers.get('x-tenant-id'), 'acme');
-    assert.equal(received?.headers.get('x-request-source'), 'test');
+    assert.equal(received.headers.get('x-request-source'), 'test');
   });
 
   test('headers omitted: only operation defaults present', async () => {
@@ -417,7 +418,7 @@ describe('Dispatcher interceptors', () => {
     );
 
     assert.equal(received?.headers.get('x-default'), 'd');
-    assert.equal(received?.headers.get('x-existing'), 'kept');
+    assert.equal(received.headers.get('x-existing'), 'kept');
   });
 });
 
@@ -436,11 +437,7 @@ describe('Dispatcher.send error and parsing paths', () => {
           },
           [Ok],
         ),
-      (err: any) => {
-        assert.equal(err.status, 404);
-        assert.deepEqual(err.data, { message: 'nope' });
-        return true;
-      },
+      { name: 'APIError', status: 404, data: { message: 'nope' } },
     );
   });
 
@@ -458,11 +455,7 @@ describe('Dispatcher.send error and parsing paths', () => {
           },
           [Ok],
         ),
-      (err: any) => {
-        assert.equal(err.status, 500);
-        assert.deepEqual(err.data, { message: 'boom' });
-        return true;
-      },
+      { name: 'APIError', status: 500, data: { message: 'boom' } },
     );
   });
 
@@ -481,7 +474,7 @@ describe('Dispatcher.send error and parsing paths', () => {
           },
           [Ok],
         ),
-      (err: any) => err === boom,
+      (error) => error === boom,
     );
   });
 
@@ -493,14 +486,16 @@ describe('Dispatcher.send error and parsing paths', () => {
       });
     });
 
-    await assert.rejects(() =>
-      dispatcher.send(
-        {
-          url: new URL('http://example.com/x'),
-          init: { method: 'GET', headers: new Headers() },
-        },
-        [Ok],
-      ),
+    await assert.rejects(
+      () =>
+        dispatcher.send(
+          {
+            url: new URL('http://example.com/x'),
+            init: { method: 'GET', headers: new Headers() },
+          },
+          [Ok],
+        ),
+      SyntaxError,
     );
   });
 });
@@ -509,7 +504,7 @@ describe('fetchType schema invariants (v3 → v4 sentinel)', () => {
   test('fetchType.parse returns a callable wrapper for a custom fetch', async () => {
     const wrapped = fetchType.parse(async () => jsonResponse({ ok: true }));
     assert.equal(typeof wrapped, 'function');
-    const result = await wrapped!(new Request('http://example.com'));
+    const result = await wrapped?.(new Request('http://example.com'));
     assert.ok(result instanceof Response);
   });
 

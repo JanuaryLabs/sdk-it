@@ -112,9 +112,10 @@ describe('RuntimeZodConverter', () => {
     );
 
     assert.ok(schema instanceof ZodObject);
-    const shape = schema.shape;
-    assert.equal(shape.name.description, 'The user name');
-    assert.equal(shape.age.description, 'Age in years');
+    const shape: Record<string, { description?: string | undefined }> =
+      schema.shape;
+    assert.equal(shape.name?.description, 'The user name');
+    assert.equal(shape.age?.description, 'Age in years');
   });
 
   test('preserves description on enum schema', () => {
@@ -177,6 +178,16 @@ describe('RuntimeZodConverter', () => {
     assert.equal(schema.safeParse(null).success, true);
     assert.equal(schema.safeParse({ a: 1 }).success, true);
   });
+
+  void test.each(['true', 1] as const, (nullable) =>
+    test(`a nullable that is the ${typeof nullable} ${nullable}, not the boolean true, refuses null`, () => {
+      const definition = { type: 'string', nullable } as const;
+      const schema = converter.handle(definition, true);
+
+      assert.equal(schema.safeParse(null).success, false);
+      assert.equal(schema.parse('text'), 'text');
+    }),
+  );
 
   test('contentEncoding binary accepts Blob values', () => {
     const schema = converter.handle(

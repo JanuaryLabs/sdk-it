@@ -806,10 +806,10 @@ describe('schemaToZod — v3→v4 characterization (assorted)', () => {
       { required: true },
     );
     assert.ok(schema instanceof ZodObject);
-    const shape = schema.shape;
-    assert.equal(shape.age.safeParse(undefined).success, true);
-    assert.equal(shape.age.safeParse(5).success, true);
-    assert.equal(shape.age.safeParse('5').success, false);
+    assert.equal(schema.safeParse({}).success, true);
+    assert.equal(schema.safeParse({ age: undefined }).success, true);
+    assert.equal(schema.safeParse({ age: 5 }).success, true);
+    assert.equal(schema.safeParse({ age: '5' }).success, false);
   });
 
   test('union of multiple non-null types accepts any branch', () => {

@@ -108,9 +108,9 @@ void test.each(singleBodies, ({ media, schema, input, body }) =>
 
     assert.equal(sent.length, 1);
     assert.equal(sent[0]?.method, 'POST');
-    assert.equal(sent[0]?.url, 'https://api.test/notes');
-    assert.equal(sent[0]?.headers.get('content-type'), media);
-    assert.equal(await sent[0]?.text(), body);
+    assert.equal(sent[0].url, 'https://api.test/notes');
+    assert.equal(sent[0].headers.get('content-type'), media);
+    assert.equal(await sent[0].text(), body);
   }),
 );
 
@@ -176,7 +176,7 @@ test('rpc sends each encoding of an operation through its own key, the preferred
   assert.equal(await sent[1]?.text(), 'title=form');
   const form = await sent[2]?.formData();
   assert.equal(form?.get('title'), 'upload');
-  const file = form?.get('file');
+  const file = form.get('file');
   assert.ok(file instanceof Blob);
   assert.equal(await file.text(), 'bytes');
   assert.equal(await sent[3]?.text(), 'plain');
@@ -259,7 +259,9 @@ test('rpc sends a multipart array of files as one part per file', async () => {
   const files = (await request.formData()).getAll('files');
   assert.deepEqual(
     await Promise.all(
-      files.map((file) => (typeof file === 'string' ? file : file.text())),
+      files.map(async (file) =>
+        typeof file === 'string' ? file : file.text(),
+      ),
     ),
     ['a', 'b'],
   );
@@ -296,7 +298,8 @@ test('rpc sends no multipart part for a field the caller leaves out or an empty 
   await client.request('POST /notes', { files: [new Blob(['a'])], tags: [] });
 
   const [first, second] = sent;
-  assert.ok(first && second);
+  assert.ok(first);
+  assert.ok(second);
   assert.deepEqual([...(await first.formData()).keys()], ['files']);
   assert.deepEqual([...(await second.formData()).keys()], ['files']);
 });
@@ -408,7 +411,9 @@ test('rpc agents keep every group: a spaced, a digit-leading and an untagged one
     { baseUrl: 'https://api.test', fetch: capture().fetch },
   );
 
-  assert.ok(agents.user_profiles && agents._2fa && agents.billing);
+  assert.ok(agents.user_profiles);
+  assert.ok(agents._2fa);
+  assert.ok(agents.billing);
   assert.deepEqual(Object.keys(agents.user_profiles.tools), ['listProfiles']);
   assert.deepEqual(Object.keys(agents._2fa.tools), ['enableTwoFactor']);
   assert.deepEqual(Object.keys(agents.billing.tools), ['listInvoices']);
@@ -471,10 +476,10 @@ test("an rpc agent takes the tag's authored x-name and x-instructions first, els
   );
 
   assert.equal(agents.billing?.id, "Billing 'Agent'");
-  assert.equal(agents.billing?.instructions, 'Handle invoices');
+  assert.equal(agents.billing.instructions, 'Handle invoices');
   assert.equal(agents.notes?.id, 'Notes');
-  assert.equal(agents.notes?.instructions, 'Use `notes` and ${x}\nthen stop');
+  assert.equal(agents.notes.instructions, 'Use `notes` and ${x}\nthen stop');
   assert.ok(agents.plain);
   assert.deepEqual(Object.keys(agents.plain).sort(), ['id', 'tools']);
-  assert.equal(agents.plain?.id, 'plain');
+  assert.equal(agents.plain.id, 'plain');
 });

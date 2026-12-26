@@ -127,11 +127,17 @@ test('RPC client hands server-sent events over as a listener', async () => {
   });
 
   const response = await client.request('GET /events', {});
-  const listen: (eventType: string) => AsyncIterable<string> = response.data;
-  const messages = await Array.fromAsync(listen('message'));
+  assert.ok(isListener(response.data));
+  const messages = await Array.fromAsync(response.data('message'));
 
   assert.deepStrictEqual(messages, ['one']);
 });
+
+function isListener(
+  data: unknown,
+): data is (eventType: string) => AsyncIterable<string> {
+  return typeof data === 'function';
+}
 
 test('RPC client rejects the event listener when the stream fails', async () => {
   await using workspace = await new TemporaryFiles().directory(
@@ -178,7 +184,8 @@ test('RPC client rejects the event listener when the stream fails', async () => 
   });
 
   const response = await client.request('GET /events', {});
-  const listen: (eventType: string) => AsyncIterable<string> = response.data;
+  assert.ok(isListener(response.data));
+  const listen = response.data;
   const received: string[] = [];
   await assert.rejects(
     async () => {

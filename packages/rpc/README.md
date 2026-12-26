@@ -31,7 +31,9 @@ console.log(response.status, response.data);
 The endpoint key is the uppercase HTTP method followed by the OpenAPI path.
 Inputs are validated before dispatch. Non-success HTTP responses throw an
 `APIError` subclass; successful calls return an `APIResponse` with `status`,
-`headers`, and `data`.
+`headers`, and `data`. `data` is `unknown`, because the client reads the
+document at run time: check it, for example with a zod schema, before you read
+it.
 
 These classes come from [`@sdk-it/runtime`](../runtime/README.md). Import them
 from that package:

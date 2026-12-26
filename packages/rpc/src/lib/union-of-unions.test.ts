@@ -100,11 +100,11 @@ void test.each(
         fetch: async () => new Response(null, { status: 204 }),
       });
 
-      // Act and assert
-      await assert.doesNotReject(
-        client.request('POST /flags', body),
-        JSON.stringify(body),
-      );
+      // Act
+      const response = await client.request('POST /flags', body);
+
+      // Assert
+      assert.equal(response.status, 204, JSON.stringify(body));
     }),
 );
 

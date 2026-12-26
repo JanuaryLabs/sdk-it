@@ -51,9 +51,9 @@ void test.each([{ kind: 'circle' }, [1, 2], 'plain'], (member) =>
       shapes({ enum: [{ kind: 'circle' }, [1, 2], 'plain'] }),
     );
 
-    await assert.doesNotReject(
-      client.request('POST /shapes', { shape: member }),
-    );
+    const response = await client.request('POST /shapes', { shape: member });
+
+    assert.equal(response.status, 204);
   }),
 );
 

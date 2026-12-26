@@ -10,7 +10,9 @@ async function advertisedSchema(inputSchema: Parameters<typeof asSchema>[0]) {
   const schema = await asSchema(inputSchema).jsonSchema;
   const properties: Record<string, JSONSchema7> = {};
   for (const [name, definition] of Object.entries(schema.properties ?? {})) {
-    assert.ok(typeof definition === 'object', `${name} is a schema object`);
+    if (typeof definition === 'boolean') {
+      throw new TypeError(`${name} is not a schema object`);
+    }
     properties[name] = definition;
   }
   return { properties, required: schema.required };
@@ -265,8 +267,8 @@ describe('toAgents', () => {
     assert.ok(jsonSchema.required, 'schema lists required properties');
     assert.ok(jsonSchema.required.includes('name'), 'name is required');
     assert.ok(jsonSchema.required.includes('count'), 'count is required');
-    assert.ok(!jsonSchema.required?.includes('active'), 'active is optional');
-    assert.ok(!jsonSchema.required?.includes('sort'), 'sort is optional');
+    assert.ok(!jsonSchema.required.includes('active'), 'active is optional');
+    assert.ok(!jsonSchema.required.includes('sort'), 'sort is optional');
   });
 
   test('operations with different tags produce separate groups', async () => {
@@ -398,7 +400,7 @@ describe('toAgents', () => {
     });
 
     assert.ok(agents.users?.tools.getUsers, 'getUsers present');
-    assert.ok(agents.users?.tools.createUser, 'createUser present');
+    assert.ok(agents.users.tools.createUser, 'createUser present');
     assert.equal(Object.keys(agents).length, 1, 'only one group');
   });
 
@@ -416,8 +418,30 @@ describe('toAgents', () => {
       'instructions',
       'tools',
     ]);
-    assert.equal(agents.users?.id, 'User Agent');
-    assert.equal(agents.users?.instructions, 'Handle user queries');
+    assert.equal(agents.users.id, 'User Agent');
+    assert.equal(agents.users.instructions, 'Handle user queries');
+  });
+
+  test("an agent whose tag's x-name and x-instructions are not text takes the tag's summary as its id and its description as its instructions", async () => {
+    const spec = makeSpec({
+      tags: [
+        {
+          name: 'users',
+          summary: 'Users',
+          description: 'Manage users',
+          'x-name': 2024,
+          'x-instructions': 7,
+        },
+      ],
+    });
+    await using workspace = await writeSpec(spec);
+
+    const agents = await toAgents(workspace.specPath, {
+      baseUrl: 'http://localhost:3000',
+    });
+
+    assert.equal(agents.users?.id, 'Users');
+    assert.equal(agents.users.instructions, 'Manage users');
   });
 
   test('useTools: "defined" only includes operations with x-tool', async () => {
@@ -476,7 +500,7 @@ describe('toAgents', () => {
     });
     assert.ok(agentsFiltered.users?.tools.getUsers, 'x-tool op included');
     assert.equal(
-      agentsFiltered.users?.tools.createUser,
+      agentsFiltered.users.tools.createUser,
       undefined,
       'non-x-tool op excluded',
     );
@@ -485,7 +509,7 @@ describe('toAgents', () => {
       baseUrl: 'http://localhost:3000',
     });
     assert.ok(agentsAll.users?.tools.getUsers, 'x-tool op included');
-    assert.ok(agentsAll.users?.tools.createUser, 'non-x-tool op also included');
+    assert.ok(agentsAll.users.tools.createUser, 'non-x-tool op also included');
   });
 
   test('description falls back from x-tool → operation.description → summary', async () => {
@@ -561,12 +585,12 @@ describe('toAgents', () => {
       'x-tool.description takes priority',
     );
     assert.equal(
-      agents.users?.tools.toolB?.description,
+      agents.users.tools.toolB?.description,
       'Description B',
       'falls back to operation.description',
     );
     assert.equal(
-      agents.users?.tools.toolC?.description,
+      agents.users.tools.toolC?.description,
       'Summary C',
       'falls back to operation.summary',
     );
@@ -605,7 +629,7 @@ describe('toAgents', () => {
       'tool keyed by x-fn-name when x-tool.name is absent',
     );
     assert.equal(
-      agents.users?.tools.listUsers.description,
+      agents.users.tools.listUsers.description,
       'List users but no tool name',
     );
   });
@@ -701,7 +725,7 @@ describe('toAgents', () => {
 
   test('tool execute calls the correct endpoint and returns JSON string', async () => {
     const mockResponse = { users: [{ id: 1, name: 'Alice' }] };
-    let capturedRequest: Request | null = null;
+    let capturedRequest: Request | undefined;
     const mockFetch = async (request: Request) => {
       capturedRequest = request;
       return new Response(JSON.stringify(mockResponse), {
@@ -722,7 +746,7 @@ describe('toAgents', () => {
 
     assert.ok(toolDef);
     assert.ok(toolDef.execute, 'the tool runs');
-    const result = await toolDef.execute(
+    const result: unknown = await toolDef.execute(
       { query: 'test' },
       {
         toolCallId: 'test-call',
@@ -731,17 +755,24 @@ describe('toAgents', () => {
       },
     );
 
-    const req = capturedRequest!;
-    assert.ok(req, 'fetch was called');
-    assert.ok(req.url.includes('/users'), 'request URL includes /users');
-    assert.equal(req.method, 'GET', 'request method is GET');
+    assert.ok(capturedRequest, 'fetch was called');
+    assert.ok(
+      capturedRequest.url.includes('/users'),
+      'request URL includes /users',
+    );
+    assert.equal(capturedRequest.method, 'GET', 'request method is GET');
 
-    assert.ok(typeof result === 'string', 'tool result is a JSON string');
-    const parsed = JSON.parse(result);
+    if (typeof result !== 'string') {
+      throw new TypeError('the tool result is not a JSON string');
+    }
     assert.deepEqual(
-      parsed.data,
-      { users: [{ id: 1, name: 'Alice' }] },
-      'response data matches mock',
+      JSON.parse(result),
+      {
+        status: 200,
+        headers: {},
+        data: { users: [{ id: 1, name: 'Alice' }] },
+      },
+      'the tool result is the response as JSON',
     );
   });
 
@@ -799,6 +830,16 @@ describe('toAgents', () => {
 });
 
 describe('rpc', () => {
+  test('refuses an endpoint that the spec does not have, by its key', async () => {
+    await using workspace = await writeSpec(makeSpec());
+    const client = await rpc(workspace.specPath);
+
+    await assert.rejects(client.request('GET /user', {}), {
+      name: 'TypeError',
+      message: "The spec has no endpoint 'GET /user'",
+    });
+  });
+
   test('passes AbortSignal from client.request to the transport request', async () => {
     const spec = makeSpec();
     await using workspace = await writeSpec(spec);
@@ -885,7 +926,7 @@ describe('toAgents — ai SDK schema serialization', () => {
     // schema) is what toToolSchema must keep from throwing.
     assert.equal(serialized.properties.accountId?.type, 'integer');
     assert.equal(serialized.properties.since?.type, 'string');
-    assert.equal(serialized.properties.since?.format, 'date-time');
+    assert.equal(serialized.properties.since.format, 'date-time');
     assert.equal(
       'x-sdkit-tool-coerce' in serialized.properties.since,
       false,
@@ -901,10 +942,10 @@ describe('toAgents — ai SDK schema serialization', () => {
     assert.ok(toolDef);
 
     const schema = asSchema(toolDef.inputSchema);
-    assert.equal(schema.validate === undefined, false, 'validator preserved');
-    const good = await schema.validate!({ query: 'hello' });
+    assert.ok(schema.validate, 'validator preserved');
+    const good = await schema.validate({ query: 'hello' });
     assert.equal(good.success, true);
-    const bad = await schema.validate!({ query: 42 });
+    const bad = await schema.validate({ query: 42 });
     assert.equal(bad.success, false, 'non-string query must fail validation');
   });
 });

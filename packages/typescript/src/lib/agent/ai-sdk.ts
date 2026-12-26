@@ -56,11 +56,19 @@ export function generateAISDKTools(ir: IR, makeImport: MakeImportFn): string {
 
 /** A group's agent id and instructions: the tag's x-name, else its display name, and its x-instructions, else its description. rpc's toAgents repeats this rule. */
 function agentSettings(definition: TagObject) {
-  const id: string =
-    definition['x-name'] ?? definition.summary ?? definition.name;
-  const instructions: string | undefined =
-    definition['x-instructions'] ?? definition.description;
+  const id =
+    authoredText(definition, 'x-name') ?? definition.summary ?? definition.name;
+  const instructions =
+    authoredText(definition, 'x-instructions') ?? definition.description;
   return { id, instructions };
+}
+
+function authoredText(
+  definition: TagObject,
+  key: 'x-name' | 'x-instructions',
+): string | undefined {
+  const text: unknown = definition[key];
+  return typeof text === 'string' ? text : undefined;
 }
 
 /**
