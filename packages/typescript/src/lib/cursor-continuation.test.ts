@@ -5,11 +5,14 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject, SchemaObject } from 'openapi3-ts/oas31';
 
 import { toIR } from '@sdk-it/spec';
-import { typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 void test.each(['anyOf', 'oneOf'] as const, (composition) =>
@@ -59,7 +62,9 @@ void test.each(['anyOf', 'oneOf'] as const, (composition) =>
       },
     });
     const pagination = ir.paths['/items']?.get?.['x-pagination'];
-    assert.ok(pagination?.type === 'cursor');
+    if (pagination?.type !== 'cursor') {
+      throw new TypeError('GET /items does not page by a cursor');
+    }
     assert.equal(pagination.nextCursor, undefined);
   }),
 );
@@ -281,7 +286,9 @@ void test.each(['full', 'minimal'] as const, (mode) =>
             ir.paths['/items']?.[transport === 'query' ? 'get' : 'post']?.[
               'x-pagination'
             ];
-          assert.ok(pagination?.type === 'cursor');
+          if (pagination?.type !== 'cursor') {
+            throw new TypeError(`${method} /items does not page by a cursor`);
+          }
           assert.equal(pagination.nextCursor, cursorPath);
           await generate(spec, {
             output: workspace.path,
@@ -355,7 +362,11 @@ export async function exercise(baseUrl: string) {
                 );
                 values.limit = Number(values.limit);
               } else {
-                values = JSON.parse(await text(request));
+                const body: unknown = JSON.parse(await text(request));
+                if (typeof body !== 'object' || body === null) {
+                  throw new TypeError('the request body is not a JSON object');
+                }
+                values = { ...body };
               }
               requests.push(values);
               if (requests.length > (name === 'mixed token' ? 6 : 5)) {
@@ -392,9 +403,10 @@ export async function exercise(baseUrl: string) {
               response.end(JSON.stringify(result));
             },
           ).serve(new TcpEndpoint());
-          await (
-            await import(pathToFileURL(join(source, 'consumer.ts')).href)
-          ).exercise(server.origin);
+          const consumer = await loadGeneratedModule(
+            join(source, 'consumer.ts'),
+          );
+          await consumer.call('exercise', server.origin);
           assert.deepEqual(requests, [
             {
               [input]: 'start/? &+#',

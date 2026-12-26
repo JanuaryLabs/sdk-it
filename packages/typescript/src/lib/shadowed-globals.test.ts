@@ -1,10 +1,13 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const spec: OpenAPIObject = {
@@ -60,9 +63,8 @@ void test('a spec schema named Date leaves the global Date to the inputs: a coer
     readme: false,
     mode: 'full',
   });
-  const { searchEventsSchema } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  const searchEventsSchema = sdk.schema('searchEventsSchema');
 
   const input = searchEventsSchema.parse({
     since: '2024-01-02T03:04:05.000Z',
@@ -70,8 +72,11 @@ void test('a spec schema named Date leaves the global Date to the inputs: a coer
   });
   const omitted = searchEventsSchema.parse({ on: { day: 2 } });
 
-  assert.deepEqual(input.since, new Date('2024-01-02T03:04:05.000Z'));
-  assert.equal(Object.hasOwn(omitted, 'since'), false);
+  assert.deepEqual(input, {
+    since: new Date('2024-01-02T03:04:05.000Z'),
+    on: { day: 2 },
+  });
+  assert.deepEqual(omitted, { on: { day: 2 } });
   assert.deepEqual(
     typecheck(join(workspace.path, 'tsconfig.json')).diagnostics,
     [],

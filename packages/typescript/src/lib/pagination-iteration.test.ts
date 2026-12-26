@@ -4,11 +4,10 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
 import { toIR } from '@sdk-it/spec';
-import { workspaceDirectory } from '@sdk-it/testing';
+import { loadGeneratedModule, workspaceDirectory } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const items = ['a', 'b', 'c', 'd', 'e'];
@@ -124,9 +123,10 @@ export async function exercise(baseUrl: string) {
         );
       }).serve(new TcpEndpoint());
 
-      const received = await (
-        await import(pathToFileURL(join(workspace.path, 'consumer.ts')).href)
-      ).exercise(server.origin);
+      const consumer = await loadGeneratedModule(
+        join(workspace.path, 'consumer.ts'),
+      );
+      const received = await consumer.call('exercise', server.origin);
 
       assert.deepEqual(received, [['a', 'b'], ['c', 'd'], ['e']]);
       assert.equal(requests.length, 3);

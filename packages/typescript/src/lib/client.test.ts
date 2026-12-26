@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 import type { ServerObject } from 'openapi3-ts/oas31';
 
-import { analysisWorkspace, workspaceDirectory } from '@sdk-it/testing';
+import {
+  analysisWorkspace,
+  loadGeneratedModule,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate, renderModule } from '@sdk-it/typescript';
 
-/** The `servers` export of the SDK generated from a spec with `servers`. */
+/**
+ * The `servers` export of the SDK generated from a spec with `servers`,
+ * undefined when the SDK has no such export.
+ */
 async function exportedServers(servers: ServerObject[]): Promise<unknown> {
   const { text } = await renderModule(
     {
@@ -21,10 +27,8 @@ async function exportedServers(servers: ServerObject[]): Promise<unknown> {
   await using workspace = await analysisWorkspace('client-servers-', {
     'hosts.ts': text,
   });
-  const sdk = await import(
-    pathToFileURL(join(workspace.path, 'hosts.ts')).href
-  );
-  return sdk.servers;
+  const sdk = await loadGeneratedModule(join(workspace.path, 'hosts.ts'));
+  return sdk.keys().includes('servers') ? sdk.value('servers') : undefined;
 }
 
 describe('the servers a generated SDK exports', () => {
@@ -233,14 +237,17 @@ test('a generated client puts the signal passed to prepare in the prepared reque
       readme: false,
     },
   );
-  const { createSignals } = await import(
-    pathToFileURL(join(directory.path, 'client.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(directory.path, 'client.ts'));
+  const client = sdk.createClient('createSignals', {
+    baseUrl: 'https://api.example.com',
+  });
   const controller = new AbortController();
 
-  const prepared = await createSignals({
-    baseUrl: 'https://api.example.com',
-  }).prepare('GET /users', {}, { signal: controller.signal });
+  const prepared = await client.prepare(
+    'GET /users',
+    {},
+    { signal: controller.signal },
+  );
 
   assert.equal(prepared.init.signal, controller.signal);
 });

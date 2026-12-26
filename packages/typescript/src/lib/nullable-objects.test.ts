@@ -2,10 +2,13 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { SchemaObject } from 'openapi3-ts/oas31';
 
-import { typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 void test.each(
@@ -160,9 +163,8 @@ void checkTypes;
           directory: source,
         });
         assert.deepEqual(diagnostics, []);
-        await (
-          await import(pathToFileURL(join(source, 'consumer.ts')).href)
-        ).exercise();
+        const consumer = await loadGeneratedModule(join(source, 'consumer.ts'));
+        await consumer.call('exercise');
       }),
     ),
 );

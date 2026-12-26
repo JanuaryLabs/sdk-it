@@ -3,10 +3,9 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { workspaceDirectory } from '@sdk-it/testing';
+import { loadGeneratedModule, workspaceDirectory } from '@sdk-it/testing';
 import { clientName, generate, render, renderModule } from '@sdk-it/typescript';
 
 const spec: OpenAPIObject = {
@@ -121,11 +120,9 @@ void test('a client name close to an SDK name gives a module that loads and buil
   const { text } = await renderModule(spec, { name: 'Requests' });
   await using workspace = await workspaceDirectory('client-name-near-');
   await writeFile(join(workspace.path, 'requests.ts'), text);
-  const { requests } = await import(
-    pathToFileURL(join(workspace.path, 'requests.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'requests.ts'));
 
-  const { url } = await requests.prepare('GET /items', {});
+  const { url } = await sdk.client('requests').prepare('GET /items', {});
 
   assert.equal(url.href, 'https://names.test/items');
 });

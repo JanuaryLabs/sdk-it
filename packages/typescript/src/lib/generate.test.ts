@@ -14,7 +14,11 @@ import type { OpenAPIObject, SchemaObject } from 'openapi3-ts/oas31';
 
 import runtime from '@sdk-it/runtime/package.json' with { type: 'json' };
 import { loadSpec } from '@sdk-it/spec';
-import { typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 function figmaShapedSpec(): OpenAPIObject {
@@ -176,16 +180,13 @@ describe('generate — dictionary inputs', () => {
       readme: false,
     });
 
-    const generated: {
-      updateSettingsSchema: {
-        safeParse(value: unknown): { success: boolean };
-      };
-    } = await import(
-      pathToFileURL(join(directory.path, 'inputs', 'settings.ts')).href
+    const inputs = await loadGeneratedModule(
+      join(directory.path, 'inputs', 'settings.ts'),
     );
+    const updateSettingsSchema = inputs.schema('updateSettingsSchema');
 
     assert.equal(
-      generated.updateSettingsSchema.safeParse({
+      updateSettingsSchema.safeParse({
         skills: {
           calendar: { enabled: true },
           search: { enabled: false },
@@ -197,7 +198,7 @@ describe('generate — dictionary inputs', () => {
       'arbitrary dictionary keys should accept object values',
     );
     assert.equal(
-      generated.updateSettingsSchema.safeParse({
+      updateSettingsSchema.safeParse({
         skills: { search: {} },
         labels: { source: 'manual' },
         profile: { enabled: true },
@@ -206,7 +207,7 @@ describe('generate — dictionary inputs', () => {
       'each object dictionary value should require enabled',
     );
     assert.equal(
-      generated.updateSettingsSchema.safeParse({
+      updateSettingsSchema.safeParse({
         skills: { search: { enabled: true } },
         labels: { source: 1 },
         profile: { enabled: true },
@@ -215,7 +216,7 @@ describe('generate — dictionary inputs', () => {
       'primitive dictionary values should keep their value schema',
     );
     assert.equal(
-      generated.updateSettingsSchema.safeParse({
+      updateSettingsSchema.safeParse({
         skills: { search: { enabled: true } },
         labels: { source: 'manual' },
         profile: { named: { enabled: true } },
@@ -264,15 +265,10 @@ test('generated input validators keep required type unions required', async () =
       readme: false,
     },
   );
-  const {
-    createValueSchema,
-  }: {
-    createValueSchema: {
-      safeParse(value: unknown): { success: boolean };
-    };
-  } = await import(
-    pathToFileURL(join(directory.path, 'inputs', 'values.ts')).href
+  const inputs = await loadGeneratedModule(
+    join(directory.path, 'inputs', 'values.ts'),
   );
+  const createValueSchema = inputs.schema('createValueSchema');
 
   for (const [input, expected] of [
     [{ requiredValue: 'hello' }, true],
@@ -353,17 +349,18 @@ test('generated nullable anyOf contracts preserve null separately from omission'
       mode: 'full',
     },
   );
-  const configPath = join(directory.path, 'tsconfig.json');
-  const config = JSON.parse(readFileSync(configPath, 'utf8'));
-  config.compilerOptions.strict = true;
-  writeFileSync(configPath, JSON.stringify(config));
-  const {
-    createValueSchema,
-  }: {
-    createValueSchema: { safeParse(value: unknown): { success: boolean } };
-  } = await import(
-    pathToFileURL(join(directory.path, 'src', 'inputs', 'values.ts')).href
+  const strictConfig = join(directory.path, 'tsconfig.strict.json');
+  writeFileSync(
+    strictConfig,
+    JSON.stringify({
+      extends: './tsconfig.json',
+      compilerOptions: { strict: true },
+    }),
   );
+  const inputs = await loadGeneratedModule(
+    join(directory.path, 'src', 'inputs', 'values.ts'),
+  );
+  const createValueSchema = inputs.schema('createValueSchema');
   for (const [input, expected] of [
     [{ price: null }, true],
     [{ price: 0, optionalPrice: null }, true],
@@ -380,8 +377,9 @@ test('generated nullable anyOf contracts preserve null separately from omission'
       `validation of ${JSON.stringify(input)}`,
     );
   }
+  const consumer = join(directory.path, 'src', 'consumer.ts');
   writeFileSync(
-    join(directory.path, 'src', 'consumer.ts'),
+    consumer,
     `
 import { createValues } from './index.ts';
 const client = createValues({ baseUrl: 'https://example.test' });
@@ -402,10 +400,9 @@ const stringPrice: Value['price'] = '2';
 void [nullPrice, numberPrice, optionalNull, optionalOmitted, missing, stringPrice];
 `,
   );
-  assert.deepEqual(
-    typecheck(join(directory.path, 'tsconfig.json')).diagnostics,
-    [],
-  );
+  const { files, diagnostics } = typecheck(strictConfig);
+  assert.ok(files.includes(consumer));
+  assert.deepEqual(diagnostics, []);
 });
 
 test('a spec split across files generates a client typed by the referenced models', async () => {
@@ -537,13 +534,10 @@ test('allOf parts keep their required properties in generated types and input va
       mode: 'full',
     },
   );
-  const {
-    createSpaceSchema,
-  }: {
-    createSpaceSchema: { safeParse(value: unknown): { success: boolean } };
-  } = await import(
-    pathToFileURL(join(directory.path, 'src', 'inputs', 'spaces.ts')).href
+  const inputs = await loadGeneratedModule(
+    join(directory.path, 'src', 'inputs', 'spaces.ts'),
   );
+  const createSpaceSchema = inputs.schema('createSpaceSchema');
   for (const [input, expected] of [
     [{ _count: 1, id: 'a', name: 'b' }, true],
     [{ id: 'a', name: 'b' }, false],
@@ -642,14 +636,10 @@ describe('generate — discriminated input unions', () => {
       },
     );
 
-    const {
-      createMessages,
-    }: {
-      createMessages: (settings: { baseUrl: string }) => {
-        prepare(endpoint: string, input: unknown): Promise<unknown>;
-      };
-    } = await import(pathToFileURL(join(directory.path, 'index.ts')).href);
-    const client = createMessages({ baseUrl: 'https://api.example.com' });
+    const sdk = await loadGeneratedModule(join(directory.path, 'index.ts'));
+    const client = sdk.createClient('createMessages', {
+      baseUrl: 'https://api.example.com',
+    });
 
     for (const role of ['system', 'user']) {
       await client.prepare('POST /messages', {
@@ -756,19 +746,8 @@ describe('generate — http runtime', () => {
         mode: 'minimal',
       },
     );
-    type HttpError = Error & {
-      status: number;
-      headers: Headers;
-      data: unknown;
-    };
-    const generated: {
-      createItems: (settings: unknown) => {
-        request(endpoint: string, input: unknown): Promise<unknown>;
-      };
-      APIError: new (...args: never[]) => HttpError;
-      NotFound: new (...args: never[]) => HttpError;
-    } = await import(pathToFileURL(join(directory.path, 'index.ts')).href);
-    const client = generated.createItems({
+    const sdk = await loadGeneratedModule(join(directory.path, 'index.ts'));
+    const client = sdk.createClient('createItems', {
       baseUrl: 'https://api.example.com',
       fetch: async () =>
         Response.json({ message: 'Item not found' }, { status: 404 }),
@@ -777,8 +756,8 @@ describe('generate — http runtime', () => {
     await assert.rejects(
       client.request('GET /items/{id}', { id: '7' }),
       (error) => {
-        assert.ok(error instanceof generated.NotFound);
-        assert.equal(error instanceof generated.APIError, true);
+        assert.ok(error instanceof sdk.errorClass('NotFound'));
+        assert.equal(error instanceof sdk.errorClass('APIError'), true);
         assert.equal(Error.isError(error), true, 'an HTTP error is an Error');
         assert.equal(error.status, 404);
         assert.equal(error.headers.get('content-type'), 'application/json');
@@ -787,9 +766,8 @@ describe('generate — http runtime', () => {
           error.message,
           'Request failed with status code 404: {"message":"Item not found"}',
         );
-        assert.ok(error.stack);
         assert.match(
-          error.stack,
+          error.stack ?? '',
           /^APIError: Request failed with status code 404/,
         );
         return true;
@@ -832,17 +810,10 @@ describe('generate — http runtime', () => {
         mode: 'minimal',
       },
     );
-    const generated: {
-      createItems: (settings: unknown) => {
-        request(endpoint: string, input: unknown): Promise<unknown>;
-      };
-      APIError: new (...args: never[]) => Error & {
-        status: number;
-        data: unknown;
-      };
-    } = await import(pathToFileURL(join(directory.path, 'index.ts')).href);
+    const sdk = await loadGeneratedModule(join(directory.path, 'index.ts'));
+    const APIError = sdk.errorClass('APIError');
     const page = `<!DOCTYPE html>\n<html>\n  <body>\n    <h1>503 Service Unavailable</h1>\n${'    <p>The upstream did not answer in time.</p>\n'.repeat(60)}  </body>\n</html>\n`;
-    const client = generated.createItems({
+    const client = sdk.createClient('createItems', {
       baseUrl: 'https://api.example.com',
       fetch: async () =>
         new Response(page, {
@@ -852,9 +823,9 @@ describe('generate — http runtime', () => {
     });
 
     await assert.rejects(client.request('GET /items', {}), (error) => {
-      assert.ok(error instanceof generated.APIError);
+      assert.ok(error instanceof APIError);
       assert.equal(Error.isError(error), true, 'an HTTP error is an Error');
-      assert.equal(error.constructor, generated.APIError);
+      assert.equal(error.constructor, APIError);
       assert.equal(error.status, 503);
       assert.equal(error.data, page);
       assert.equal(typeof error.stack, 'string');
@@ -901,13 +872,8 @@ describe('generate — http runtime', () => {
         mode: 'minimal',
       },
     );
-    const generated: {
-      createItems: (settings: unknown) => {
-        request(endpoint: string, input: unknown): Promise<unknown>;
-      };
-      APIError: new (...args: never[]) => Error & { data: unknown };
-    } = await import(pathToFileURL(join(directory.path, 'index.ts')).href);
-    const client = generated.createItems({
+    const sdk = await loadGeneratedModule(join(directory.path, 'index.ts'));
+    const client = sdk.createClient('createItems', {
       baseUrl: 'https://api.example.com',
       fetch: async () =>
         new Response(new Uint8Array([0x1f, 0x8b, 0x08, 0x00]), {
@@ -917,7 +883,7 @@ describe('generate — http runtime', () => {
     });
 
     await assert.rejects(client.request('GET /items', {}), (error) => {
-      assert.ok(error instanceof generated.APIError);
+      assert.ok(error instanceof sdk.errorClass('APIError'));
       assert.equal(Error.isError(error), true, 'an HTTP error is an Error');
       assert.equal(error.data instanceof Blob, true);
       assert.equal(error.message, 'Request failed with status code 500');
@@ -951,13 +917,8 @@ describe('generate — http runtime', () => {
         mode: 'minimal',
       },
     );
-    const generated: {
-      createItems: (settings: unknown) => {
-        request(endpoint: string, input: unknown): Promise<unknown>;
-      };
-      APIError: new (...args: never[]) => Error;
-    } = await import(pathToFileURL(join(directory.path, 'index.ts')).href);
-    const client = generated.createItems({
+    const sdk = await loadGeneratedModule(join(directory.path, 'index.ts'));
+    const client = sdk.createClient('createItems', {
       baseUrl: 'https://api.example.com',
       fetch: async () =>
         Response.json([{ field: 'name', message: 'is required' }], {
@@ -966,7 +927,7 @@ describe('generate — http runtime', () => {
     });
 
     await assert.rejects(client.request('POST /items', {}), (error) => {
-      assert.ok(error instanceof generated.APIError);
+      assert.ok(error instanceof sdk.errorClass('APIError'));
       assert.equal(
         error.message,
         'Request failed with status code 422: [{"field":"name","message":"is required"}]',
@@ -1006,17 +967,25 @@ describe('generate — http runtime', () => {
         mode: 'minimal',
       },
     );
-    const generated: {
-      createEvents: (settings: unknown) => {
-        request(
-          endpoint: string,
-          input: unknown,
-        ): Promise<(eventType: string) => AsyncIterable<string>>;
-      };
-    } = await import(pathToFileURL(join(directory.path, 'index.ts')).href);
+    writeFileSync(
+      join(directory.path, 'consumer.ts'),
+      `
+import type { EventsClient } from './index.ts';
+export async function receive(client: EventsClient, beforeReading: () => Promise<void>, received: string[]) {
+  const listen = await client.request('GET /events', {});
+  const events = listen('message');
+  await beforeReading();
+  for await (const data of events) received.push(data);
+}
+`,
+    );
+    const sdk = await loadGeneratedModule(join(directory.path, 'index.ts'));
+    const consumer = await loadGeneratedModule(
+      join(directory.path, 'consumer.ts'),
+    );
     const connectionReset = new Error('connection reset');
-    const streamErrored = Promise.withResolvers<void>();
-    const client = generated.createEvents({
+    const streamErrored = Promise.withResolvers<undefined>();
+    const client = sdk.createClient('createEvents', {
       baseUrl: 'https://api.example.com',
       fetch: async () =>
         new Response(
@@ -1026,32 +995,47 @@ describe('generate — http runtime', () => {
             },
             pull(controller) {
               controller.error(connectionReset);
-              streamErrored.resolve();
+              streamErrored.resolve(undefined);
             },
           }),
           { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
         ),
     });
 
-    const listen = await client.request('GET /events', {});
-    const events = listen('message');
     // Start iterating only after the reader has seen the failure, so the
     // queued event and the error are both pending when the caller reads.
-    await streamErrored.promise;
-    await setImmediate();
+    const beforeReading = async () => {
+      await streamErrored.promise;
+      await setImmediate();
+    };
     const received: string[] = [];
     await assert.rejects(
-      async () => {
-        for await (const data of events) {
-          received.push(data);
-        }
-      },
+      async () => consumer.call('receive', client, beforeReading, received),
       (error) => {
         assert.equal(error, connectionReset);
         return true;
       },
     );
     assert.deepStrictEqual(received, ['one']);
+    assert.deepEqual(
+      typecheck({
+        tsconfig: {
+          compilerOptions: {
+            target: 'ESNext',
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            types: ['node'],
+            strict: true,
+            skipLibCheck: true,
+            noEmit: true,
+            allowImportingTsExtensions: true,
+          },
+          include: ['**/*.ts'],
+        },
+        directory: directory.path,
+      }).diagnostics,
+      [],
+    );
   });
 });
 
@@ -1080,16 +1064,10 @@ describe('generate — response bodies follow the spec body kind', () => {
         mode: 'full',
       },
     );
-    const {
-      createThings,
-    }: {
-      createThings: (settings: unknown) => {
-        request(endpoint: string, input: unknown): Promise<unknown>;
-      };
-    } = await import(
-      pathToFileURL(join(directory.path, 'src', 'index.ts')).href
+    const sdk = await loadGeneratedModule(
+      join(directory.path, 'src', 'index.ts'),
     );
-    const client = createThings({
+    const client = sdk.createClient('createThings', {
       baseUrl: 'https://api.example.com',
       fetch: async () =>
         new Response(null, {
@@ -1155,34 +1133,10 @@ void [nothing, something];
         mode: 'full',
       },
     );
-    const {
-      createEvents,
-    }: {
-      createEvents: (settings: unknown) => {
-        request(
-          endpoint: string,
-          input: unknown,
-        ): Promise<(eventType: string) => AsyncIterable<string>>;
-      };
-    } = await import(
-      pathToFileURL(join(directory.path, 'src', 'index.ts')).href
-    );
-    const client = createEvents({
-      baseUrl: 'https://api.example.com',
-      fetch: async () =>
-        new Response('data: {"id":"a"}\n\ndata: {"id":"b"}\n\n', {
-          status: 200,
-          headers: { 'Content-Type': 'text/event-stream' },
-        }),
-    });
-
-    const listen = await client.request('GET /events', {});
-    const received = await Array.fromAsync(listen('message'));
-    assert.deepStrictEqual(received, ['{"id":"a"}', '{"id":"b"}']);
     writeFileSync(
       join(directory.path, 'src', 'consumer.ts'),
       `
-import { createEvents } from './index.ts';
+import { createEvents, type EventsClient } from './index.ts';
 import type { SSEListener } from './http/sse.ts';
 const client = createEvents({ baseUrl: 'https://example.test' });
 const read = () => client.request('GET /events', {});
@@ -1191,8 +1145,29 @@ const listener: SSEListener = {} as Data;
 // @ts-expect-error The data is a listener, not the event model.
 const model: Data = { id: 'a' };
 void [listener, model];
+export async function messages(client: EventsClient) {
+  const listen = await client.request('GET /events', {});
+  return Array.fromAsync(listen('message'));
+}
 `,
     );
+    const sdk = await loadGeneratedModule(
+      join(directory.path, 'src', 'index.ts'),
+    );
+    const consumer = await loadGeneratedModule(
+      join(directory.path, 'src', 'consumer.ts'),
+    );
+    const client = sdk.createClient('createEvents', {
+      baseUrl: 'https://api.example.com',
+      fetch: async () =>
+        new Response('data: {"id":"a"}\n\ndata: {"id":"b"}\n\n', {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }),
+    });
+
+    const received = await consumer.call('messages', client);
+    assert.deepStrictEqual(received, ['{"id":"a"}', '{"id":"b"}']);
     assert.deepEqual(
       typecheck(join(directory.path, 'tsconfig.json')).diagnostics,
       [],
@@ -1240,16 +1215,10 @@ void [listener, model];
         mode: 'full',
       },
     );
-    const {
-      createChunks,
-    }: {
-      createChunks: (settings: unknown) => {
-        request(endpoint: string, input: unknown): Promise<unknown>;
-      };
-    } = await import(
-      pathToFileURL(join(directory.path, 'src', 'index.ts')).href
+    const sdk = await loadGeneratedModule(
+      join(directory.path, 'src', 'index.ts'),
     );
-    const client = createChunks({
+    const client = sdk.createClient('createChunks', {
       baseUrl: 'https://api.example.com',
       fetch: async () =>
         new Response('{"id":"a"}', {
@@ -1401,7 +1370,7 @@ describe('generate — AI SDK 7 agent tools', () => {
         `${agentTools} generated ${diagnostics.length} diagnostics:\n${diagnostics
           .map(
             (diagnostic) =>
-              `${diagnostic.file}:${diagnostic.line} ${diagnostic.message}`,
+              `${String(diagnostic.file)}:${String(diagnostic.line)} ${diagnostic.message}`,
           )
           .join('\n')}`,
       );
@@ -1422,12 +1391,14 @@ describe('generate — AI SDK 7 agent tools', () => {
     });
 
     const source = readFileSync(join(directory.path, 'src/agents.ts'), 'utf8');
-    const packageJson: {
-      dependencies: Record<string, string>;
-    } = JSON.parse(readFileSync(join(directory.path, 'package.json'), 'utf8'));
+    const packageJson: unknown = JSON.parse(
+      readFileSync(join(directory.path, 'package.json'), 'utf8'),
+    );
     assert.match(source, /coerceContext\(options\.context\)/);
     assert.doesNotMatch(source, /experimental_context/);
-    assert.equal(packageJson.dependencies.ai, '^7.1.15');
+    assert.partialDeepStrictEqual(packageJson, {
+      dependencies: { ai: '^7.1.15' },
+    });
   });
 
   test('declares the current OpenAI Agents SDK for generated tools', async () => {
@@ -1444,11 +1415,13 @@ describe('generate — AI SDK 7 agent tools', () => {
     });
 
     const source = readFileSync(join(directory.path, 'src/agents.ts'), 'utf8');
-    const packageJson: { dependencies: Record<string, string> } = JSON.parse(
+    const packageJson: unknown = JSON.parse(
       readFileSync(join(directory.path, 'package.json'), 'utf8'),
     );
     assert.match(source, /maybeContext\?\.context/);
-    assert.equal(packageJson.dependencies['@openai/agents'], '^0.24.0');
+    assert.partialDeepStrictEqual(packageJson, {
+      dependencies: { '@openai/agents': '^0.24.0' },
+    });
   });
 });
 
@@ -1580,17 +1553,8 @@ describe('generate — security options assembly', () => {
       },
     );
 
-    const {
-      createResolvedSecurity,
-    }: {
-      createResolvedSecurity: (settings: unknown) => {
-        prepare(
-          endpoint: string,
-          input: unknown,
-        ): Promise<{ init: { headers: Headers } }>;
-      };
-    } = await import(pathToFileURL(join(output, 'index.ts')).href);
-    const client = createResolvedSecurity({
+    const sdk = await loadGeneratedModule(join(output, 'index.ts'));
+    const client = sdk.createClient('createResolvedSecurity', {
       baseUrl: 'https://api.example.com',
       credentials: { apiKey: 'secret' },
     });
@@ -1750,19 +1714,8 @@ describe('generate — security options assembly', () => {
       },
     );
 
-    const {
-      createSecurity,
-    }: {
-      createSecurity: (settings: unknown) => {
-        prepare(
-          endpoint: string,
-          input: unknown,
-        ): Promise<{
-          init: { headers: Headers };
-        }>;
-      };
-    } = await import(pathToFileURL(join(directory.path, 'index.ts')).href);
-    const client = createSecurity({
+    const sdk = await loadGeneratedModule(join(directory.path, 'index.ts'));
+    const client = sdk.createClient('createSecurity', {
       baseUrl: 'https://api.example.com',
       credentials: {
         apiKey: 'secret',
@@ -1823,17 +1776,8 @@ describe('generate — security options assembly', () => {
       },
     );
 
-    const {
-      createHttpScheme,
-    }: {
-      createHttpScheme: (settings: unknown) => {
-        prepare(
-          endpoint: string,
-          input: unknown,
-        ): Promise<{ init: { headers: Headers } }>;
-      };
-    } = await import(pathToFileURL(join(directory.path, 'index.ts')).href);
-    const client = createHttpScheme({
+    const sdk = await loadGeneratedModule(join(directory.path, 'index.ts'));
+    const client = sdk.createClient('createHttpScheme', {
       baseUrl: 'https://api.example.com',
       credentials: { lower: 'token-a', titled: 'token-b' },
     });
@@ -1889,20 +1833,9 @@ describe('generate — security options assembly', () => {
       },
     );
 
-    const {
-      createOptionalSecurity,
-    }: {
-      createOptionalSecurity: (settings: unknown) => {
-        prepare(
-          endpoint: string,
-          input: unknown,
-        ): Promise<{
-          init: { headers: Headers };
-        }>;
-      };
-    } = await import(pathToFileURL(join(directory.path, 'index.ts')).href);
+    const sdk = await loadGeneratedModule(join(directory.path, 'index.ts'));
     const contexts: unknown[] = [];
-    const client = createOptionalSecurity({
+    const client = sdk.createClient('createOptionalSecurity', {
       baseUrl: 'https://api.example.com',
       credentials: {
         oauth: (context: unknown) => {
@@ -1963,20 +1896,8 @@ describe('generate — security options assembly', () => {
       },
     );
 
-    const {
-      createAndSecurity,
-    }: {
-      createAndSecurity: (settings: unknown) => {
-        prepare(
-          endpoint: string,
-          input: unknown,
-        ): Promise<{
-          url: URL;
-          init: { headers: Headers };
-        }>;
-      };
-    } = await import(pathToFileURL(join(directory.path, 'index.ts')).href);
-    const client = createAndSecurity({
+    const sdk = await loadGeneratedModule(join(directory.path, 'index.ts'));
+    const client = sdk.createClient('createAndSecurity', {
       baseUrl: 'https://api.example.com',
       credentials: {
         queryKey: 'query-secret',
@@ -1989,7 +1910,7 @@ describe('generate — security options assembly', () => {
     assert.equal(request.url.searchParams.get('api_key'), 'query-secret');
     assert.equal(request.init.headers.get('Cookie'), 'session=cookie-secret');
 
-    const incomplete = createAndSecurity({
+    const incomplete = sdk.createClient('createAndSecurity', {
       baseUrl: 'https://api.example.com',
       credentials: { queryKey: 'query-secret' },
     });
@@ -2048,7 +1969,7 @@ createMutualTls({ baseUrl: '', credentials: { basic: () => 'user:password' } });
     ).diagnostics;
     assert.deepStrictEqual(
       diagnostics.map(({ file, line }) => ({
-        file: file ? relative(directory.path, file) : undefined,
+        file: file === undefined ? undefined : relative(directory.path, file),
         line,
       })),
       [2, 3, 4, 5, 6].map((line) => ({
@@ -2056,7 +1977,10 @@ createMutualTls({ baseUrl: '', credentials: { basic: () => 'user:password' } });
         line,
       })),
       `unexpected diagnostics:\n${diagnostics
-        .map(({ file, line, message }) => `${file}:${line} ${message}`)
+        .map(
+          ({ file, line, message }) =>
+            `${String(file)}:${String(line)} ${message}`,
+        )
         .join('\n')}`,
     );
   });
@@ -2201,8 +2125,9 @@ describe('generate — emitted code is cross-runtime portable', () => {
     // Module scope of the real SDK — including zod schema construction
     // for the binary upload input — must evaluate without web globals.
     const sdk = evaluate(await bundle());
-    assert.ok(
-      sdk['createUploads'],
+    assert.equal(
+      typeof sdk['createUploads'],
+      'function',
       'client factory exported from sandboxed realm',
     );
 
@@ -2257,22 +2182,17 @@ describe('generate — transport-owned credentials', () => {
       },
     );
 
-    const {
-      createTransportOwned,
-    }: {
-      createTransportOwned: (settings: unknown) => {
-        prepare(
-          endpoint: string,
-          input: unknown,
-        ): Promise<{ init: { headers: Headers } }>;
-      };
-    } = await import(pathToFileURL(join(output, 'index.ts')).href);
-    const baseUrl = 'https://api.example.com';
+    const sdk = await loadGeneratedModule(join(output, 'index.ts'));
+    const clientWith = (credentials: object) =>
+      sdk.createClient('createTransportOwned', {
+        baseUrl: 'https://api.example.com',
+        credentials,
+      });
 
-    const proxied = await createTransportOwned({
-      baseUrl,
-      credentials: { bearer: true },
-    }).prepare('GET /records', {});
+    const proxied = await clientWith({ bearer: true }).prepare(
+      'GET /records',
+      {},
+    );
     assert.equal(proxied.init.headers.get('Authorization'), null);
 
     // `document` tells the SDK that it runs in a browser, so the browser is a
@@ -2301,22 +2221,21 @@ console.log(JSON.stringify({ cookie: init.headers.get('Cookie'), refusal }));
       { env: process.env, clock: globalThis },
     ).run({ signal: t.signal });
     assert.equal(exitCode, 0, stderr);
-    const { cookie, refusal } = JSON.parse(stdout);
-    assert.equal(cookie, null);
-    assert.match(refusal, /browsers forbid setting the Cookie header/);
+    assert.deepEqual(JSON.parse(stdout), {
+      cookie: null,
+      refusal:
+        "Cannot send the session cookie credential: browsers forbid setting the Cookie header. Let the browser send the cookie and pass a fetch that sets credentials: 'include'.",
+    });
 
     await assert.rejects(
-      createTransportOwned({ baseUrl, credentials: {} }).prepare(
-        'GET /records',
-        {},
-      ),
+      clientWith({}).prepare('GET /records', {}),
       /Missing credentials for security requirements: bearer or session/,
     );
 
-    const explicit = await createTransportOwned({
-      baseUrl,
-      credentials: { bearer: 'token' },
-    }).prepare('GET /records', {});
+    const explicit = await clientWith({ bearer: 'token' }).prepare(
+      'GET /records',
+      {},
+    );
     assert.equal(explicit.init.headers.get('Authorization'), 'Bearer token');
   });
 });
@@ -2579,21 +2498,17 @@ export async function read(fetch: (request: Request) => Promise<Response>) {
           [],
         );
 
-        const {
-          read,
-        }: {
-          read(
-            fetch: (request: Request) => Promise<Response>,
-          ): Promise<unknown>;
-        } = await import(
-          pathToFileURL(join(directory.path, 'src', 'consumer.ts')).href
+        const consumer = await loadGeneratedModule(
+          join(directory.path, 'src', 'consumer.ts'),
         );
         const pages = [
           { data: ['a', 'b'], hasMore: true, nextCursor: '2' },
           { hasMore: false },
         ];
 
-        const received = await read(async () => Response.json(pages.shift()));
+        const received = await consumer.call('read', async () =>
+          Response.json(pages.shift()),
+        );
 
         assert.deepEqual(received, ['a', 'b']);
         assert.deepEqual(pages, []);
@@ -2698,14 +2613,8 @@ export async function read(fetch: (request: Request) => Promise<Response>) {
           [],
         );
 
-        const {
-          read,
-        }: {
-          read(
-            fetch: (request: Request) => Promise<Response>,
-          ): Promise<unknown>;
-        } = await import(
-          pathToFileURL(join(directory.path, 'src', 'consumer.ts')).href
+        const consumer = await loadGeneratedModule(
+          join(directory.path, 'src', 'consumer.ts'),
         );
         const queries: string[] = [];
         const pages = [
@@ -2713,10 +2622,13 @@ export async function read(fetch: (request: Request) => Promise<Response>) {
           { data: ['c'], hasMore: false },
         ];
 
-        const received = await read(async (request) => {
-          queries.push(new URL(request.url).searchParams.toString());
-          return Response.json(pages.shift());
-        });
+        const received = await consumer.call(
+          'read',
+          async (request: Request) => {
+            queries.push(new URL(request.url).searchParams.toString());
+            return Response.json(pages.shift());
+          },
+        );
 
         assert.deepEqual(received, [['a', 'b'], ['c']]);
         assert.deepEqual(queries, progression);
@@ -2884,11 +2796,13 @@ test('a generated package asks for the content type parser its runtime is built 
     },
   );
 
-  const packageJson: { dependencies: Record<string, string> } = JSON.parse(
+  const packageJson: unknown = JSON.parse(
     readFileSync(join(directory.path, 'package.json'), 'utf8'),
   );
   const range = runtime.dependencies['fast-content-type-parse'];
-  assert.equal(packageJson.dependencies['fast-content-type-parse'], range);
+  assert.partialDeepStrictEqual(packageJson, {
+    dependencies: { 'fast-content-type-parse': range },
+  });
   // Version 4 parses what RFC 9110 allows: an empty parameter and whitespace
   // around ";".
   assert.match(range, /^\^4\./);

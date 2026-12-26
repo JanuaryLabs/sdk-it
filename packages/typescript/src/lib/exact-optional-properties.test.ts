@@ -2,10 +2,13 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 void test.each(['full', 'minimal'] as const, (mode) =>
@@ -133,7 +136,7 @@ export async function exercise() {
   } });
   const get = await client.prepare('GET /echo', {}, options);
   assert.equal(Object.hasOwn(get.init, 'body'), false);
-  assert.equal(Object.hasOwn(get.init, 'signal'), ${provided});
+  assert.equal(Object.hasOwn(get.init, 'signal'), ${String(provided)});
   const post = await client.prepare('POST /echo', { message: 'hello' }, options);
   assert.equal(post.init.body, JSON.stringify({ message: 'hello' }));
   assert.equal(await client.request('GET /echo', {}, options), 'ok');
@@ -146,7 +149,7 @@ export async function exercise() {
   assert.equal(await requests[0]!.text(), '');
   assert.equal(await requests[1]!.text(), JSON.stringify({ message: 'hello' }));
   controller.abort();
-  assert.ok(requests.every((request) => request.signal.aborted === ${provided}));
+  assert.ok(requests.every((request) => request.signal.aborted === ${String(provided)}));
 
   const echo = createExact({ baseUrl: 'https://example.test', fetch: async (request: Request) => {
     const { search, searchParams } = new URL(request.url);
@@ -190,9 +193,8 @@ void invalid;
         directory: source,
       });
       assert.deepEqual(diagnostics, []);
-      await (
-        await import(pathToFileURL(join(source, 'consumer.ts')).href)
-      ).exercise();
+      const consumer = await loadGeneratedModule(join(source, 'consumer.ts'));
+      await consumer.call('exercise');
     }),
   ),
 );

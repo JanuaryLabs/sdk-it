@@ -5,10 +5,13 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { json } from 'node:stream/consumers';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject, SchemaObject } from 'openapi3-ts/oas31';
 
-import { typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 void test.each(['full', 'minimal'] as const, (mode) =>
@@ -200,9 +203,8 @@ void invalid;
             }),
           );
         }).serve(new TcpEndpoint());
-        await (
-          await import(pathToFileURL(join(source, 'consumer.ts')).href)
-        ).exercise(server.origin);
+        const consumer = await loadGeneratedModule(join(source, 'consumer.ts'));
+        await consumer.call('exercise', server.origin);
       }),
     ),
   ),

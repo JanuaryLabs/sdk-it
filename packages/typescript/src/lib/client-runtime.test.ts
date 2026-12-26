@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { analysisWorkspace } from '@sdk-it/testing';
+import { valueAtPointer } from '@sdk-it/core/json-pointer.js';
+import { analysisWorkspace, loadGeneratedModule } from '@sdk-it/testing';
 import { renderModule } from '@sdk-it/typescript';
 
 /**
@@ -71,7 +71,7 @@ async function loadSdk(spec: OpenAPIObject, name: string) {
   await using workspace = await analysisWorkspace('client-runtime-', {
     'sdk.ts': text,
   });
-  return await import(pathToFileURL(join(workspace.path, 'sdk.ts')).href);
+  return await loadGeneratedModule(join(workspace.path, 'sdk.ts'));
 }
 
 /** A fetch that fails the test if the client calls it. */
@@ -82,7 +82,7 @@ function unreachable(): never {
 describe('emitted client runtime', () => {
   test('basic client: GET request is dispatched to fetch with method and url', async () => {
     const sdk = await loadSdk(usersSpec({ servers: [] }), 'TestClient');
-    const client = sdk.createTestClient({
+    const client = sdk.createClient('createTestClient', {
       baseUrl: 'https://api.example.com',
       fetch: (request: Request) =>
         Response.json({
@@ -104,7 +104,7 @@ describe('emitted client runtime', () => {
       usersSpec({ servers: ['https://api.example.com'] }),
       'ApiClient',
     );
-    const client = sdk.createApiClient({
+    const client = sdk.createClient('createApiClient', {
       fetch: (request: Request) => Response.json({ url: request.url }),
     });
 
@@ -120,7 +120,7 @@ describe('emitted client runtime', () => {
       }),
       'ApiClient',
     );
-    const client = sdk.createApiClient({ fetch: unreachable });
+    const client = sdk.createClient('createApiClient', { fetch: unreachable });
 
     await assert.rejects(client.request('GET /users', {}), /baseUrl/);
   });
@@ -132,7 +132,7 @@ describe('emitted client runtime', () => {
       }),
       'ApiClient',
     );
-    const client = sdk.createApiClient({
+    const client = sdk.createClient('createApiClient', {
       fetch: (request: Request) => Response.json({ url: request.url }),
       baseUrl: 'https://staging.example.com',
     });
@@ -158,7 +158,7 @@ describe('emitted client runtime', () => {
       },
       'ApiClient',
     );
-    const client = sdk.createApiClient({
+    const client = sdk.createClient('createApiClient', {
       baseUrl: 'https://production.api.example.com/v1',
       fetch: (request: Request) => Response.json({ url: request.url }),
     });
@@ -168,7 +168,7 @@ describe('emitted client runtime', () => {
     assert.deepStrictEqual(data, {
       url: 'https://production.api.example.com/v1/users',
     });
-    assert.deepStrictEqual(sdk.servers, [
+    assert.deepStrictEqual(sdk.value('servers'), [
       'https://production.api.example.com/v1',
       'https://production.api.example.com/v2',
       'https://staging.api.example.com/v1',
@@ -178,7 +178,7 @@ describe('emitted client runtime', () => {
 
   test('headers option: default headers from options.headers are sent', async () => {
     const sdk = await loadSdk(usersSpec({ servers: [] }), 'TestClient');
-    const client = sdk.createTestClient({
+    const client = sdk.createClient('createTestClient', {
       baseUrl: 'https://api.example.com',
       fetch: (request: Request) =>
         Response.json({ custom: request.headers.get('x-custom') }),
@@ -192,7 +192,7 @@ describe('emitted client runtime', () => {
 
   test('per-request headers override default headers from options', async () => {
     const sdk = await loadSdk(usersSpec({ servers: [] }), 'TestClient');
-    const client = sdk.createTestClient({
+    const client = sdk.createClient('createTestClient', {
       baseUrl: 'https://api.example.com',
       fetch: (request: Request) =>
         Response.json({ custom: request.headers.get('x-custom') }),
@@ -210,14 +210,16 @@ describe('emitted client runtime', () => {
 
   test('POST /users sends JSON body and content-type header', async () => {
     const sdk = await loadSdk(usersSpec({ servers: [] }), 'TestClient');
-    const client = sdk.createTestClient({
+    const client = sdk.createClient('createTestClient', {
       baseUrl: 'https://api.example.com',
-      fetch: async (request: Request) =>
-        Response.json({
+      fetch: async (request: Request) => {
+        const body: unknown = await request.json();
+        return Response.json({
           method: request.method,
           contentType: request.headers.get('Content-Type'),
-          body: await request.json(),
-        }),
+          body,
+        });
+      },
     });
 
     const data = await client.request('POST /users', { limit: 7 });
@@ -231,7 +233,7 @@ describe('emitted client runtime', () => {
 
   test('prepare returns url+init without firing fetch', async () => {
     const sdk = await loadSdk(usersSpec({ servers: [] }), 'TestClient');
-    const client = sdk.createTestClient({
+    const client = sdk.createClient('createTestClient', {
       baseUrl: 'https://api.example.com',
       fetch: unreachable,
     });
@@ -248,7 +250,7 @@ describe('emitted client runtime', () => {
 
   test('baseUrl accepts function returning string', async () => {
     const sdk = await loadSdk(usersSpec({ servers: [] }), 'TestClient');
-    const client = sdk.createTestClient({
+    const client = sdk.createClient('createTestClient', {
       baseUrl: () => 'https://dynamic.example.com',
       fetch: (request: Request) => Response.json({ url: request.url }),
     });
@@ -260,7 +262,7 @@ describe('emitted client runtime', () => {
 
   test('baseUrl accepts async function returning string', async () => {
     const sdk = await loadSdk(usersSpec({ servers: [] }), 'TestClient');
-    const client = sdk.createTestClient({
+    const client = sdk.createClient('createTestClient', {
       baseUrl: async () => 'https://async.example.com',
       fetch: (request: Request) => Response.json({ url: request.url }),
     });
@@ -275,7 +277,7 @@ describe('emitted client runtime', () => {
       usersSpec({ servers: [], limit: 'required' }),
       'TestClient',
     );
-    const client = sdk.createTestClient({
+    const client = sdk.createClient('createTestClient', {
       baseUrl: 'https://api.example.com',
       fetch: (request: Request) => Response.json({ url: request.url }),
       skipValidation: true,
@@ -292,7 +294,7 @@ describe('emitted client runtime', () => {
 describe('emitted client runtime: 204 No Content responses', () => {
   test('204 without a Content-Type header (the spec-correct case) resolves to null data', async () => {
     const sdk = await loadSdk(usersSpec({ servers: [] }), 'NoContentClient');
-    const client = sdk.createNoContentClient({
+    const client = sdk.createClient('createNoContentClient', {
       baseUrl: 'https://api.example.com',
       fetch: () => new Response(null, { status: 204 }),
     });
@@ -304,7 +306,7 @@ describe('emitted client runtime: 204 No Content responses', () => {
 
   test('204 with a Content-Type header resolves to null data (body short-circuited)', async () => {
     const sdk = await loadSdk(usersSpec({ servers: [] }), 'NoContentClient');
-    const client = sdk.createNoContentClient({
+    const client = sdk.createClient('createNoContentClient', {
       baseUrl: 'https://api.example.com',
       fetch: () =>
         new Response(null, {
@@ -320,7 +322,7 @@ describe('emitted client runtime: 204 No Content responses', () => {
 
   test('205 Reset Content without a Content-Type header resolves to null data', async () => {
     const sdk = await loadSdk(usersSpec({ servers: [] }), 'NoContentClient');
-    const client = sdk.createNoContentClient({
+    const client = sdk.createClient('createNoContentClient', {
       baseUrl: 'https://api.example.com',
       fetch: () => new Response(null, { status: 205 }),
     });
@@ -332,7 +334,7 @@ describe('emitted client runtime: 204 No Content responses', () => {
 
   test('304 Not Modified (no Content-Type) surfaces as an APIError with status 304 and null data, not a parser throw', async () => {
     const sdk = await loadSdk(usersSpec({ servers: [] }), 'NoContentClient');
-    const client = sdk.createNoContentClient({
+    const client = sdk.createClient('createNoContentClient', {
       baseUrl: 'https://api.example.com',
       fetch: () => new Response(null, { status: 304 }),
     });
@@ -340,8 +342,8 @@ describe('emitted client runtime: 204 No Content responses', () => {
     await assert.rejects(
       () => client.request('GET /users', {}),
       (error: unknown) => {
-        assert.ok(error instanceof sdk.APIError);
-        assert.ok(Error.isError(error) && 'status' in error && 'data' in error);
+        assert.ok(error instanceof sdk.errorClass('APIError'));
+        assert.strictEqual(Error.isError(error), true);
         assert.strictEqual(error.status, 304);
         assert.strictEqual(error.data, null);
         return true;
@@ -354,7 +356,7 @@ describe('emitted client runtime: 204 No Content responses', () => {
       usersSpec({ servers: [], noContent: true }),
       'NoContentClient',
     );
-    const client = sdk.createNoContentClient({
+    const client = sdk.createClient('createNoContentClient', {
       baseUrl: 'https://api.example.com',
       fetch: () => new Response(null, { status: 204 }),
     });
@@ -362,11 +364,15 @@ describe('emitted client runtime: 204 No Content responses', () => {
     const data = await client.request('GET /users', {});
     assert.strictEqual(data, null);
 
+    const NoContent = sdk.value('NoContent');
+    if (typeof NoContent !== 'function') {
+      throw new TypeError('NoContent of the SDK is not a class');
+    }
     const prepared = await client.prepare('GET /users', {});
     const response = await prepared.parse(new Response(null, { status: 204 }));
 
-    assert.ok(response instanceof sdk.NoContent);
-    assert.strictEqual(response.status, 204);
-    assert.strictEqual(response.data, null);
+    assert.ok(response instanceof NoContent);
+    assert.strictEqual(valueAtPointer(response, ['status']), 204);
+    assert.strictEqual(valueAtPointer(response, ['data']), null);
   });
 });

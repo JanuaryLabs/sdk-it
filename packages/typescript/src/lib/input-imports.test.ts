@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject, SchemaObject } from 'openapi3-ts/oas31';
 
-import { typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 function jsonBody(schema: SchemaObject | { $ref: string }) {
@@ -146,9 +149,9 @@ void test('two shared schemas that spell each other names without referencing ea
 
 void test('a shared input schema that references another schema imports it, and the SDK parses and type-checks', async () => {
   await using workspace = await generated();
-  const { createPetSchema, createToySchema } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  const createPetSchema = sdk.schema('createPetSchema');
+  const createToySchema = sdk.schema('createToySchema');
 
   const pet = createPetSchema.parse({ pet: { owner: { name: 'Ada' } } });
   const toy = createToySchema.parse({ toy: { kind: 'Owner' }, Owner: 'Ada' });
@@ -159,7 +162,10 @@ void test('a shared input schema that references another schema imports it, and 
   );
   assert.deepEqual(pet, { pet: { owner: { name: 'Ada' } } });
   assert.deepEqual(toy, { toy: { kind: 'Owner' }, Owner: 'Ada' });
-  assert.throws(() => createPetSchema.parse({ pet: { owner: {} } }));
+  assert.throws(() => createPetSchema.parse({ pet: { owner: {} } }), {
+    name: 'ZodError',
+    message: /"name"/,
+  });
   assert.deepEqual(
     typecheck(join(workspace.path, 'tsconfig.json')).diagnostics,
     [],

@@ -2,10 +2,13 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 function notesSpec(servers: string[]): OpenAPIObject {
@@ -43,9 +46,8 @@ void test('an SDK whose spec names one server exports a default instance that bu
     readme: false,
     mode: 'full',
   });
-  const { notes } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  const notes = sdk.client('notes');
 
   const { url } = await notes.prepare('GET /notes', {});
 
@@ -61,9 +63,8 @@ void test('an SDK whose spec names no server exports a default instance that sen
     readme: false,
     mode: 'full',
   });
-  const { notes } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  const notes = sdk.client('notes');
 
   await assert.rejects(notes.prepare('GET /notes', {}), {
     message:

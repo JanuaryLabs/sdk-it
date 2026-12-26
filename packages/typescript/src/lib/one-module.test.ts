@@ -13,7 +13,12 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { analysisWorkspace, parseErrorFor, typecheck } from '@sdk-it/testing';
+import {
+  analysisWorkspace,
+  loadGeneratedModule,
+  parseErrorFor,
+  typecheck,
+} from '@sdk-it/testing';
 import { render, renderModule } from '@sdk-it/typescript';
 
 function petsSpec(options: {
@@ -309,20 +314,16 @@ export { pages };
   });
 
   const { diagnostics } = typecheck(workspace.tsconfig);
-  const { createStore } = await import(
-    pathToFileURL(join(workspace.path, 'store.ts')).href
-  );
-  const store = createStore({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'store.ts'));
+  const store = sdk.createClient('createStore', {
     baseUrl: 'https://store.test',
     fetch: async (request: Request) => {
       const url = new URL(request.url);
       if (url.pathname === '/days') {
-        return Response.json({
-          since: url.searchParams.get('since'),
-          ...(await request.json()),
-        });
+        const body: unknown = await request.json();
+        return Response.json({ since: url.searchParams.get('since'), body });
       }
-      const label = url.searchParams.get('label');
+      const label = String(url.searchParams.get('label'));
       return Response.json(
         Object.fromEntries(
           names.map((name) => [
@@ -341,7 +342,7 @@ export { pages };
 
   assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics));
   assert.equal(diagnostics[0]?.file, join(workspace.path, 'wrong.ts'));
-  assert.match(diagnostics[0]?.message, /'__Page<ListPages, Page>'/);
+  assert.match(diagnostics[0].message, /'__Page<ListPages, Page>'/);
   assert.deepEqual(
     result,
     Object.fromEntries(
@@ -350,7 +351,7 @@ export { pages };
   );
   assert.deepEqual(marked, {
     since: '2026-01-01T00:00:00.000Z',
-    day: { label: 'd' },
+    body: { day: { label: 'd' } },
   });
 });
 
@@ -406,10 +407,8 @@ void test('the one module needs no @sdk-it package: it loads and serves a reques
     },
   });
   try {
-    const { createNotes } = await import(
-      pathToFileURL(join(workspace.path, 'notes.ts')).href
-    );
-    const notes = createNotes({
+    const sdk = await loadGeneratedModule(join(workspace.path, 'notes.ts'));
+    const notes = sdk.createClient('createNotes', {
       baseUrl: 'https://notes.test',
       fetch: async (request: Request) =>
         Response.json({ id: new URL(request.url).pathname.split('/').at(-1) }),
@@ -530,11 +529,20 @@ void test('the one module runs the client: the default instance targets the spec
   );
   await using workspace = await analysisWorkspace('one-module-runs-', {
     'pets.ts': text,
+    'consumer.ts': `import type { PetsClient } from './pets.ts';
+export async function twoPages(client: PetsClient) {
+  const first = await client.request('GET /pets', {});
+  const second = await first.getNextPage();
+  return { first: first.data, firstHasNext: first.hasNextPage(), second: second.data };
+}
+`,
   });
-  const { NotFound, createPets, pets } = await import(
-    pathToFileURL(join(workspace.path, 'pets.ts')).href
+  const sdk = await loadGeneratedModule(join(workspace.path, 'pets.ts'));
+  const consumer = await loadGeneratedModule(
+    join(workspace.path, 'consumer.ts'),
   );
-  const client = createPets({
+  const pets = sdk.client('pets');
+  const client = sdk.createClient('createPets', {
     baseUrl: 'https://pets.test/v1',
     credentials: { key: 'secret' },
     fetch: async (request: Request) => {
@@ -558,18 +566,20 @@ void test('the one module runs the client: the default instance targets the spec
   pets.setOptions({ credentials: { key: 'secret' } });
   const prepared = await pets.prepare('GET /pets/{petId}', { petId: 'p1' });
   const pet = await client.request('GET /pets/{petId}', { petId: 'p1' });
-  const first = await client.request('GET /pets', {});
-  const second = await first.getNextPage();
+  const pages = await consumer.call('twoPages', client);
   const missing = await client
     .request('GET /pets/{petId}', { petId: 'missing' })
     .catch((error: unknown) => error);
 
+  assert.deepEqual(typecheck(workspace.tsconfig).diagnostics, []);
   assert.equal(prepared.url.href, 'https://pets.test/v1/pets/p1');
   assert.deepEqual(pet, { id: 'p1', owner: 'secret' });
-  assert.deepEqual(first.data, [{ id: 'a' }, { id: 'b' }]);
-  assert.equal(first.hasNextPage(), true);
-  assert.deepEqual(second.data, [{ id: 'c' }]);
-  assert.ok(missing instanceof NotFound);
+  assert.deepEqual(pages, {
+    first: [{ id: 'a' }, { id: 'b' }],
+    firstHasNext: true,
+    second: [{ id: 'c' }],
+  });
+  assert.ok(missing instanceof sdk.errorClass('NotFound'));
   assert.deepEqual(missing.data, { reason: 'adopted' });
 });
 
@@ -641,10 +651,8 @@ void test('the one module declares a recursive schema and a shared schema with a
   await using workspace = await analysisWorkspace('one-module-order-', {
     'trees.ts': text,
   });
-  const { createTrees } = await import(
-    pathToFileURL(join(workspace.path, 'trees.ts')).href
-  );
-  const trees = createTrees({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'trees.ts'));
+  const trees = sdk.createClient('createTrees', {
     baseUrl: 'https://trees.test',
     fetch: async (request: Request) => Response.json(await request.json()),
   });
@@ -719,10 +727,8 @@ void test('the one module declares an array component after the recursive object
     'woods.ts': text,
   });
 
-  const { createWoods } = await import(
-    pathToFileURL(join(workspace.path, 'woods.ts')).href
-  );
-  const woods = createWoods({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'woods.ts'));
+  const woods = sdk.createClient('createWoods', {
     baseUrl: 'https://woods.test',
     fetch: async (request: Request) => Response.json(await request.json()),
   });
@@ -799,10 +805,8 @@ void test('the one module declares a chain of three components, each after the o
     'fruit.ts': text,
   });
 
-  const { createFruit } = await import(
-    pathToFileURL(join(workspace.path, 'fruit.ts')).href
-  );
-  const fruit = createFruit({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'fruit.ts'));
+  const fruit = sdk.createClient('createFruit', {
     baseUrl: 'https://fruit.test',
     fetch: async (request: Request) => Response.json(await request.json()),
   });
@@ -953,11 +957,16 @@ const listen: (eventType: string) => AsyncIterable<string> = await files.request
 const events: string = await files.request('GET /events', {});
 export { uploaded, downloaded, logs, listen, events };
 `,
+    'ticks.ts': `import type { FilesClient } from './files.ts';
+export async function firstTick(client: FilesClient) {
+  const listen = await client.request('GET /events', {});
+  return listen('tick')[Symbol.asyncIterator]().next();
+}
+`,
   });
-  const { createFiles } = await import(
-    pathToFileURL(join(workspace.path, 'files.ts')).href
-  );
-  const files = createFiles({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'files.ts'));
+  const ticks = await loadGeneratedModule(join(workspace.path, 'ticks.ts'));
+  const files = sdk.createClient('createFiles', {
     baseUrl: 'https://files.test',
     fetch: async (request: Request) => {
       if (request.method === 'POST') {
@@ -992,8 +1001,7 @@ export { uploaded, downloaded, logs, listen, events };
   });
   const downloaded = await files.request('GET /files/{id}', { id: 'f1' });
   const logs = await files.request('GET /logs', {});
-  const listen = await files.request('GET /events', {});
-  const ticks = listen('tick')[Symbol.asyncIterator]();
+  const tick = await ticks.call('firstTick', files);
 
   assert.deepEqual(diagnostics, []);
   assert.deepEqual(uploaded, { name: 'a.txt', content: 'hello' });
@@ -1001,7 +1009,7 @@ export { uploaded, downloaded, logs, listen, events };
   assert.equal(await downloaded.text(), 'bytes of /files/f1');
   assert.ok(logs instanceof ReadableStream);
   assert.equal(await new Response(logs).text(), 'bytes of /logs');
-  assert.deepEqual(await ticks.next(), { done: false, value: '/events' });
+  assert.deepEqual(tick, { done: false, value: '/events' });
 });
 
 void test('renderModule writes nothing and reads nothing outside the repository', async (t) => {
