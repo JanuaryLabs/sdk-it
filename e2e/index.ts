@@ -26,7 +26,7 @@ async function runCommand(
 ) {
   const width = process.stdout.columns || 80;
   const divider = '='.repeat(width);
-  const flags = memory ? [`--max-old-space-size=${memory}`] : [];
+  const flags = memory === undefined ? [] : [`--max-old-space-size=${memory}`];
 
   const started = performance.now();
   const elapsed = () => `${((performance.now() - started) / 1000).toFixed(1)}s`;
@@ -218,12 +218,14 @@ const specs = [
   },
 ];
 
-const [filterName] = parseArgs({ allowPositionals: true }).positionals;
-const filtered = filterName
-  ? specs.filter((s) => s.name.toLowerCase() === filterName.toLowerCase())
-  : specs;
+const [nameArgument] = parseArgs({ allowPositionals: true }).positionals;
+const filterName = nameArgument === '' ? undefined : nameArgument;
+const filtered =
+  filterName === undefined
+    ? specs
+    : specs.filter((s) => s.name.toLowerCase() === filterName.toLowerCase());
 
-if (filterName && filtered.length === 0) {
+if (filterName !== undefined && filtered.length === 0) {
   console.log(styleText('red', `No spec found matching "${filterName}"`));
   console.log(
     styleText('dim', `Available: ${specs.map((s) => s.name).join(', ')}`),
@@ -231,7 +233,7 @@ if (filterName && filtered.length === 0) {
   process.exit(1);
 }
 
-if (filterName) {
+if (filterName !== undefined) {
   console.log(
     styleText(
       'cyan',
