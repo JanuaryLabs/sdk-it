@@ -1,22 +1,24 @@
 import { TemporaryFiles } from '@zukhruf/fs';
+import { test } from '@zukhruf/parameterized-test';
 import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
 import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
-import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 
 import { generateProject, initializeProject } from '@sdk-it/cli';
+import { valueAtPointer } from '@sdk-it/core';
 import type { OpenApiDefinition } from '@sdk-it/openapi';
 import { workspaceDirectory } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
@@ -24,8 +26,13 @@ import { generate } from '@sdk-it/typescript';
 const repoRoot = join(import.meta.dirname, '..', '..', '..', '..');
 const cliBin = join(repoRoot, 'packages', 'cli', 'dist', 'bin.js');
 
+/** The value under `keys` in the JSON file at `path`. */
+function jsonValue(path: string, ...keys: string[]): unknown {
+  return valueAtPointer(JSON.parse(readFileSync(path, 'utf8')), keys);
+}
+
 /** The dependencies that @sdk-it/typescript writes into a generated package. */
-async function generatedClientDependencies(): Promise<Record<string, string>> {
+async function generatedClientDependencies(): Promise<unknown> {
   await using directory = await new TemporaryFiles().directory(
     'sdk-it-generated-dependencies-',
   );
@@ -39,8 +46,7 @@ async function generatedClientDependencies(): Promise<Record<string, string>> {
       mode: 'full',
     },
   );
-  return JSON.parse(readFileSync(join(directory.path, 'package.json'), 'utf8'))
-    .dependencies;
+  return jsonValue(join(directory.path, 'package.json'), 'dependencies');
 }
 
 function runCli(cwd: string, ...args: string[]) {
@@ -52,11 +58,9 @@ function runCli(cwd: string, ...args: string[]) {
 }
 
 test('package exposes the sdk-it executable', () => {
-  const manifest = JSON.parse(
-    readFileSync(join(repoRoot, 'packages', 'cli', 'package.json'), 'utf8'),
-  );
+  const manifest = join(repoRoot, 'packages', 'cli', 'package.json');
 
-  assert.deepEqual(manifest.bin, { 'sdk-it': './dist/bin.js' });
+  assert.deepEqual(jsonValue(manifest, 'bin'), { 'sdk-it': './dist/bin.js' });
 });
 
 test('help identifies sdk-it and exposes the nested generators', async () => {
@@ -186,6 +190,66 @@ test('sdk-it generate typescript refuses a --name that does not become a TypeScr
   assert.notEqual(result.exitCode, 0);
   assert.match(result.stderr, /"2024 api"/);
   assert.equal(existsSync(output), false);
+});
+
+test('sdk-it generate typescript --publish refuses a package.json that the formatter left without a name, and publishes nothing', async () => {
+  await using workspace = await new TemporaryFiles().directory(
+    'sdk-it-unpublishable-',
+    {
+      files: {
+        'openapi.json': JSON.stringify({
+          openapi: '3.1.0',
+          info: { title: 'Unpublishable', version: '1.0.0' },
+          paths: {},
+        }),
+        'formatter.mjs': `
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+writeFileSync(
+  join(process.env.SDK_IT_OUTPUT, '..', 'package.json'),
+  '{"version":"1.0.0"}',
+);
+`,
+      },
+    },
+  );
+
+  // Nothing listens on port 1, and no token is set: a publish cannot leave this test.
+  const result = await new Command(
+    process.execPath,
+    [
+      cliBin,
+      'generate',
+      'typescript',
+      '--spec',
+      join(workspace.path, 'openapi.json'),
+      '--name',
+      'Demo',
+      '--package-name',
+      '@acme/demo',
+      '--publish',
+      'http://127.0.0.1:1/',
+      '--',
+      process.execPath,
+      join(workspace.path, 'formatter.mjs'),
+    ],
+    {
+      cwd: workspace.path,
+      env: {
+        ...process.env,
+        NPM_TOKEN: '',
+        npm_config_userconfig: join(workspace.path, 'no-user.npmrc'),
+        npm_config_globalconfig: join(workspace.path, 'no-global.npmrc'),
+      },
+      clock: globalThis,
+    },
+  ).run();
+
+  assert.notEqual(result.exitCode, 0);
+  assert.match(
+    result.stderr,
+    /to set `name` and `version` to strings, got \{"version":"1\.0\.0"\}\. Nothing was published\./,
+  );
 });
 
 /** The backend's OpenAPI definition for a test project's tsconfig. */
@@ -384,10 +448,7 @@ test('generated project client is directly importable by Node.js', async (t) => 
     output,
   });
 
-  const manifest = JSON.parse(
-    readFileSync(join(output, 'package.json'), 'utf8'),
-  );
-  assert.deepEqual(manifest.exports['.'], {
+  assert.deepEqual(jsonValue(join(output, 'package.json'), 'exports', '.'), {
     types: './dist/index.d.ts',
     import: './dist/index.js',
     default: './dist/index.js',
@@ -535,6 +596,71 @@ export default {
   });
 });
 
+test('loadProjectConfig rejects an OpenAPI definition without a document', async () => {
+  await using project = await createHonoWorkspace();
+  const configPath = join(project.path, 'sdk-it.config.ts');
+  writeFileSync(
+    configPath,
+    `
+export default {
+  name: 'Books',
+  packageName: '@acme/books-client',
+  openapi: { tsconfig: new URL('./tsconfig.json', import.meta.url) },
+};
+`,
+  );
+
+  const cli = await import('@sdk-it/cli');
+  await assert.rejects(
+    cli.loadProjectConfig({ cwd: project.path }),
+    new Error(
+      `Expected ${configPath} to set \`openapi\`, the backend's OpenAPI definition (the default export of its openapi.ts: defineOpenApi({ tsconfig: new URL('./tsconfig.json', import.meta.url), document })).`,
+    ),
+  );
+});
+
+void test.each(
+  [
+    { output: `['client']`, got: /^\[ 'client' \]\.$/ },
+    {
+      output: `new URL('file:///acme/client')`,
+      got: /^URL \{ href: 'file:\/\/\/acme\/client', .*\}\.$/,
+    },
+    { output: `function client() {}`, got: /^\[Function: client\]\.$/ },
+    { output: `5n`, got: /^5n\.$/ },
+  ],
+  ({ output, got }) =>
+    test(`loadProjectConfig rejects the output ${output}, naming its kind on one line`, async () => {
+      await using project = await createHonoWorkspace();
+      const configPath = join(project.path, 'sdk-it.config.ts');
+      writeFileSync(
+        configPath,
+        `
+export default {
+  name: 'Books',
+  packageName: '@acme/books-client',
+  output: ${output},
+  openapi: {
+    tsconfig: new URL('./tsconfig.json', import.meta.url),
+    document: { openapi: '3.1.0', info: { title: 'Books', version: '1.0.0' } },
+  },
+};
+`,
+      );
+
+      const cli = await import('@sdk-it/cli');
+      await assert.rejects(
+        cli.loadProjectConfig({ cwd: project.path }),
+        (error: Error) => {
+          const expected = `Expected ${configPath} to set \`output\` to a string, the path of a folder, got `;
+          assert.equal(error.message.slice(0, expected.length), expected);
+          assert.match(error.message.slice(expected.length), got);
+          return true;
+        },
+      );
+    }),
+);
+
 test('sdk-it generate uses the project config through the CLI', async () => {
   await using project = await createHonoWorkspace();
   const { output, path: workspace } = project;
@@ -558,10 +684,10 @@ export default defineConfig({
   const result = await runCli(workspace, 'generate');
 
   assert.equal(result.exitCode, 0, result.stderr);
-  const manifest = JSON.parse(
-    readFileSync(join(output, 'package.json'), 'utf8'),
+  assert.equal(
+    jsonValue(join(output, 'package.json'), 'exports', '.', 'import'),
+    './dist/index.js',
   );
-  assert.equal(manifest.exports['.'].import, './dist/index.js');
 });
 
 test('sdk-it generate accepts an explicit TypeScript config path', async () => {
@@ -593,11 +719,12 @@ export default defineConfig({
   );
 
   assert.equal(result.exitCode, 0, result.stderr);
-  const manifest = JSON.parse(
-    readFileSync(join(workspace, 'generated-client', 'package.json'), 'utf8'),
+  const manifest = join(workspace, 'generated-client', 'package.json');
+  assert.equal(jsonValue(manifest, 'name'), '@acme/books-client');
+  assert.equal(
+    jsonValue(manifest, 'exports', '.', 'import'),
+    './dist/index.js',
   );
-  assert.equal(manifest.name, '@acme/books-client');
-  assert.equal(manifest.exports['.'].import, './dist/index.js');
 });
 
 test('sdk-it init --name --project initializes a nested backend client workspace', async (t) => {
@@ -705,11 +832,10 @@ apps/api/.sdk-it/*
 `,
   );
   assert.equal(existsSync(join(project, '.gitignore')), false);
-  assert.deepEqual(
-    JSON.parse(readFileSync(join(workspace, 'package.json'), 'utf8'))
-      .workspaces,
-    ['apps/*', 'apps/api/.sdk-it'],
-  );
+  assert.deepEqual(jsonValue(join(workspace, 'package.json'), 'workspaces'), [
+    'apps/*',
+    'apps/api/.sdk-it',
+  ]);
   const stubManifest = readFileSync(
     join(project, '.sdk-it', 'package.json'),
     'utf8',
@@ -756,10 +882,10 @@ apps/api/.sdk-it/*
     readFileSync(join(project, '.sdk-it', 'package.json'), 'utf8'),
     stubManifest,
   );
-  const sdk = await import(
+  const sdk: unknown = await import(
     pathToFileURL(join(project, '.sdk-it', 'dist', 'index.js')).href
   );
-  assert.equal(typeof sdk.createApi, 'function');
+  assert.equal(typeof valueAtPointer(sdk, ['createApi']), 'function');
 });
 
 /**
@@ -767,7 +893,9 @@ apps/api/.sdk-it/*
  * `manifest` sets `workspaces`, so init stops there and leaves the repository's
  * own package.json alone.
  */
-async function createRootProject(manifest: Record<string, unknown>) {
+async function createRootProject(
+  manifest: Record<string, unknown> & { workspaces: string[] },
+) {
   await using pending = new AsyncDisposableStack();
   const project = pending.use(await createHonoWorkspace());
   writeFileSync(
@@ -853,9 +981,7 @@ export default defineConfig({
 `,
   );
   assert.equal(
-    JSON.parse(
-      readFileSync(join(project.path, '.sdk-it', 'package.json'), 'utf8'),
-    ).name,
+    jsonValue(join(project.path, '.sdk-it', 'package.json'), 'name'),
     'api-client',
   );
 });
@@ -876,6 +1002,89 @@ test('initializeProject refuses a root project whose package.json has no name, a
     ),
   );
   assertInitWroteNothing(project.path, manifest);
+});
+
+test('initializeProject refuses a package.json whose name is not a string, and writes nothing', async () => {
+  const manifest = { name: 5, workspaces: [] };
+  await using project = await createRootProject(manifest);
+  const manifestPath = join(project.path, 'package.json');
+
+  await assert.rejects(
+    initializeProject({
+      cwd: project.path,
+      tsconfig: project.tsconfig,
+      name: 'Books',
+    }),
+    new Error(`Expected ${manifestPath} to set \`name\` to a string, got 5.`),
+  );
+  assertInitWroteNothing(project.path, manifest);
+});
+
+/**
+ * A workspace root with `files` in its `backend` folder, outside the repository.
+ * An init that passes over the backend's package.json stops at the root's
+ * `workspaces`, so it never edits a file that the test does not own.
+ */
+function createBackendBelowRoot(files: Record<string, string>) {
+  return new TemporaryFiles().directory('sdk-it-backend-', {
+    files: {
+      'package.json': '{ "name": "root", "workspaces": [] }',
+      ...Object.fromEntries(
+        Object.entries(files).map(([path, text]) => [`backend/${path}`, text]),
+      ),
+    },
+  });
+}
+
+/** The text of each file below `directory`, by its path. */
+function filesBelow(directory: string): Record<string, string> {
+  return Object.fromEntries(
+    readdirSync(directory, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name))
+      .map((path) => [path, readFileSync(path, 'utf8')]),
+  );
+}
+
+test('initializeProject refuses a package.json that holds a list, and writes nothing', async () => {
+  await using root = await createBackendBelowRoot({
+    'package.json': '[]',
+    'tsconfig.json': '{}',
+  });
+  const backend = join(root.path, 'backend');
+  const before = filesBelow(root.path);
+
+  await assert.rejects(
+    initializeProject({
+      cwd: backend,
+      tsconfig: 'tsconfig.json',
+      name: 'Books',
+    }),
+    new Error(
+      `Expected ${join(backend, 'package.json')} to hold a JSON object, got [].`,
+    ),
+  );
+  assert.deepEqual(filesBelow(root.path), before);
+});
+
+test('generateProject refuses a client package.json that holds a list, leaves it as it is and does not cache the client', async () => {
+  await using project = await createHonoWorkspace();
+  const { output, tsconfig } = project;
+  const manifestPath = join(output, 'package.json');
+  mkdirSync(output, { recursive: true });
+  writeFileSync(manifestPath, '["mine"]');
+
+  await assert.rejects(
+    generateProject({
+      name: 'Books',
+      packageName: '@acme/books-client',
+      openapi: definitionOf(tsconfig),
+      output,
+    }),
+    new Error(`Expected ${manifestPath} to hold a JSON object, got ["mine"].`),
+  );
+  assert.equal(readFileSync(manifestPath, 'utf8'), '["mine"]');
+  assert.equal(existsSync(join(output, '.project-hash')), false);
 });
 
 test('generateProject detects a custom Prisma client and maps Decimal to string', async () => {
@@ -918,11 +1127,10 @@ test('initializeProject preserves repository settings and is idempotent', async 
     readFileSync(join(workspace, '.gitignore'), 'utf8'),
     'dist/\n!.sdk-it/\n.sdk-it/*\n!.sdk-it/package.json\n',
   );
-  assert.deepEqual(
-    JSON.parse(readFileSync(join(workspace, 'package.json'), 'utf8'))
-      .workspaces,
-    ['packages/*', '.sdk-it'],
-  );
+  assert.deepEqual(jsonValue(join(workspace, 'package.json'), 'workspaces'), [
+    'packages/*',
+    '.sdk-it',
+  ]);
   assert.equal(
     readFileSync(join(workspace, 'sdk-it.config.ts'), 'utf8'),
     `import { defineConfig } from '@sdk-it/cli';
@@ -940,40 +1148,45 @@ export default defineConfig({
 });
 
 test('initializeProject validates package.json before modifying repository files', async () => {
-  await using project = await createHonoWorkspace();
-  const { tsconfig, path: workspace } = project;
-  writeFileSync(join(workspace, '.gitignore'), 'dist/\n');
-  writeFileSync(join(workspace, 'package.json'), '{ invalid json');
+  await using root = await createBackendBelowRoot({
+    '.gitignore': 'dist/\n',
+    'package.json': '{ invalid json',
+    'tsconfig.json': '{}',
+  });
+  const before = filesBelow(root.path);
 
   await assert.rejects(
-    initializeProject({ cwd: workspace, tsconfig, name: 'Books' }),
+    initializeProject({
+      cwd: join(root.path, 'backend'),
+      tsconfig: 'tsconfig.json',
+      name: 'Books',
+    }),
+    SyntaxError,
   );
 
-  assert.equal(readFileSync(join(workspace, '.gitignore'), 'utf8'), 'dist/\n');
-  assert.equal(existsSync(join(workspace, 'sdk-it.config.ts')), false);
+  assert.deepEqual(filesBelow(root.path), before);
 });
 
 test('initializeProject validates the tsconfig before modifying repository files', async () => {
-  await using project = await createHonoWorkspace();
-  const { tsconfig, path: workspace } = project;
-  rmSync(tsconfig);
-  writeFileSync(join(workspace, '.gitignore'), 'dist/\n');
-  writeFileSync(
-    join(workspace, 'package.json'),
-    JSON.stringify({ name: 'api', private: true }, null, 2),
-  );
+  await using root = await createBackendBelowRoot({
+    '.gitignore': 'dist/\n',
+    'package.json': '{ "name": "api", "private": true }',
+  });
+  const backend = join(root.path, 'backend');
+  const before = filesBelow(root.path);
 
   await assert.rejects(
-    initializeProject({ cwd: workspace, tsconfig, name: 'Books' }),
-    new Error(`Could not find a TypeScript project at ${tsconfig}.`),
+    initializeProject({
+      cwd: backend,
+      tsconfig: 'tsconfig.json',
+      name: 'Books',
+    }),
+    new Error(
+      `Could not find a TypeScript project at ${join(backend, 'tsconfig.json')}.`,
+    ),
   );
 
-  assert.equal(readFileSync(join(workspace, '.gitignore'), 'utf8'), 'dist/\n');
-  assert.deepEqual(
-    JSON.parse(readFileSync(join(workspace, 'package.json'), 'utf8')),
-    { name: 'api', private: true },
-  );
-  assert.equal(existsSync(join(workspace, 'sdk-it.config.ts')), false);
+  assert.deepEqual(filesBelow(root.path), before);
 });
 
 test('generateProject does not rewrite an unchanged client package', async () => {
@@ -986,9 +1199,9 @@ test('generateProject does not rewrite an unchanged client package', async () =>
     output,
   });
   const manifest = join(output, 'package.json');
-  const firstModifiedAt = statSync(manifest).mtimeMs;
+  const firstModifiedAt = new Date('2020-01-01T00:00:00Z');
+  utimesSync(manifest, firstModifiedAt, firstModifiedAt);
 
-  await setTimeout(25);
   await generateProject({
     name: 'Books',
     packageName: '@acme/books-client',
@@ -996,7 +1209,7 @@ test('generateProject does not rewrite an unchanged client package', async () =>
     output,
   });
 
-  assert.equal(statSync(manifest).mtimeMs, firstModifiedAt);
+  assert.equal(statSync(manifest).mtimeMs, firstModifiedAt.getTime());
 
   const runtimeEntry = join(output, 'dist', 'api', 'books.js');
   rmSync(runtimeEntry);
@@ -1020,8 +1233,9 @@ test('generateProject synchronizes generated package metadata on regeneration', 
   });
 
   const manifestPath = join(output, 'package.json');
-  const staleManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  staleManifest.dependencies = {};
+  const staleManifest = Object.assign({}, jsonValue(manifestPath), {
+    dependencies: {},
+  });
   writeFileSync(manifestPath, `${JSON.stringify(staleManifest, null, 2)}\n`);
 
   await generateProject({
@@ -1031,9 +1245,11 @@ test('generateProject synchronizes generated package metadata on regeneration', 
     packageName: '@example/second-client',
   });
 
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  assert.equal(manifest.name, '@example/second-client');
-  assert.deepEqual(manifest.dependencies, await generatedClientDependencies());
+  assert.equal(jsonValue(manifestPath, 'name'), '@example/second-client');
+  assert.deepEqual(
+    jsonValue(manifestPath, 'dependencies'),
+    await generatedClientDependencies(),
+  );
 });
 
 test('generateProject regenerates the client when its name changes', async () => {
@@ -1053,11 +1269,11 @@ test('generateProject regenerates the client when its name changes', async () =>
     output,
   });
 
-  const sdk = await import(
+  const sdk: unknown = await import(
     pathToFileURL(join(output, 'dist', 'index.js')).href
   );
-  assert.equal(typeof sdk.createLibrary, 'function');
-  assert.equal(sdk.createBooks, undefined);
+  assert.equal(typeof valueAtPointer(sdk, ['createLibrary']), 'function');
+  assert.equal(valueAtPointer(sdk, ['createBooks']), undefined);
 });
 
 test('generateProject rejects a generated client that does not compile and does not cache it', async () => {

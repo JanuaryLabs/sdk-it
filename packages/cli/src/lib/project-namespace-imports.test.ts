@@ -16,6 +16,42 @@ function definitionOf(tsconfig: string): OpenApiDefinition {
   };
 }
 
+interface GeneratedClient {
+  request: (endpoint: string, input: object) => Promise<unknown>;
+}
+
+function isGeneratedClient(value: unknown): value is GeneratedClient {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'request' in value &&
+    typeof value.request === 'function'
+  );
+}
+
+/** The client that the function `create` of the package generated into `output` gives. */
+async function generatedClient(
+  output: string,
+  create: string,
+  options: { baseUrl: string; fetch?: (request: Request) => Promise<Response> },
+): Promise<GeneratedClient> {
+  const module: unknown = await import(
+    pathToFileURL(join(output, 'src', 'index.ts')).href
+  );
+  const factory: unknown =
+    typeof module === 'object' && module !== null
+      ? Reflect.get(module, create)
+      : undefined;
+  if (typeof factory !== 'function') {
+    throw new TypeError(`the generated package exports no ${create}`);
+  }
+  const client: unknown = Reflect.apply(factory, undefined, [options]);
+  if (!isGeneratedClient(client)) {
+    throw new TypeError(`${create} gives no client`);
+  }
+  return client;
+}
+
 void test('a namespace that only a handler uses is not loaded while the project is analyzed', async () => {
   // Arrange
   await using workspace = await analysisWorkspace('project-unused-namespace-', {
@@ -46,10 +82,9 @@ app.post('/greetings', validate('application/json', (payload) => ({
   });
 
   // Assert
-  const { createGreetings } = await import(
-    pathToFileURL(join(output, 'src', 'index.ts')).href
-  );
-  const client = createGreetings({ baseUrl: 'https://api.example.test' });
+  const client = await generatedClient(output, 'createGreetings', {
+    baseUrl: 'https://api.example.test',
+  });
   await assert.rejects(
     client.request('POST /greetings', { name: '' }),
     parseErrorFor('name'),
@@ -87,10 +122,7 @@ app.post('/profiles', validate('application/json', (payload) => ({
   });
 
   // Assert
-  const { createProfiles } = await import(
-    pathToFileURL(join(output, 'src', 'index.ts')).href
-  );
-  const client = createProfiles({
+  const client = await generatedClient(output, 'createProfiles', {
     baseUrl: 'https://api.example.test',
     fetch: async (request: Request) => Response.json(await request.json()),
   });
@@ -135,10 +167,9 @@ app.post('/notes', validate('application/json', (payload) => ({
   });
 
   // Assert
-  const { createNotes } = await import(
-    pathToFileURL(join(output, 'src', 'index.ts')).href
-  );
-  const client = createNotes({ baseUrl: 'https://api.example.test' });
+  const client = await generatedClient(output, 'createNotes', {
+    baseUrl: 'https://api.example.test',
+  });
   await assert.rejects(
     client.request('POST /notes', { text: '' }),
     parseErrorFor('text'),
@@ -182,10 +213,9 @@ app.post('/sites', validate('application/json', (payload) => ({
   });
 
   // Assert
-  const { createSites } = await import(
-    pathToFileURL(join(output, 'src', 'index.ts')).href
-  );
-  const client = createSites({ baseUrl: 'https://api.example.test' });
+  const client = await generatedClient(output, 'createSites', {
+    baseUrl: 'https://api.example.test',
+  });
   await assert.rejects(
     client.request('POST /sites', { website: 'not a url' }),
     parseErrorFor('website'),
@@ -235,10 +265,7 @@ app.post('/countries', validate('application/json', (payload) => ({
   });
 
   // Assert
-  const { createPlaces } = await import(
-    pathToFileURL(join(output, 'src', 'index.ts')).href
-  );
-  const client = createPlaces({
+  const client = await generatedClient(output, 'createPlaces', {
     baseUrl: 'https://api.example.test',
     fetch: async (request: Request) => Response.json(await request.json()),
   });
@@ -292,10 +319,7 @@ app.post('/patients', validate('application/json', (payload) => ({
   });
 
   // Assert
-  const { createPatients } = await import(
-    pathToFileURL(join(output, 'src', 'index.ts')).href
-  );
-  const client = createPatients({
+  const client = await generatedClient(output, 'createPatients', {
     baseUrl: 'https://api.example.test',
     fetch: async (request: Request) => Response.json(await request.json()),
   });

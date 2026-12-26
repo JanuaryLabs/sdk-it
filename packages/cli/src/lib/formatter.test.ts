@@ -121,7 +121,7 @@ writeFileSync('installed.txt', readFileSync('src/formatted.txt', 'utf8'));
             cwd: workspace.path,
             env: {
               ...process.env,
-              PATH: `${workspace.path}${delimiter}${process.env.PATH}`,
+              PATH: [workspace.path, process.env.PATH].join(delimiter),
             },
             clock: globalThis,
           },

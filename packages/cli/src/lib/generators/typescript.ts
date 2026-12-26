@@ -8,6 +8,7 @@ import type { OpenAPIObject } from 'openapi3-ts/oas31';
 import getAuthToken from 'registry-auth-token';
 
 import { writeFiles } from '@sdk-it/core/file-system.js';
+import { isEmpty } from '@sdk-it/core/utils.js';
 import { loadSpec } from '@sdk-it/spec';
 import { generate } from '@sdk-it/typescript';
 
@@ -20,10 +21,12 @@ import {
   runFormatter,
   specOption,
 } from '../options.ts';
+import { type PackageManifest, parseManifest } from '../package-manifest.ts';
 import type { TypeScriptOptions } from '../types.ts';
 
-type Options = Omit<TypeScriptOptions, 'pagination'> & {
-  output: string;
+/** The options as commander gives them: `--output` may be left out when `--publish` is there. */
+type Options = Omit<TypeScriptOptions, 'output' | 'pagination'> & {
+  output?: string;
   pagination?: TypeScriptOptions['pagination'] | string;
 };
 
@@ -83,30 +86,24 @@ const typescript: Command = new Command('typescript')
 export default typescript;
 
 async function runTypescript(options: Options, npmToken: string | undefined) {
-  if (!options.publish && !options.output) {
+  const { output, publish } = options;
+  if (isEmpty(publish) && isEmpty(output)) {
     throw new Error('Error: --publish or --output option is required.');
   }
   const { spec } = await loadSpec(options.spec);
 
-  if (options.output) {
-    await emitLocal(spec, {
-      ...options,
-      output: options.output,
-    });
+  if (!isEmpty(output)) {
+    await emitLocal(spec, { ...options, output });
   }
-  if (options.publish) {
-    await emitRemote(
-      spec,
-      {
-        ...options,
-        publish: options.publish,
-      },
-      npmToken,
-    );
+  if (!isEmpty(publish)) {
+    await emitRemote(spec, { ...options, publish }, npmToken);
   }
 }
 
-async function emitLocal(spec: OpenAPIObject, options: Options) {
+async function emitLocal(
+  spec: OpenAPIObject,
+  options: Options & { output: string },
+) {
   const pagination =
     typeof options.pagination === 'string'
       ? parsePagination(parseDotConfig(options.pagination))
@@ -114,7 +111,7 @@ async function emitLocal(spec: OpenAPIObject, options: Options) {
   await generate(spec, {
     writer: writeFiles,
     output: options.output,
-    mode: options.mode || 'minimal',
+    mode: options.mode ?? 'minimal',
     name: options.name,
     packageName: options.packageName,
     ...(pagination === undefined ? {} : { pagination }),
@@ -165,20 +162,27 @@ async function emitRemote(
     install: false,
     mode: 'full',
   });
-  const manifest = JSON.parse(
-    await readFile(join(path, 'package.json'), 'utf-8'),
+  const manifestPath = join(path, 'package.json');
+  const manifest = parseManifest(
+    await readFile(manifestPath, 'utf-8'),
+    manifestPath,
   );
+  if (!isPublishable(manifest)) {
+    throw new Error(
+      `Expected ${manifestPath} to set \`name\` and \`version\` to strings, got ${JSON.stringify({ name: manifest.name, version: manifest.version })}. Nothing was published.`,
+    );
+  }
   const registryUrl = new URL(registry);
-  const npmrc = npmToken
-    ? {
+  const npmrc = isEmpty(npmToken)
+    ? registry
+    : {
         npmrc: {
           registry,
           [`//${registryUrl.hostname}:_authToken`]: npmToken,
         },
-      }
-    : registry;
-  const auth = getAuthToken(npmrc);
-  if (!auth || !auth.token) {
+      };
+  const token = getAuthToken(npmrc)?.token;
+  if (isEmpty(token)) {
     throw new Error(
       'No npm auth token found in .npmrc or environment. please provide NPM_TOKEN.',
     );
@@ -192,10 +196,16 @@ async function emitRemote(
     registry,
     defaultTag: 'latest',
     access: 'public',
-    forceAuth: {
-      token: auth.token,
-    },
+    forceAuth: { token },
     strictSSL: true,
     preferOnline: true,
   });
+}
+
+function isPublishable(
+  manifest: PackageManifest,
+): manifest is PackageManifest & Parameters<typeof publish>[0] {
+  return (
+    typeof manifest.name === 'string' && typeof manifest.version === 'string'
+  );
 }

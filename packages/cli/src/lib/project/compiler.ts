@@ -7,17 +7,10 @@ import { atomicWrite } from '@zukhruf/fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-interface GeneratedPackageManifest {
-  name?: string;
-  version?: string;
-  type?: string;
-  main?: string;
-  module?: string;
-  types?: string;
-  publishConfig?: Record<string, unknown>;
-  exports?: Record<string, unknown>;
-  dependencies?: Record<string, string>;
-}
+import { type PackageManifest, parseManifest } from '../package-manifest.ts';
+
+/** The API types the category of a diagnostic as a number. */
+const errorCategory: number = DiagnosticCategory.Error;
 
 export async function compileGeneratedPackage(
   output: string,
@@ -45,7 +38,7 @@ export async function compileGeneratedPackage(
   using program = api.createProgram(config.fileNames, config.options);
   const result = program.emit();
   const diagnostics = [...config.errors, ...result.diagnostics].filter(
-    (diagnostic) => diagnostic.category === DiagnosticCategory.Error,
+    (diagnostic) => diagnostic.category === errorCategory,
   );
   if (result.emitSkipped || diagnostics.length > 0) {
     throw new Error(
@@ -61,8 +54,9 @@ async function synchronizeGeneratedManifest(
   packageName: string,
 ): Promise<void> {
   const manifestPath = join(output, 'package.json');
-  const existing: GeneratedPackageManifest = JSON.parse(
+  const existing = parseManifest(
     await readFile(manifestPath, 'utf8'),
+    manifestPath,
   );
   const manifest = generatedPackageManifest(packageName, existing);
   await atomicWrite(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, {
@@ -72,30 +66,29 @@ async function synchronizeGeneratedManifest(
 
 export function generatedPackageManifest(
   packageName: string,
-  manifest: GeneratedPackageManifest,
-): GeneratedPackageManifest {
-  Object.assign(manifest, {
+  manifest: PackageManifest,
+): PackageManifest {
+  return Object.assign(manifest, {
     name: packageName,
     version: '0.0.1',
     type: 'module',
     main: './dist/index.js',
     module: './dist/index.js',
     types: './dist/index.d.ts',
+    publishConfig: Object.assign({}, manifest.publishConfig, {
+      access: 'public',
+    }),
+    exports: Object.assign({}, manifest.exports, {
+      './package.json': './package.json',
+      '.': {
+        types: './dist/index.d.ts',
+        import: './dist/index.js',
+        default: './dist/index.js',
+      },
+    }),
+    dependencies: Object.assign({}, manifest.dependencies, {
+      'fast-content-type-parse': '^4.0.1',
+      zod: '^4.6.7',
+    }),
   });
-  manifest.publishConfig = { ...manifest.publishConfig, access: 'public' };
-  manifest.exports = {
-    ...manifest.exports,
-    './package.json': './package.json',
-    '.': {
-      types: './dist/index.d.ts',
-      import: './dist/index.js',
-      default: './dist/index.js',
-    },
-  };
-  manifest.dependencies = {
-    ...manifest.dependencies,
-    'fast-content-type-parse': '^4.0.1',
-    zod: '^4.6.7',
-  };
-  return manifest;
 }

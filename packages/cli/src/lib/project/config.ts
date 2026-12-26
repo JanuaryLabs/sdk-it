@@ -2,10 +2,14 @@ import { atomicWrite, isErrno } from '@zukhruf/fs';
 import { access, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { inspect } from 'node:util';
 
+import { isEmpty } from '@sdk-it/core/utils.js';
 import type { OpenApiDefinition } from '@sdk-it/openapi';
+import { isJsonObject } from '@sdk-it/spec/json.js';
 import { clientName } from '@sdk-it/typescript';
 
+import { type PackageManifest, parseManifest } from '../package-manifest.ts';
 import { generatedPackageManifest } from './compiler.ts';
 
 export interface ProjectConfig {
@@ -31,12 +35,6 @@ export interface InitializeProjectOptions {
   name: string;
 }
 
-interface ProjectPackageManifest {
-  name?: string;
-  workspaces?: string[] | { packages?: string[]; [key: string]: unknown };
-  [key: string]: unknown;
-}
-
 export function defineConfig<const Config extends ProjectConfig>(
   config: Config,
 ): Config {
@@ -47,37 +45,55 @@ export async function loadProjectConfig(
   options: LoadProjectConfigOptions = {},
 ): Promise<ResolvedProjectConfig> {
   const cwd = resolve(options.cwd ?? process.cwd());
-  const configPath = options.config
-    ? resolve(cwd, options.config)
-    : await findProjectConfig(cwd);
-  const loaded = await import(pathToFileURL(configPath).href);
-  const config: ProjectConfig | undefined = loaded.default;
-  if (!config) {
+  const configPath = isEmpty(options.config)
+    ? await findProjectConfig(cwd)
+    : resolve(cwd, options.config);
+  const loaded: unknown = await import(pathToFileURL(configPath).href);
+  const config = isJsonObject(loaded) ? loaded.default : undefined;
+  if (!isJsonObject(config)) {
     throw new Error(
       `Expected ${configPath} to default export an SDK-IT config.`,
     );
   }
-  if (typeof config.name !== 'string') {
+  const { name, packageName, openapi } = config;
+  if (typeof name !== 'string') {
     throw new Error(
       `Expected ${configPath} to set \`name\`, the name of the generated client (name: 'Books' exports createBooks).`,
     );
   }
-  clientName(config.name);
-  if (typeof config.packageName !== 'string') {
+  clientName(name);
+  if (typeof packageName !== 'string') {
     throw new Error(
       `Expected ${configPath} to set \`packageName\`, the npm name of the generated client package (packageName: '@acme/books-client').`,
     );
   }
-  if (!(config.openapi?.tsconfig instanceof URL)) {
+  if (!isOpenApiDefinition(openapi)) {
     throw new Error(
       `Expected ${configPath} to set \`openapi\`, the backend's OpenAPI definition (the default export of its openapi.ts: defineOpenApi({ tsconfig: new URL('./tsconfig.json', import.meta.url), document })).`,
+    );
+  }
+  const output = config.output ?? '.sdk-it';
+  if (typeof output !== 'string') {
+    throw new Error(
+      `Expected ${configPath} to set \`output\` to a string, the path of a folder, got ${inspect(output, { breakLength: Infinity, compact: true })}.`,
     );
   }
 
   return {
     ...config,
-    output: resolve(dirname(configPath), config.output ?? '.sdk-it'),
+    name,
+    packageName,
+    openapi,
+    output: resolve(dirname(configPath), output),
   };
+}
+
+function isOpenApiDefinition(value: unknown): value is OpenApiDefinition {
+  return (
+    isJsonObject(value) &&
+    value.tsconfig instanceof URL &&
+    isJsonObject(value.document)
+  );
 }
 
 export async function initializeProject(
@@ -93,7 +109,7 @@ export async function initializeProject(
   const { directory: workspaceDirectory, manifest } =
     await findWorkspace(projectDirectory);
   const packageName = generatedPackageName(
-    manifest.name,
+    manifestName(manifest, workspaceDirectory),
     projectDirectory,
     workspaceDirectory,
   );
@@ -144,9 +160,9 @@ export default defineConfig({
   const output = join(projectDirectory, '.sdk-it');
   const manifestPath = join(output, 'package.json');
   const existingManifest = await readOptionalFile(manifestPath);
-  const parsedManifest: ProjectPackageManifest = existingManifest
-    ? JSON.parse(existingManifest)
-    : {};
+  const parsedManifest = isEmpty(existingManifest)
+    ? {}
+    : parseManifest(existingManifest, manifestPath);
   const generatedManifest = generatedPackageManifest(
     packageName,
     parsedManifest,
@@ -190,22 +206,35 @@ export default defineConfig({
 }
 
 function addGeneratedWorkspace(
-  manifest: ProjectPackageManifest,
+  manifest: PackageManifest,
   workspace: string,
 ): boolean {
-  const workspaces = manifest.workspaces;
-  if (Array.isArray(workspaces)) {
-    if (workspaces.includes(workspace)) return false;
-    workspaces.push(workspace);
-    return true;
-  }
-  if (workspaces && Array.isArray(workspaces.packages)) {
-    if (workspaces.packages.includes(workspace)) return false;
-    workspaces.packages.push(workspace);
+  const { workspaces } = manifest;
+  // npm takes a list of globs; Yarn also takes the list under `packages`.
+  const globs =
+    isJsonObject(workspaces) && !Array.isArray(workspaces)
+      ? workspaces.packages
+      : workspaces;
+  if (Array.isArray(globs)) {
+    if (globs.includes(workspace)) return false;
+    globs.push(workspace);
     return true;
   }
   manifest.workspaces = [workspace];
   return true;
+}
+
+function manifestName(
+  manifest: PackageManifest,
+  directory: string,
+): string | undefined {
+  const name = manifest.name ?? undefined;
+  if (name !== undefined && typeof name !== 'string') {
+    throw new Error(
+      `Expected ${join(directory, 'package.json')} to set \`name\` to a string, got ${JSON.stringify(name)}.`,
+    );
+  }
+  return name;
 }
 
 function withGeneratedWorkspaceIgnore(
@@ -226,15 +255,14 @@ function withGeneratedWorkspaceIgnore(
 
 async function findWorkspace(
   start: string,
-): Promise<{ directory: string; manifest: ProjectPackageManifest }> {
+): Promise<{ directory: string; manifest: PackageManifest }> {
   let directory = start;
-  let nearest:
-    { directory: string; manifest: ProjectPackageManifest } | undefined;
-  while (true) {
-    const source = await readOptionalFile(join(directory, 'package.json'));
-    if (source) {
-      const manifest: ProjectPackageManifest = JSON.parse(source);
-      const candidate = { directory, manifest };
+  let nearest: { directory: string; manifest: PackageManifest } | undefined;
+  for (;;) {
+    const path = join(directory, 'package.json');
+    const source = await readOptionalFile(path);
+    if (!isEmpty(source)) {
+      const candidate = { directory, manifest: parseManifest(source, path) };
       nearest ??= candidate;
       if (candidate.manifest.workspaces !== undefined) return candidate;
     }
@@ -263,7 +291,9 @@ function generatedPackageName(
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, '-');
   const scope = workspaceName?.match(/^@([^/]+)\//)?.[1];
-  return scope ? `@${scope}/${project}-client` : `${project}-client`;
+  return scope === undefined
+    ? `${project}-client`
+    : `@${scope}/${project}-client`;
 }
 
 /** `value` as a single-quoted string literal. */
@@ -284,7 +314,7 @@ async function validateTsconfig(path: string): Promise<void> {
 
 async function findProjectConfig(start: string): Promise<string> {
   let directory = start;
-  while (true) {
+  for (;;) {
     const candidate = join(directory, 'sdk-it.config.ts');
     try {
       await access(candidate);

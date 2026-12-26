@@ -12,7 +12,7 @@ void test.each([false, true], (verbose) =>
   test.each(
     ['success', 'failure', 'cannot-start', 'disabled'] as const,
     (outcome) =>
-      test(`TypeScript default formatter ${outcome}, verbose=${verbose}`, async (t) => {
+      test(`TypeScript default formatter ${outcome}, verbose=${String(verbose)}`, async (t) => {
         await using workspace = await new TemporaryFiles().directory(
           'sdk-it-default-formatter-',
         );
@@ -43,7 +43,7 @@ readFileSync(join(output, 'client.ts'), 'utf8');
 writeFileSync(join(output, 'arguments.json'), JSON.stringify(process.argv.slice(2)));
 setTimeout(() => {
   console.log('fixture formatter output');
-  if (${outcome === 'success'}) {
+  if (${JSON.stringify(outcome)} === 'success') {
     writeFileSync(join(output, 'formatted.txt'), 'formatted');
   } else {
     console.error('default formatter rejected the generated code');

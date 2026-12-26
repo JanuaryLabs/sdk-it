@@ -67,7 +67,7 @@ export function parseDotConfig(
     return true;
   }
 
-  if (!incoming) {
+  if (incoming === undefined || incoming === '') {
     return undefined;
   }
 
