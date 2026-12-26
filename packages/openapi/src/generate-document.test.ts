@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
+import { valueAtPointer } from '@sdk-it/core';
 import {
   PrismaClientNotGeneratedError,
   defineOpenApi,
@@ -75,7 +76,7 @@ test('the document is the base fields, the paths and schemas the analysis finds,
     '/books',
   ]);
   assert.deepStrictEqual(
-    Object.keys(document.components?.schemas ?? {}).sort(),
+    Object.keys(document.components.schemas ?? {}).sort(),
     ['Book', 'validate400_application_json', 'validate415_application_json'],
   );
   assert.deepStrictEqual(document.tags, [
@@ -99,7 +100,7 @@ test('operation transformers run on every operation in the order given, then doc
           operation.summary = `${method.toUpperCase()} ${path}`;
         },
         async (operation) => {
-          operation.summary = `${operation.summary} (checked)`;
+          operation.summary = `${operation.summary ?? ''} (checked)`;
         },
       ],
       document: [
@@ -112,7 +113,7 @@ test('operation transformers run on every operation in the order given, then doc
           finished.info.description = 'Generated';
         },
         (finished) => {
-          finished.info.description = `${finished.info.description} from the backend.`;
+          finished.info.description = `${finished.info.description ?? ''} from the backend.`;
         },
       ],
     },
@@ -162,13 +163,23 @@ app.get(
   });
 
   const operation = document.paths?.['/products']?.get;
-  const schema = JSON.parse(JSON.stringify(operation?.responses?.['200']))
-    .content['application/json'].schema;
-  assert.deepStrictEqual(schema.properties.price, { type: 'string' });
-  const status = JSON.parse(JSON.stringify(operation?.parameters ?? [])).find(
-    (parameter: { name: string }) => parameter.name === 'status',
+  assert.deepStrictEqual(
+    valueAtPointer(operation?.responses?.['200'], [
+      'content',
+      'application/json',
+      'schema',
+      'properties',
+      'price',
+    ]),
+    { type: 'string' },
   );
-  assert.deepStrictEqual(status.schema.enum, ['DRAFT', 'PUBLISHED']);
+  const status = operation?.parameters?.find(
+    (parameter) => 'name' in parameter && parameter.name === 'status',
+  );
+  assert.deepStrictEqual(valueAtPointer(status, ['schema', 'enum']), [
+    'DRAFT',
+    'PUBLISHED',
+  ]);
 });
 
 test('a route that imports $Enums from a Prisma client that does not load fails with PrismaClientNotGeneratedError naming the route file and the import', async () => {
@@ -276,5 +287,5 @@ app.get('/status', validate(() => ({})), (c) => c.json({ ok: true }));
   assert.deepStrictEqual(document.paths?.['/account']?.get?.security, [
     { bearer: [] },
   ]);
-  assert.deepStrictEqual(document.paths?.['/status']?.get?.security, []);
+  assert.deepStrictEqual(document.paths['/status']?.get?.security, []);
 });
