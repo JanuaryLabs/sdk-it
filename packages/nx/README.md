@@ -27,7 +27,7 @@ The generator takes no options: Nx 24 passes a sync generator nothing but the tr
 
 ## Errors
 
-- A backend that does not analyze (a definition that does not load, `generateDocument` throws) fails `nx sync` and `nx sync:check` with the analysis message and the document it was for.
+- A backend that does not analyze (a definition that does not load, a default export that is no `defineOpenApi({ tsconfig, document })`, `generateDocument` throws) fails `nx sync` and `nx sync:check` with the analysis message and the document it was for.
 - A `derived` entry whose definition module does not exist fails the same way.
 
 ## The same concepts in other systems
