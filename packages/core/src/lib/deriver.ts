@@ -172,16 +172,12 @@ function declarationOf(symbol: TsSymbol | undefined): Node | undefined {
   return (symbol?.valueDeclaration ?? symbol?.declarations[0])?.resolve();
 }
 
-export function nodeLocation(node: Node): string | undefined {
-  try {
-    const sourceFile = node.getSourceFile();
-    const { line, character } = sourceFile.getLineAndCharacterOfPosition(
-      node.getStart(),
-    );
-    return `${sourceFile.fileName}:${line + 1}:${character + 1}`;
-  } catch {
-    return undefined;
-  }
+export function nodeLocation(node: Node): string {
+  const sourceFile = node.getSourceFile();
+  const { line, character } = sourceFile.getLineAndCharacterOfPosition(
+    node.getStart(),
+  );
+  return `${sourceFile.fileName}:${line + 1}:${character + 1}`;
 }
 
 /**
@@ -555,9 +551,8 @@ export class TypeDeriver {
   }
 
   #zodUnknown(type: Type, site: Node, what: string, kind: string): Error {
-    const location = nodeLocation(site);
     return new Error(
-      `${this.#operationPrefix()}zod's ${what}${location === undefined ? '' : ` at ${location}`} is ${this.checker.typeToString(type, undefined, TypeFormatFlags.NoTruncation)}, not one ${kind} literal, so the document cannot carry it; pass a ${kind} literal or an as const value.`,
+      `${this.#operationPrefix()}zod's ${what} at ${nodeLocation(site)} is ${this.checker.typeToString(type, undefined, TypeFormatFlags.NoTruncation)}, not one ${kind} literal, so the document cannot carry it; pass a ${kind} literal or an as const value.`,
     );
   }
 
@@ -1252,11 +1247,9 @@ export class TypeDeriver {
 
   private warn(message: string, node?: Node) {
     const parts = [`\x1b[33m\u26a0 ${message}\x1b[0m`];
-    const location = node ? nodeLocation(node) : undefined;
+    const location = node ? nodeLocation(node) : this.trace.file;
     if (location !== undefined) {
       parts.push(`  at \x1b[36m${location}\x1b[0m`);
-    } else if (this.trace.file !== undefined) {
-      parts.push(`  at \x1b[36m${this.trace.file}\x1b[0m`);
     }
     if (this.trace.operation !== undefined) {
       parts.push(`  in \x1b[2m${this.trace.operation}\x1b[0m`);
@@ -1885,10 +1878,7 @@ export class TypeDeriver {
         error instanceof UnresolvedTypeError &&
         error.location === undefined
       ) {
-        throw new UnresolvedTypeError(
-          error.operation,
-          nodeLocation(node) ?? this.trace.file,
-        );
+        throw new UnresolvedTypeError(error.operation, nodeLocation(node));
       }
       throw error;
     }

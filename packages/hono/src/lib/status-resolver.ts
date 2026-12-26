@@ -47,7 +47,7 @@ export class StatusResolver {
   }
 
   get #thrownAt(): string {
-    return nodeLocation(this.#binding.site.thrown) ?? 'unknown';
+    return nodeLocation(this.#binding.site.thrown);
   }
 
   resolve(status: Expression): string {
@@ -57,7 +57,7 @@ export class StatusResolver {
       return String(literal);
     }
     throw new Error(
-      `app.onError at ${nodeLocation(this.#handler) ?? 'unknown'} sends the error thrown at ${this.#thrownAt} with the status ${status.getText()}, whose type is ${this.#text(value)}, not one number literal, so its response cannot be documented. ${this.#fix(status)}`,
+      `app.onError at ${nodeLocation(this.#handler)} sends the error thrown at ${this.#thrownAt} with the status ${status.getText()}, whose type is ${this.#text(value)}, not one number literal, so its response cannot be documented. ${this.#fix(status)}`,
     );
   }
 
