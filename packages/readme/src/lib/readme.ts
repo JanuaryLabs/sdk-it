@@ -13,7 +13,7 @@ function toTOC(spec: IR) {
 
     for (const item of category.items) {
       if (item.id !== 'overview') {
-        contents.push(item.content || '');
+        contents.push(item.content ?? '');
       }
 
       if (item.items && item.items.length > 0) {
@@ -37,10 +37,8 @@ function toTOC(spec: IR) {
     tocLines.push('');
   }
 
-  if (spec.components?.schemas) {
-    tocLines.push('- [Schemas](#schemas)');
-    tocLines.push('');
-  }
+  tocLines.push('- [Schemas](#schemas)');
+  tocLines.push('');
 
   return { tocLines, contents };
 }
@@ -53,7 +51,7 @@ export function toReadme(spec: IR): string {
     .flatMap((it) => it.items)
     .find((doc) => doc.id === 'overview');
 
-  if (generatedIntro && generatedIntro.content) {
+  if (generatedIntro?.content !== undefined && generatedIntro.content !== '') {
     markdown.push(generatedIntro.content);
   }
 
