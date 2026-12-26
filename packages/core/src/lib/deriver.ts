@@ -64,14 +64,13 @@ import { hash } from 'node:crypto';
 import type { SchemaObject } from 'openapi3-ts/oas31';
 
 import {
-  $types,
   type DerivedLiteral,
+  type DerivedObject,
   type DerivedProps,
   type DerivedSchema,
   type DerivedType,
   type DerivedUnion,
   type DerivedValue,
-  deriveSymbol,
 } from './derived-type.ts';
 import {
   OuterExpressionKinds,
@@ -82,8 +81,8 @@ import type { ModuleExportDeclaration } from './response-analyzer.ts';
 import type { ThrownBinding } from './thrown.ts';
 import { sortObjectKeys } from './utils.ts';
 
-/** What each component name derives to: a type, or the members of an interface or a class. */
-type Collector = Record<string, DerivedType | DerivedProps>;
+/** What each component name derives to. */
+type Collector = Record<string, DerivedType>;
 
 /** Resolves a module export as the analyzed app would import it. */
 export interface ModuleExportResolver {
@@ -255,26 +254,29 @@ function serializeUnion(
   optional: boolean,
 ): DerivedUnion {
   return {
-    [deriveSymbol]: true,
     kind: 'union',
     optional,
-    [$types]: types,
+    types,
   };
+}
+
+function serializeProps(props: DerivedProps): DerivedObject {
+  return { kind: 'object', optional: false, types: [props] };
 }
 
 /** A literal value, serialized as a literal type of it serializes. */
 function serializeLiteral(value: string | number | boolean): DerivedLiteral {
-  const literal: Pick<
-    DerivedLiteral,
-    typeof deriveSymbol | 'optional' | 'kind'
-  > = { [deriveSymbol]: true, optional: false, kind: 'literal' };
+  const literal: Pick<DerivedLiteral, 'optional' | 'kind'> = {
+    optional: false,
+    kind: 'literal',
+  };
   if (typeof value === 'string') {
-    return { ...literal, value, [$types]: ['string'] };
+    return { ...literal, value, types: ['string'] };
   }
   if (typeof value === 'number') {
-    return { ...literal, value, [$types]: ['number'] };
+    return { ...literal, value, types: ['number'] };
   }
-  return { ...literal, value, [$types]: ['boolean'] };
+  return { ...literal, value, types: ['boolean'] };
 }
 
 /**
@@ -385,10 +387,9 @@ export class TypeDeriver {
       return value;
     }
     return {
-      [deriveSymbol]: true,
       kind: 'schema',
       optional: value.optional,
-      [$types]: [
+      types: [
         {
           ...toSchema(value),
           ...(description !== undefined && { description }),
@@ -559,10 +560,9 @@ export class TypeDeriver {
   /** The derived form of a mapped type: its schema, written as given. */
   #mapped(schema: SchemaObject): DerivedSchema {
     return {
-      [deriveSymbol]: true,
       kind: 'schema',
       optional: false,
-      [$types]: [schema],
+      types: [schema],
     };
   }
 
@@ -1146,10 +1146,9 @@ export class TypeDeriver {
     return element.id === returned.id
       ? value
       : {
-          [deriveSymbol]: true,
           kind: 'array',
           optional: false,
-          [$types]: [value],
+          types: [value],
         };
   }
 
@@ -1411,9 +1410,8 @@ export class TypeDeriver {
     if (this.activeAliases.has(type)) {
       this.activeAliases.set(type, true);
       return {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: [
+        types: [
           `#/components/schemas/${this.nameAliasInstantiation(type, aliasSymbol)}`,
         ],
       };
@@ -1444,19 +1442,17 @@ export class TypeDeriver {
     }
     if (symbol?.name === 'Date') {
       return {
-        [deriveSymbol]: true,
         kind: 'date',
         optional: false,
-        [$types]: ['string'],
+        types: ['string'],
       };
     }
     const indexType = type.getStringIndexType();
     if (indexType) {
       return {
-        [deriveSymbol]: true,
         kind: 'record',
         optional: false,
-        [$types]: [this.serialize(indexType, widening)],
+        types: [this.serialize(indexType, widening)],
       };
     }
     if (type.isErrorType()) {
@@ -1464,17 +1460,15 @@ export class TypeDeriver {
     }
     if (type.flags & (TypeFlags.Any | TypeFlags.Unknown)) {
       return {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: [],
+        types: [],
       };
     }
     if (type.flags & (TypeFlags.Never | TypeFlags.Undefined)) {
       return {
-        [deriveSymbol]: true,
         kind: 'never',
         optional: (type.flags & TypeFlags.Undefined) !== 0,
-        [$types]: [],
+        types: [],
       };
     }
     if (
@@ -1485,38 +1479,33 @@ export class TypeDeriver {
       const literal = serializeLiteral(type.value);
       return widening === 'all'
         ? {
-            [deriveSymbol]: true,
             optional: false,
-            [$types]: literal[$types],
+            types: literal.types,
           }
         : literal;
     }
     if (type.flags & (TypeFlags.TemplateLiteral | TypeFlags.String)) {
       return {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: ['string'],
+        types: ['string'],
       };
     }
     if (type.flags & TypeFlags.Number) {
       return {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: ['number'],
+        types: ['number'],
       };
     }
     if (type.flags & TypeFlags.Boolean) {
       return {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: ['boolean'],
+        types: ['boolean'],
       };
     }
     if (type.flags & TypeFlags.Null) {
       return {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: ['null'],
+        types: ['null'],
       };
     }
     if (type.isIntersectionType() && !this.intersectsObjects(type)) {
@@ -1533,10 +1522,9 @@ export class TypeDeriver {
         types.push(this.serialize(intersectionType, widening));
       }
       return {
-        [deriveSymbol]: true,
         kind: 'intersection',
         optional: optional === true,
-        [$types]: types,
+        types,
       };
     }
     if (type.isUnionType()) {
@@ -1567,10 +1555,9 @@ export class TypeDeriver {
           declarationOf(symbol),
         );
         return {
-          [deriveSymbol]: true,
           optional: false,
           kind: 'array',
-          [$types]: ['any'],
+          types: ['any'],
         };
       }
       const itemWidening: LiteralWidening =
@@ -1578,25 +1565,22 @@ export class TypeDeriver {
       return {
         kind: 'array',
         optional: false,
-        [deriveSymbol]: true,
-        [$types]: [this.serialize(elementType, itemWidening)],
+        types: [this.serialize(elementType, itemWidening)],
       };
     }
     if (this.hasNoJsonForm(type)) {
       return {
-        [deriveSymbol]: true,
         kind: 'never',
         optional: true,
-        [$types]: [],
+        types: [],
       };
     }
     if (type.isObjectType() && type.objectFlags & ObjectFlags.Class) {
       const declaration = symbol?.valueDeclaration?.resolve();
       if (!declaration) {
         return {
-          [deriveSymbol]: true,
           optional: false,
-          [$types]: symbol ? [symbol.name] : [],
+          types: symbol ? [symbol.name] : [],
         };
       }
       return this.#locating(declaration, () =>
@@ -1608,7 +1592,7 @@ export class TypeDeriver {
     if (symbol && symbol.flags & SymbolFlags.Interface) {
       const name = this.componentNameOf(type, symbol);
       if (this.collector[name] === undefined) {
-        this.collector[name] = {};
+        this.collector[name] = serializeProps({});
         const properties: DerivedProps = {};
         for (const property of this.checker.getPropertiesOfType(type)) {
           if (this.writesMember(property)) {
@@ -1618,12 +1602,11 @@ export class TypeDeriver {
             );
           }
         }
-        this.collector[name] = sortObjectKeys(properties);
+        this.collector[name] = serializeProps(sortObjectKeys(properties));
       }
       return {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: [`#/components/schemas/${name}`],
+        types: [`#/components/schemas/${name}`],
       };
     }
     if (type.flags & TypeFlags.Object || this.intersectsObjects(type)) {
@@ -1698,30 +1681,19 @@ export class TypeDeriver {
             );
           }
         }
-        return {
-          [deriveSymbol]: true,
-          kind: 'object',
-          optional: false,
-          [$types]: [sortObjectKeys(serializedProps)],
-        };
+        return serializeProps(sortObjectKeys(serializedProps));
       }
       // A mapped type whose keys come from a type parameter (zod's
       // { [P in keyof T]?: Issue[] } inside a generic function) has no
       // properties of its own: it is a record of its template type.
       if (type.isMappedType()) {
         return {
-          [deriveSymbol]: true,
           kind: 'record',
           optional: false,
-          [$types]: [this.serialize(type.getTemplateType(), widening)],
+          types: [this.serialize(type.getTemplateType(), widening)],
         };
       }
-      return {
-        [deriveSymbol]: true,
-        kind: 'object',
-        optional: false,
-        [$types]: [{}],
-      };
+      return serializeProps({});
     }
 
     this.warn(
@@ -1730,9 +1702,8 @@ export class TypeDeriver {
     );
 
     return {
-      [deriveSymbol]: true,
       optional: false,
-      [$types]: [
+      types: [
         this.checker.typeToString(
           type,
           undefined,
@@ -1920,7 +1891,7 @@ export class TypeDeriver {
       }
     }
     if (isObjectLiteralExpression(node)) {
-      return this.serializeObjectLiteral(node, binding);
+      return serializeProps(this.serializeObjectLiteral(node, binding));
     }
     return this.serializeNodeType(node);
   }
@@ -1985,12 +1956,9 @@ export class TypeDeriver {
     }
     if (isObjectLiteralExpression(expression)) {
       return {
-        serialized: {
-          [deriveSymbol]: true,
-          kind: 'object',
-          optional: false,
-          [$types]: [this.serializeObjectLiteral(expression, binding)],
-        },
+        serialized: serializeProps(
+          this.serializeObjectLiteral(expression, binding),
+        ),
       };
     }
     return { type: this.typeOfExpression(initializer) };
@@ -2119,7 +2087,7 @@ export class TypeDeriver {
           this.typeOfExpression(prop.expression),
         );
         if (source.kind === 'object') {
-          for (const [name, value] of Object.entries(source[$types][0])) {
+          for (const [name, value] of Object.entries(source.types[0])) {
             dropped.delete(name);
             props[name] = value;
           }
@@ -2152,7 +2120,7 @@ export class TypeDeriver {
       return flowed;
     }
     if (isObjectLiteralExpression(node)) {
-      return this.serializeObjectLiteral(node);
+      return serializeProps(this.serializeObjectLiteral(node));
     }
     // A read takes the type its position narrows it to, as a typeof check
     // does; a declaration has no position to narrow.
@@ -2194,27 +2162,24 @@ export class TypeDeriver {
     }
     if (node.kind === SyntaxKind.NullKeyword) {
       return {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: ['null'],
+        types: ['null'],
       };
     }
     if (node.kind === SyntaxKind.TrueKeyword) {
       return {
-        [deriveSymbol]: true,
         optional: false,
         kind: 'literal',
         value: true,
-        [$types]: ['boolean'],
+        types: ['boolean'],
       };
     }
     if (node.kind === SyntaxKind.FalseKeyword) {
       return {
-        [deriveSymbol]: true,
         optional: false,
         kind: 'literal',
         value: false,
-        [$types]: ['boolean'],
+        types: ['boolean'],
       };
     }
     if (isArrayLiteralExpression(node)) {
@@ -2251,9 +2216,8 @@ export class TypeDeriver {
     );
 
     return {
-      [deriveSymbol]: true,
       optional: false,
-      [$types]: ['any'],
+      types: ['any'],
     };
   }
 
@@ -2292,7 +2256,7 @@ export class TypeDeriver {
       symbol: classSymbol,
     });
     if (this.collector[name] === undefined) {
-      this.collector[name] = {};
+      this.collector[name] = serializeProps({});
       const members: DerivedProps = {};
       for (const symbol of this.checker.getPropertiesOfType(instance)) {
         if (
@@ -2307,12 +2271,11 @@ export class TypeDeriver {
           this.serializeType(this.checker.getTypeOfSymbol(symbol)),
         );
       }
-      this.collector[name] = sortObjectKeys(members);
+      this.collector[name] = serializeProps(sortObjectKeys(members));
     }
     return {
-      [deriveSymbol]: true,
       optional: false,
-      [$types]: [`#/components/schemas/${name}`],
+      types: [`#/components/schemas/${name}`],
     };
   }
 }

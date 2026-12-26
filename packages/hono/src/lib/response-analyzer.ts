@@ -14,7 +14,6 @@ import {
 } from '@typescript/native/ast/is';
 
 import {
-  $types,
   ResponseAnalyzer,
   type ResponseItem,
   type ResponseScope,
@@ -165,7 +164,7 @@ export function streamText(
       response: {
         optional: false,
         kind: 'primitive',
-        [$types]: ['string'],
+        types: ['string'],
       },
     },
   ];
@@ -183,7 +182,7 @@ export function stream(
       response: {
         optional: false,
         kind: 'primitive',
-        [$types]: ['string'],
+        types: ['string'],
       },
     },
   ];
@@ -201,7 +200,7 @@ export function streamSSE(
       response: {
         optional: false,
         kind: 'primitive',
-        [$types]: ['string'],
+        types: ['string'],
       },
     },
   ];

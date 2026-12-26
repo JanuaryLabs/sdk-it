@@ -14,7 +14,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SchemaObject } from 'openapi3-ts/oas31';
 
-import { $types, deriveSymbol, toSchema, valueAtPointer } from '@sdk-it/core';
+import { toSchema, valueAtPointer } from '@sdk-it/core';
 import {
   type ModuleExportResolver,
   TypeDeriver,
@@ -157,23 +157,20 @@ describe('Type Derivation', () => {
 
       const resA = await deriveTypeFromCode(code, 'A');
       assert.deepStrictEqual(resA, {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: ['string'],
+        types: ['string'],
       });
 
       const resB = await deriveTypeFromCode(code, 'B');
       assert.deepStrictEqual(resB, {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: ['number'],
+        types: ['number'],
       });
 
       const resC = await deriveTypeFromCode(code, 'C');
       assert.deepStrictEqual(resC, {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: ['boolean'],
+        types: ['boolean'],
       });
     });
 
@@ -183,11 +180,10 @@ describe('Type Derivation', () => {
         'Status',
       );
       assert.deepStrictEqual(result, {
-        [deriveSymbol]: true,
         optional: false,
         kind: 'literal',
         value: 200,
-        [$types]: ['number'],
+        types: ['number'],
       });
     });
 
@@ -197,11 +193,10 @@ describe('Type Derivation', () => {
         'Greeting',
       );
       assert.deepStrictEqual(result, {
-        [deriveSymbol]: true,
         optional: false,
         kind: 'literal',
         value: 'hello',
-        [$types]: ['string'],
+        types: ['string'],
       });
     });
 
@@ -211,11 +206,10 @@ describe('Type Derivation', () => {
         'AlwaysTrue',
       );
       assert.deepStrictEqual(result, {
-        [deriveSymbol]: true,
         optional: false,
         kind: 'literal',
         value: true,
-        [$types]: ['boolean'],
+        types: ['boolean'],
       });
     });
 
@@ -225,11 +219,10 @@ describe('Type Derivation', () => {
         'AlwaysFalse',
       );
       assert.deepStrictEqual(result, {
-        [deriveSymbol]: true,
         optional: false,
         kind: 'literal',
         value: false,
-        [$types]: ['boolean'],
+        types: ['boolean'],
       });
     });
     test('identifies template literal', async () => {
@@ -238,9 +231,8 @@ describe('Type Derivation', () => {
         'Route',
       );
       assert.deepStrictEqual(result, {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: ['string'],
+        types: ['string'],
       });
     });
 
@@ -250,9 +242,8 @@ describe('Type Derivation', () => {
         'Nothing',
       );
       assert.deepStrictEqual(result, {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: ['null'],
+        types: ['null'],
       });
     });
 
@@ -262,9 +253,8 @@ describe('Type Derivation', () => {
         'Anything',
       );
       assert.deepStrictEqual(result, {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: [],
+        types: [],
       });
     });
 
@@ -297,9 +287,8 @@ describe('Type Derivation', () => {
         'Mystery',
       );
       assert.deepStrictEqual(result, {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: [],
+        types: [],
       });
     });
   });
@@ -540,14 +529,12 @@ describe('Type Derivation', () => {
         'Payload',
       );
       assert.deepStrictEqual(result, {
-        [deriveSymbol]: true,
         kind: 'record',
         optional: false,
-        [$types]: [
+        types: [
           {
-            [deriveSymbol]: true,
             optional: false,
-            [$types]: [],
+            types: [],
           },
         ],
       });
@@ -577,9 +564,8 @@ describe('Type Derivation', () => {
       `;
       const result = await deriveTypeFromCode(code, 'EmployeePosition');
       assert.deepStrictEqual(result, {
-        [deriveSymbol]: true,
         optional: false,
-        [$types]: ['string'],
+        types: ['string'],
       });
     });
 
@@ -597,21 +583,19 @@ describe('Type Derivation', () => {
       `;
       const result = await deriveTypeFromCode(code, 'EmployeePosition');
       const literal = (value: string) => ({
-        [deriveSymbol]: true,
         optional: false,
         kind: 'literal',
         value,
-        [$types]: ['string'],
+        types: ['string'],
       });
       // The `& {}` member derives as an empty object; `paths.ts:toSchema`
       // drops it when emitting OpenAPI, since it adds no constraint.
       // Member order is TypeScript 7's stable type ordering: string literals
       // alphabetically, the intersection last.
       assert.deepStrictEqual(result, {
-        [deriveSymbol]: true,
         optional: false,
         kind: 'union',
-        [$types]: [
+        types: [
           literal('Analyst'),
           literal('Associate'),
           literal('Associate Director'),
@@ -620,16 +604,14 @@ describe('Type Derivation', () => {
           literal('Project Leader'),
           literal('Unknown'),
           {
-            [deriveSymbol]: true,
             optional: false,
             kind: 'intersection',
-            [$types]: [
-              { [deriveSymbol]: true, optional: false, [$types]: ['string'] },
+            types: [
+              { optional: false, types: ['string'] },
               {
-                [deriveSymbol]: true,
                 kind: 'object',
                 optional: false,
-                [$types]: [{}],
+                types: [{}],
               },
             ],
           },
@@ -698,6 +680,31 @@ describe('Type Derivation', () => {
           status: { enum: ['ok'], type: 'string' },
         },
         required: ['status'],
+        additionalProperties: false,
+      });
+    });
+
+    test('keeps the properties of an object literal that are named as the keys of a derived type', async () => {
+      const result = toSchema(
+        await deriveExpressionFromCode(
+          `export const payload = { kind: 'date' as string, optional: true as boolean, types: { types: 1 as number } };`,
+          'payload',
+        ),
+      );
+
+      assert.deepStrictEqual(result, {
+        type: 'object',
+        properties: {
+          kind: { type: 'string' },
+          optional: { type: 'boolean' },
+          types: {
+            type: 'object',
+            properties: { types: { type: 'number' } },
+            required: ['types'],
+            additionalProperties: false,
+          },
+        },
+        required: ['kind', 'optional', 'types'],
         additionalProperties: false,
       });
     });

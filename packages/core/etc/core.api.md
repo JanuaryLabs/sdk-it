@@ -28,9 +28,6 @@ import { SuperExpression } from '@typescript/native/ast';
 import { Symbol as Symbol_2 } from '@typescript/native/sync';
 import { Type } from '@typescript/native/sync';
 
-// @public (undocumented)
-export const $types: unique symbol;
-
 // @public
 export interface AgainstBinding {
     // (undocumented)
@@ -79,25 +76,25 @@ export interface DeclaredReturn {
 //
 // @public (undocumented)
 export interface DerivedArray extends Derived {
-    [$types]: [DerivedValue | 'any'];
     // (undocumented)
     kind: 'array';
+    types: [DerivedValue | 'any'];
 }
 
 // @public (undocumented)
 export interface DerivedDate extends Derived {
     // (undocumented)
-    [$types]: ['string'];
-    // (undocumented)
     kind: 'date';
+    // (undocumented)
+    types: ['string'];
 }
 
 // @public (undocumented)
 export interface DerivedIntersection extends Derived {
     // (undocumented)
-    [$types]: DerivedType[];
-    // (undocumented)
     kind: 'intersection';
+    // (undocumented)
+    types: DerivedType[];
 }
 
 // @public (undocumented)
@@ -105,37 +102,37 @@ export type DerivedLiteral = Derived & {
     kind: 'literal';
 } & ({
     value: string;
-    [$types]: ['string'];
+    types: ['string'];
 } | {
     value: number;
-    [$types]: ['number'];
+    types: ['number'];
 } | {
     value: boolean;
-    [$types]: ['boolean'];
+    types: ['boolean'];
 });
 
 // @public
 export interface DerivedName extends Derived {
     // (undocumented)
-    [$types]: [name?: string];
-    // (undocumented)
     kind?: never;
+    // (undocumented)
+    types: [name?: string];
 }
 
 // @public
 export interface DerivedNever extends Derived {
     // (undocumented)
-    [$types]: [];
-    // (undocumented)
     kind: 'never';
+    // (undocumented)
+    types: [];
 }
 
 // @public (undocumented)
 export interface DerivedObject extends Derived {
     // (undocumented)
-    [$types]: [DerivedProps];
-    // (undocumented)
     kind: 'object';
+    // (undocumented)
+    types: [DerivedProps];
 }
 
 // @public
@@ -147,17 +144,17 @@ export interface DerivedProps {
 // @public (undocumented)
 export interface DerivedRecord extends Derived {
     // (undocumented)
-    [$types]: [DerivedType];
-    // (undocumented)
     kind: 'record';
+    // (undocumented)
+    types: [DerivedType];
 }
 
 // @public
 export interface DerivedSchema extends Derived {
     // (undocumented)
-    [$types]: [SchemaObject];
-    // (undocumented)
     kind: 'schema';
+    // (undocumented)
+    types: [SchemaObject];
 }
 
 // @public
@@ -166,16 +163,13 @@ export type DerivedType = DerivedName | DerivedLiteral | DerivedDate | DerivedNe
 // @public (undocumented)
 export interface DerivedUnion extends Derived {
     // (undocumented)
-    [$types]: DerivedValue[];
-    // (undocumented)
     kind: 'union';
+    // (undocumented)
+    types: DerivedValue[];
 }
 
 // @public
-export type DerivedValue = DerivedType | DerivedProps | null;
-
-// @public (undocumented)
-export const deriveSymbol: unique symbol;
+export type DerivedValue = DerivedType | null;
 
 // @public (undocumented)
 export function distillRef<T extends SchemaObject | HeaderObject | ParameterObject | ReferenceObject | RequestBodyObject = SchemaObject>(spec: OpenAPIObject | OpenAPIDocument, maybeRef: NoInfer<T> | ReferenceObject): T;
@@ -350,11 +344,11 @@ export function pointerTokens(fragment: string): string[];
 // @public
 export interface PrimitiveBody {
     // (undocumented)
-    [$types]: [SchemaObjectType];
-    // (undocumented)
     kind: 'primitive';
     // (undocumented)
     optional: boolean;
+    // (undocumented)
+    types: [SchemaObjectType];
 }
 
 // @public (undocumented)
@@ -459,7 +453,7 @@ export class ZodEvaluator implements Disposable {
 
 // Warnings were encountered during analysis:
 //
-// src/lib/paths.ts:148:9 - (ae-forgotten-export) The symbol "ResponseBody" needs to be exported by the entry point index.d.ts
+// src/lib/paths.ts:139:9 - (ae-forgotten-export) The symbol "ResponseBody" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

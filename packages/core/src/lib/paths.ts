@@ -11,12 +11,10 @@ import type {
   SecurityRequirementObject,
 } from 'openapi3-ts/oas31';
 
-import {
-  $types,
-  type DerivedProps,
-  type DerivedType,
-  type DerivedValue,
-  type PrimitiveBody,
+import type {
+  DerivedProps,
+  DerivedValue,
+  PrimitiveBody,
 } from './derived-type.ts';
 import { pointerTokens, valueAtPointer } from './json-pointer.ts';
 import { cleanRef, followRef, isRef } from './ref.ts';
@@ -25,13 +23,6 @@ import type { ZodEvaluator } from './zod-jsonschema.ts';
 
 /** What a response sends: what its source derives to, or a body its analyzer names. */
 type ResponseBody = DerivedValue | PrimitiveBody;
-
-/** Whether `body` is one type and not the properties of an object. */
-function isType(
-  body: DerivedType | PrimitiveBody | DerivedProps,
-): body is DerivedType | PrimitiveBody {
-  return $types in body;
-}
 
 export type OperationInfo = {
   tool?: string;
@@ -530,7 +521,7 @@ function propertiesSchema(properties: DerivedProps): SchemaObject {
   const required: string[] = [];
   for (const [key, value] of Object.entries(sortObjectKeys(properties))) {
     schemas[key] = toSchema(value);
-    if (value === null || !isType(value) || !value.optional) {
+    if (!value?.optional) {
       required.push(key);
     }
   }
@@ -546,27 +537,24 @@ export function toSchema(data: ResponseBody | undefined): SchemaObject {
   if (data === null || data === undefined) {
     return {};
   }
-  if (!isType(data)) {
-    return propertiesSchema(data);
-  }
   switch (data.kind) {
     case 'schema':
-      return structuredClone(data[$types][0]);
+      return structuredClone(data.types[0]);
     case 'date':
       return { type: 'string', format: 'date-time' };
     case 'never':
       return { not: {} };
     case 'literal':
-      return { enum: [data.value], type: data[$types][0] };
+      return { enum: [data.value], type: data.types[0] };
     case 'object':
-      return propertiesSchema(data[$types][0]);
+      return propertiesSchema(data.types[0]);
     case 'record':
       return {
         type: 'object',
-        additionalProperties: toSchema(data[$types][0]),
+        additionalProperties: toSchema(data.types[0]),
       };
     case 'array': {
-      const [item] = data[$types];
+      const [item] = data.types;
       return {
         type: 'array',
         items: item === 'any' ? {} : toSchema(item),
@@ -574,7 +562,7 @@ export function toSchema(data: ResponseBody | undefined): SchemaObject {
     }
     case 'union': {
       const schemas = new Map<string, SchemaObject>();
-      for (const member of data[$types]) {
+      for (const member of data.types) {
         const schema = toSchema(member);
         schemas.set(JSON.stringify(schema), schema);
       }
@@ -586,16 +574,16 @@ export function toSchema(data: ResponseBody | undefined): SchemaObject {
     case 'intersection': {
       // An empty object (the `& {}` autocomplete-trick wrapper) adds no
       // constraint, so `(string & {})` emits as plain `{type:'string'}`.
-      const [first, ...others] = data[$types].filter(
+      const [first, ...others] = data.types.filter(
         (member) =>
-          member.kind !== 'object' || Object.keys(member[$types][0]).length > 0,
+          member.kind !== 'object' || Object.keys(member.types[0]).length > 0,
       );
       return others.length === 0
         ? toSchema(first)
         : { allOf: [first, ...others].map((member) => toSchema(member)) };
     }
     default:
-      return namedSchema(data[$types][0]);
+      return namedSchema(data.types[0]);
   }
 }
 

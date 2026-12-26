@@ -1,11 +1,6 @@
 import type { SchemaObject, SchemaObjectType } from 'openapi3-ts/oas31';
 
-// Kept apart from deriver.ts so reading derived types never loads the TypeScript compiler.
-export const deriveSymbol: unique symbol = Symbol.for('serialize');
-export const $types: unique symbol = Symbol.for('types');
-
 interface Derived {
-  readonly [deriveSymbol]: true;
   /** Whether the property that holds the value can be left out. */
   optional: boolean;
 }
@@ -17,56 +12,56 @@ interface Derived {
  */
 export interface DerivedName extends Derived {
   kind?: never;
-  [$types]: [name?: string];
+  types: [name?: string];
 }
 
 export type DerivedLiteral = Derived & { kind: 'literal' } & (
-    | { value: string; [$types]: ['string'] }
-    | { value: number; [$types]: ['number'] }
-    | { value: boolean; [$types]: ['boolean'] }
+    | { value: string; types: ['string'] }
+    | { value: number; types: ['number'] }
+    | { value: boolean; types: ['boolean'] }
   );
 
 export interface DerivedDate extends Derived {
   kind: 'date';
-  [$types]: ['string'];
+  types: ['string'];
 }
 
 /** A type no value has, or one JSON.stringify writes nothing for. */
 export interface DerivedNever extends Derived {
   kind: 'never';
-  [$types]: [];
+  types: [];
 }
 
 /** A type that is written as a given JSON Schema. */
 export interface DerivedSchema extends Derived {
   kind: 'schema';
-  [$types]: [SchemaObject];
+  types: [SchemaObject];
 }
 
 export interface DerivedObject extends Derived {
   kind: 'object';
-  [$types]: [DerivedProps];
+  types: [DerivedProps];
 }
 
 export interface DerivedRecord extends Derived {
   kind: 'record';
-  [$types]: [DerivedType];
+  types: [DerivedType];
 }
 
 export interface DerivedArray extends Derived {
   kind: 'array';
   /** The item type; 'any' when the checker names none. */
-  [$types]: [DerivedValue | 'any'];
+  types: [DerivedValue | 'any'];
 }
 
 export interface DerivedUnion extends Derived {
   kind: 'union';
-  [$types]: DerivedValue[];
+  types: DerivedValue[];
 }
 
 export interface DerivedIntersection extends Derived {
   kind: 'intersection';
-  [$types]: DerivedType[];
+  types: DerivedType[];
 }
 
 /** What a TypeScript type derives to. */
@@ -87,15 +82,12 @@ export interface DerivedProps {
   [name: string]: DerivedValue;
 }
 
-/**
- * What an expression derives to: its type, the properties of an object
- * literal, or null for a name the checker does not know.
- */
-export type DerivedValue = DerivedType | DerivedProps | null;
+/** What an expression derives to: its type, or null for a name the checker does not know. */
+export type DerivedValue = DerivedType | null;
 
 /** A body a response analyzer names itself, such as the text a stream sends. */
 export interface PrimitiveBody {
   kind: 'primitive';
   optional: boolean;
-  [$types]: [SchemaObjectType];
+  types: [SchemaObjectType];
 }

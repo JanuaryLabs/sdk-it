@@ -17,8 +17,6 @@ type FieldSource = 'body' | 'query' | 'queries' | 'params' | 'headers';
 type Selection =
   { kind: 'body' } | { kind: 'field'; source: FieldSource; name: string };
 
-const selection: unique symbol = Symbol('selection');
-
 /**
  * What a `payload` method returns: its schema's parse contract and the request
  * value it reads, with none of zod's methods. A zod method returns a new schema
@@ -26,7 +24,7 @@ const selection: unique symbol = Symbol('selection');
  * the schema argument.
  */
 type Selected<S extends z.ZodType> = Pick<S, '_zod' | '~standard'> & {
-  readonly [selection]: Selection;
+  readonly selection: Selection;
 };
 
 /** Reads the value `name` of one request source and parses it with `against`. */
@@ -53,7 +51,7 @@ type ValidateMiddleware<T extends Fields> = MiddlewareHandler<{
 
 /** A fresh copy of `against` per call, so one schema can serve two fields. */
 function select<S extends z.ZodType>(against: S, read: Selection): Selected<S> {
-  return Object.assign(against.clone(), { [selection]: read });
+  return Object.assign(against.clone(), { selection: read });
 }
 
 function field(source: FieldSource): Field {
@@ -160,7 +158,7 @@ export function validate<T extends Fields>(
     const input = Object.fromEntries(
       Object.entries(fields).map(([key, against]) => [
         key,
-        read(against[selection]),
+        read(against.selection),
       ]),
     );
 
