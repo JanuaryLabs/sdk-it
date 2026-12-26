@@ -1,10 +1,9 @@
 import { describe, test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { SchemaObject } from 'openapi3-ts/oas31';
 
-import { analysisWorkspace } from '@sdk-it/testing';
+import { analysisWorkspace, loadGeneratedModule } from '@sdk-it/testing';
 import { renderModule } from '@sdk-it/typescript';
 
 /**
@@ -46,8 +45,8 @@ async function rowInput(options: {
   await using workspace = await analysisWorkspace('zod-input-', {
     'sdk.ts': text,
   });
-  const sdk = await import(pathToFileURL(join(workspace.path, 'sdk.ts')).href);
-  return sdk.createRowSchema;
+  const sdk = await loadGeneratedModule(join(workspace.path, 'sdk.ts'));
+  return sdk.schema('createRowSchema');
 }
 
 describe('ZodEmitter date handling', () => {
@@ -426,7 +425,9 @@ describe('ZodEmitter date handling', () => {
           assert.deepEqual(
             row
               .safeParse({ value: 'nope' })
-              .error.issues.map((issue: { format: string }) => issue.format),
+              .error?.issues.map(
+                (issue: { code: string; format?: string }) => issue.format,
+              ),
             [format === 'date-time' ? 'datetime' : format],
             format,
           );

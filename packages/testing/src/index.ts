@@ -11,6 +11,14 @@ import { fileURLToPath } from 'node:url';
 import { preEmitDiagnostics } from '@sdk-it/core/program.js';
 
 export {
+  type GeneratedClient,
+  GeneratedModule,
+  type PreparedRequest,
+  type StatusError,
+  type StatusErrorClass,
+  loadGeneratedModule,
+} from './generated-module.ts';
+export {
   type Diagnostic,
   type Hover,
   type LanguageServer,
