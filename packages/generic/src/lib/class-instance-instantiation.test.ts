@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
@@ -8,25 +8,25 @@ import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
 import {
   type AnalysisWorkspace,
+  AnalyzedDocument,
   analysisWorkspace,
+  analyzedDocument,
   typecheck,
 } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
-/** The 200 JSON body of `GET path`, with each $ref resolved. */
-async function analyzeBody(workspace: AnalysisWorkspace, path: string) {
+/** Analyzes `route.ts` and returns its document. */
+function documented(route: string): Promise<AnalyzedDocument> {
+  return analyzedDocument({ 'route.ts': route }, (project) =>
+    analyze(project, { responseAnalyzer }),
+  );
+}
+
+/** The result of `analyze()`, for the client, and its document. */
+async function analyzeWorkspace(workspace: AnalysisWorkspace) {
   using project = openAnalysisProject(workspace.tsconfig);
   const spec = await analyze(project, { responseAnalyzer });
-  const schemas = spec.components.schemas ?? {};
-  const resolve = (schema: any): any =>
-    schema?.$ref
-      ? resolve(schemas[schema.$ref.replace('#/components/schemas/', '')])
-      : schema;
-  const body = resolve(
-    spec.paths[path]?.get?.responses?.['200']?.content?.['application/json']
-      ?.schema,
-  );
-  return { spec, body, resolve };
+  return { spec, document: new AnalyzedDocument(spec) };
 }
 
 /** Generates the strict client of `spec` and type-checks `consumer` against it. */
@@ -51,10 +51,6 @@ async function typecheckClient(
       mode: 'full',
     },
   );
-  const configPath = join(output, 'tsconfig.json');
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  config.compilerOptions.strict = true;
-  await writeFile(configPath, JSON.stringify(config));
   const consumerPath = join(output, 'src', 'consumer.ts');
   await writeFile(
     consumerPath,
@@ -62,18 +58,13 @@ async function typecheckClient(
 const client = createCalculators({ baseUrl: 'https://example.test' });
 ${consumer}`,
   );
-  const { files, diagnostics } = typecheck(configPath);
+  const { files, diagnostics } = typecheck(join(output, 'tsconfig.json'));
   return { consumerPath, files, diagnostics };
 }
 
-// The checker orders a union's members, so an enum is compared as a set.
-const enumOf = (schema: any): unknown[] =>
-  (schema.enum ?? schema.anyOf?.flatMap(enumOf) ?? []).toSorted();
-
 describe('a class result serialised through its toJSON', () => {
   test('a class instance documents what JSON.stringify writes: its toJSON result when it has one, else its own, inherited and parameter-property fields', async () => {
-    await using workspace = await analysisWorkspace('class-instance-', {
-      'route.ts': `import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 
 class Base {
@@ -104,18 +95,20 @@ app.get('/child', validate(() => ({})), (c) => c.json(new Child(3)));
 
 /** @openapi getWire */
 app.get('/wire', validate(() => ({})), (c) => c.json(new Wire()));
-`,
-    });
-    const documented = async (path: string) => {
-      const { body } = await analyzeBody(workspace, path);
-      return Object.keys(body.properties).toSorted();
-    };
+`);
 
     // JSON.stringify(new Child(3)) is {"id":"b1","name":"n","age":3}: the
     // inherited field and the parameter property are own enumerable
     // properties, and the getter lives on the prototype.
-    assert.deepStrictEqual(await documented('/child'), ['age', 'id', 'name']);
-    assert.deepStrictEqual(await documented('/wire'), ['shown']);
+    const child = document.resolve(document.body('GET /child', 200));
+    assert.deepStrictEqual(
+      new Set(document.propertyNames(child)),
+      new Set(['age', 'id', 'name']),
+    );
+    assert.deepStrictEqual(
+      document.propertyNames(document.body('GET /wire', 200)),
+      ['shown'],
+    );
   });
 
   test("a generic class's toJSON gives each field its type argument, the default one included", async () => {
@@ -149,7 +142,8 @@ app.get('/clearances', validate(() => ({})), (c) => {
 });
 `,
     });
-    const { spec, body, resolve } = await analyzeBody(workspace, '/clearances');
+    const { spec, document } = await analyzeWorkspace(workspace);
+    const body = document.body('GET /clearances', 200);
 
     const { consumerPath, files, diagnostics } = await typecheckClient(
       workspace,
@@ -166,14 +160,16 @@ void [basis, actual, wrong, ideal];
     );
 
     assert.deepStrictEqual(
-      enumOf(resolve(body.properties.any).properties.dosingWeight),
-      ['actual', 'adjusted', 'ideal'],
+      new Set(
+        document.literals(document.property(body, 'any', 'dosingWeight')),
+      ),
+      new Set(['actual', 'adjusted', 'ideal']),
     );
-    assert.deepStrictEqual(
-      enumOf(resolve(body.properties.actual).properties.dosingWeight),
-      ['actual'],
-    );
-    assert.deepStrictEqual(resolve(body.properties.any).properties.unit, {
+    assert.deepStrictEqual(document.property(body, 'actual', 'dosingWeight'), {
+      type: 'string',
+      enum: ['actual'],
+    });
+    assert.deepStrictEqual(document.property(body, 'any', 'unit'), {
       type: 'string',
       enum: ['mL/min'],
     });
@@ -212,7 +208,7 @@ app.get('/score', validate(() => ({})), (c) => {
 });
 `,
     });
-    const { spec, body, resolve } = await analyzeBody(workspace, '/score');
+    const { spec, document } = await analyzeWorkspace(workspace);
 
     const { consumerPath, files, diagnostics } = await typecheckClient(
       workspace,
@@ -229,13 +225,22 @@ void [age, female, value, wrong];
 `,
     );
 
-    const points = resolve(body.properties.points);
-    assert.deepStrictEqual(Object.keys(points.properties ?? {}).toSorted(), [
-      'age',
-      'female',
-    ]);
-    assert.deepStrictEqual(enumOf(points.properties.age), [0, 1, 2]);
-    assert.deepStrictEqual(enumOf(points.properties.female), [0, 1]);
+    const points = document.property(
+      document.body('GET /score', 200),
+      'points',
+    );
+    assert.deepStrictEqual(
+      new Set(document.propertyNames(points)),
+      new Set(['age', 'female']),
+    );
+    assert.deepStrictEqual(
+      new Set(document.literals(document.property(points, 'age'))),
+      new Set([0, 1, 2]),
+    );
+    assert.deepStrictEqual(
+      new Set(document.literals(document.property(points, 'female'))),
+      new Set([0, 1]),
+    );
     assert.ok(files.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
   });
@@ -289,7 +294,7 @@ app.get('/reading', validate(() => ({})), (c) => {
 });
 `,
     });
-    const { spec, body, resolve } = await analyzeBody(workspace, '/reading');
+    const { spec, document } = await analyzeWorkspace(workspace);
 
     const { consumerPath, files, diagnostics } = await typecheckClient(
       workspace,
@@ -310,26 +315,31 @@ if (reading.kind === 'recommendation') {
 `,
     );
 
-    const members = (body.anyOf ?? [body]).map(resolve);
-    const recommendation = members.find(
-      (member: any) => member.properties.kind.enum[0] === 'recommendation',
+    const members = document.branches(document.body('GET /reading', 200));
+    const recommendations = members.filter((member) =>
+      document
+        .literals(document.property(member, 'kind'))
+        .includes('recommendation'),
     );
     assert.deepStrictEqual(
-      members.map((member: any) => member.properties.kind.enum).toSorted(),
-      [['no-recommendation'], ['recommendation']],
+      new Set(
+        members.map((member) =>
+          document.literals(document.property(member, 'kind')),
+        ),
+      ),
+      new Set([['no-recommendation'], ['recommendation']]),
     );
-    assert.deepStrictEqual(recommendation.required.toSorted(), [
-      'class',
-      'guideline',
-      'kind',
-      'level',
-      'section',
-      'statement',
-    ]);
-    assert.deepStrictEqual(enumOf(recommendation.properties.class), [
-      '1',
-      '2a',
-    ]);
+    assert.deepStrictEqual(
+      recommendations.map(({ required }) => required?.toSorted()),
+      [['class', 'guideline', 'kind', 'level', 'section', 'statement']],
+    );
+    assert.deepStrictEqual(
+      recommendations.map(
+        (member) =>
+          new Set(document.literals(document.property(member, 'class'))),
+      ),
+      [new Set(['1', '2a'])],
+    );
     assert.ok(files.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
   });
@@ -372,7 +382,7 @@ app.get('/egfr', validate(() => ({})), (c) => {
 });
 `,
     });
-    const { spec, body, resolve } = await analyzeBody(workspace, '/egfr');
+    const { spec, document } = await analyzeWorkspace(workspace);
 
     const { consumerPath, files, diagnostics } = await typecheckClient(
       workspace,
@@ -389,15 +399,13 @@ void value;
 `,
     );
 
-    const members = (body.anyOf ?? [body]).map(resolve);
+    const members = document.branches(document.body('GET /egfr', 200));
     assert.deepStrictEqual(
-      members
-        .map((member: any) => Object.keys(member.properties).toSorted())
-        .toSorted(),
-      [
-        ['loinc', 'unit', 'value'],
-        ['unit', 'value'],
-      ],
+      new Set(members.map((member) => new Set(document.propertyNames(member)))),
+      new Set([
+        new Set(['loinc', 'unit', 'value']),
+        new Set(['unit', 'value']),
+      ]),
     );
     assert.ok(files.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
@@ -433,7 +441,8 @@ app.get('/score', validate(() => ({})), (c) => {
 });
 `,
     });
-    const { spec, body, resolve } = await analyzeBody(workspace, '/score');
+    const { spec, document } = await analyzeWorkspace(workspace);
+    const body = document.body('GET /score', 200);
 
     const { consumerPath, files, diagnostics } = await typecheckClient(
       workspace,
@@ -447,11 +456,15 @@ void [age, criterion, diabetes];
 `,
     );
 
-    const points = resolve(body.properties.points);
-    assert.deepStrictEqual(enumOf(points.properties?.age ?? {}), [0, 1, 2]);
     assert.deepStrictEqual(
-      enumOf(resolve(body.properties.criteria).items ?? {}),
-      ['age', 'female'],
+      new Set(document.literals(document.property(body, 'points', 'age'))),
+      new Set([0, 1, 2]),
+    );
+    assert.deepStrictEqual(
+      new Set(
+        document.literals(document.items(document.property(body, 'criteria'))),
+      ),
+      new Set(['age', 'female']),
     );
     assert.ok(files.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
@@ -484,7 +497,8 @@ app.get('/clearance', validate(() => ({})), (c) => {
 });
 `,
     });
-    const { spec, body } = await analyzeBody(workspace, '/clearance');
+    const { spec, document } = await analyzeWorkspace(workspace);
+    const body = document.body('GET /clearance', 200);
 
     const { consumerPath, files, diagnostics } = await typecheckClient(
       workspace,
@@ -498,11 +512,11 @@ void [notes, basis, actual];
 `,
     );
 
-    assert.deepStrictEqual(body.properties.notes, {
+    assert.deepStrictEqual(document.property(body, 'notes'), {
       type: 'array',
       items: { type: 'string' },
     });
-    assert.deepStrictEqual(body.properties.dosingWeight, {
+    assert.deepStrictEqual(document.property(body, 'dosingWeight'), {
       type: 'string',
       enum: ['ideal'],
     });
@@ -513,8 +527,7 @@ void [notes, basis, actual];
 
 describe('a method called on a union receiver whose result depends on the call', () => {
   test("a method called on a union of classes inside an object literal gives every member's result", async () => {
-    await using workspace = await analysisWorkspace('class-instance-', {
-      'route.ts': `import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 
 class Found<Level extends string> {
@@ -543,21 +556,23 @@ export const app = new Hono();
 app.get('/reading', validate(() => ({})), (c) => {
   return c.json({ reading: read().toJSON() });
 });
-`,
-    });
-    const { body, resolve } = await analyzeBody(workspace, '/reading');
+`);
 
-    const reading = resolve(body.properties.reading);
-    const members = (reading.anyOf ?? [reading]).map(resolve);
+    const members = document.branches(
+      document.property(document.body('GET /reading', 200), 'reading'),
+    );
     assert.deepStrictEqual(
-      members.map((member: any) => member.properties.kind.enum).toSorted(),
-      [['found'], ['missing']],
+      new Set(
+        members.map((member) =>
+          document.literals(document.property(member, 'kind')),
+        ),
+      ),
+      new Set([['found'], ['missing']]),
     );
   });
 
   test('an overloaded method gives the overload the call picks', async () => {
-    await using workspace = await analysisWorkspace('class-instance-', {
-      'route.ts': `import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 
 class Adult {
@@ -584,16 +599,13 @@ export const app = new Hono();
 app.get('/name', validate(() => ({})), (c) => {
   return c.json(person().get('name'));
 });
-`,
-    });
-    const { body } = await analyzeBody(workspace, '/name');
+`);
 
-    assert.deepStrictEqual(body, { type: 'string' });
+    assert.deepStrictEqual(document.body('GET /name', 200), { type: 'string' });
   });
 
   test('a generic method gives the type its arguments infer', async () => {
-    await using workspace = await analysisWorkspace('class-instance-', {
-      'route.ts': `import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 
 class Adult {
@@ -616,16 +628,15 @@ export const app = new Hono();
 app.get('/first', validate(() => ({})), (c) => {
   return c.json(person().first([1, 2]));
 });
-`,
-    });
-    const { body } = await analyzeBody(workspace, '/first');
+`);
 
-    assert.deepStrictEqual(body, { type: 'number' });
+    assert.deepStrictEqual(document.body('GET /first', 200), {
+      type: 'number',
+    });
   });
 
   test('an optional call on a receiver that may be undefined gives each class member its own result', async () => {
-    await using workspace = await analysisWorkspace('class-instance-', {
-      'route.ts': `import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 
 class CkdEpiEgfr {
@@ -651,16 +662,12 @@ export const app = new Hono();
 app.get('/egfr', validate(() => ({})), (c) => {
   return c.json(egfr()?.toJSON());
 });
-`,
-    });
-    const { body, resolve } = await analyzeBody(workspace, '/egfr');
+`);
 
-    const members = (body.anyOf ?? [body]).map(resolve);
+    const members = document.branches(document.body('GET /egfr', 200));
     assert.deepStrictEqual(
-      members
-        .map((member: any) => Object.keys(member.properties ?? {}).toSorted())
-        .toSorted(),
-      [['loinc', 'value'], ['value']],
+      new Set(members.map((member) => new Set(document.propertyNames(member)))),
+      new Set([new Set(['loinc', 'value']), new Set(['value'])]),
     );
   });
 });
@@ -723,7 +730,16 @@ app.get('/answers', validate(() => ({})), (c) => {
 });
 `,
     });
-    const { spec, body, resolve } = await analyzeBody(workspace, '/answers');
+    const { spec, document } = await analyzeWorkspace(workspace);
+    const calculatedResults = (answer: string) =>
+      document
+        .branches(document.property(document.body('GET /answers', 200), answer))
+        .filter((member) =>
+          document
+            .literals(document.property(member, 'status'))
+            .includes('calculated'),
+        )
+        .map((member) => document.property(member, 'result'));
 
     const { consumerPath, files, diagnostics } = await typecheckClient(
       workspace,
@@ -741,19 +757,17 @@ for (const answer of [answers.declared, answers.inferred]) {
 `,
     );
 
-    for (const answer of [body.properties.declared, body.properties.inferred]) {
-      const calculated = resolve(answer)
-        .anyOf.map(resolve)
-        .find(
-          (member: any) => member.properties.status.enum[0] === 'calculated',
-        );
-      const result = resolve(calculated.properties.result);
-      assert.deepStrictEqual(result.properties.dosingWeight, {
-        type: 'string',
-        enum: ['ideal'],
-      });
-      assert.deepStrictEqual(result.properties.value, { type: 'number' });
-    }
+    const clearance = {
+      type: 'object',
+      properties: {
+        dosingWeight: { type: 'string', enum: ['ideal'] },
+        value: { type: 'number' },
+      },
+      required: ['dosingWeight', 'value'],
+      additionalProperties: false,
+    };
+    assert.deepStrictEqual(calculatedResults('declared'), [clearance]);
+    assert.deepStrictEqual(calculatedResults('inferred'), [clearance]);
     assert.ok(files.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
   });
@@ -784,7 +798,7 @@ app.get('/answer', validate(() => ({})), (c) => {
 });
 `,
     });
-    const { spec, body, resolve } = await analyzeBody(workspace, '/answer');
+    const { spec, document } = await analyzeWorkspace(workspace);
 
     const { consumerPath, files, diagnostics } = await typecheckClient(
       workspace,
@@ -799,13 +813,16 @@ if (answer.status === 'missing') {
 `,
     );
 
-    const missing = body.anyOf
-      .map(resolve)
-      .find((member: any) => member.properties.status.enum[0] === 'missing');
-    assert.deepStrictEqual(enumOf(resolve(missing.properties.inputs).items), [
-      'creatinine',
-      'weight',
-    ]);
+    const missingInputs = document
+      .branches(document.body('GET /answer', 200))
+      .filter((member) =>
+        document
+          .literals(document.property(member, 'status'))
+          .includes('missing'),
+      )
+      .map((member) => document.items(document.property(member, 'inputs')))
+      .map((input) => new Set(document.literals(input)));
+    assert.deepStrictEqual(missingInputs, [new Set(['creatinine', 'weight'])]);
     assert.ok(files.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
   });
