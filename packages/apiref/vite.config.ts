@@ -26,7 +26,7 @@ export default defineConfig({
   },
   plugins: [
     tailwindcss(),
-    !process.env.VITEST && reactRouter(),
+    (process.env.VITEST ?? '') === '' && reactRouter(),
     nxReadySignal(),
   ],
   build: {

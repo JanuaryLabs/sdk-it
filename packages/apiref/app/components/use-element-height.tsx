@@ -43,7 +43,7 @@ function useElementHeight<
         (entries: ResizeObserverEntry[]) => {
           // We only expect one entry here, but it's good practice to iterate or access directly
           // For simplicity, assuming the first entry is our element
-          if (entries[0] && entries[0].target === node) {
+          if (entries[0]?.target === node) {
             measure();
           }
         },

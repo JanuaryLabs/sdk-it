@@ -1,6 +1,6 @@
 import { cn } from 'cn';
 import { HTTPSnippet } from 'httpsnippet';
-import type { ParameterObject, RequestBodyObject } from 'openapi3-ts/oas31';
+import type { ParameterObject } from 'openapi3-ts/oas31';
 import {
   Links,
   type LinksFunction,
@@ -20,6 +20,7 @@ import {
   toIR,
   toSidebar,
 } from '@sdk-it/spec';
+import { isBlank } from '@sdk-it/spec/json.js';
 
 import type { AugmentedOperation } from './api-doc/types.ts';
 import { titleClientName } from './client-name.ts';
@@ -122,12 +123,16 @@ export async function loader({
   });
 
   const getExampleOrPlaceholder = (param: ParameterObject): string => {
-    if (param.example) return String(param.example);
-    if (param.schema && 'example' in param.schema && param.schema.example) {
+    if (!isBlank(param.example)) return String(param.example);
+    if (
+      param.schema &&
+      'example' in param.schema &&
+      !isBlank(param.schema.example)
+    ) {
       return String(param.schema.example);
     }
     const type =
-      (param.schema && 'type' in param.schema && param.schema.type) || 'string';
+      param.schema && 'type' in param.schema ? param.schema.type : undefined;
 
     // Return valid placeholder values instead of <type> format
     switch (type) {
@@ -146,17 +151,20 @@ export async function loader({
   forEachOperation(spec, (entry, operation) => {
     const operationId = operation.operationId;
 
-    const generateExampleFromBody = (body: RequestBodyObject): string => {
-      if (!body?.content?.['application/json']?.schema) {
+    const generateExampleFromBody = (
+      body: TunedOperationObject['requestBody'],
+    ): string => {
+      const media = body.content['application/json'];
+      if (!media) {
         return '{}';
       }
 
-      const schema = resolveRef(spec, body.content['application/json'].schema);
+      const schema = resolveRef(spec, media.schema);
       const example: Record<string, unknown> = {};
       schema.properties ??= {};
       for (const [key, schemaProperty] of Object.entries(schema.properties)) {
         const property = resolveRef(spec, schemaProperty);
-        example[key] = property.type || key;
+        example[key] = isBlank(property.type) ? key : property.type;
       }
       return JSON.stringify(example, null, 2);
     };
@@ -169,9 +177,9 @@ export async function loader({
         urlPath = urlPath.replace(`{${param.name}}`, example);
       });
 
-    const url = spec.servers?.[0]?.url;
+    const url = spec.servers[0]?.url;
     const snippet = new HTTPSnippet({
-      url: (!url || url === '/' ? 'https://' : url) + urlPath,
+      url: (isBlank(url) || url === '/' ? 'https://' : url) + urlPath,
       method: entry.method.toUpperCase(),
       comment: operation.description,
       bodySize: -1,
@@ -196,12 +204,10 @@ export async function loader({
           name: it.name,
           value: getExampleOrPlaceholder(it), // Use helper function
         })),
-      ...(operation.requestBody && {
-        postData: {
-          mimeType: 'application/json',
-          text: generateExampleFromBody(operation.requestBody),
-        },
-      }),
+      postData: {
+        mimeType: 'application/json',
+        text: generateExampleFromBody(operation.requestBody),
+      },
     });
 
     const curlOutput = snippet.convert('shell', 'curl', {

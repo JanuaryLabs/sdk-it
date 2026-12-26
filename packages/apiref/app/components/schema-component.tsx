@@ -6,6 +6,7 @@ import { isRef, parseRef } from '@sdk-it/core/ref.js';
 import { isEmpty } from '@sdk-it/core/utils.js';
 import { isPrimitiveSchema } from '@sdk-it/spec/is-primitive-schema.js';
 import { coerceTypes } from '@sdk-it/spec/is.js';
+import { isBlank } from '@sdk-it/spec/json.js';
 
 import { Description } from './description.tsx';
 
@@ -35,7 +36,7 @@ export const getTypeDisplay = (
       new Set(schemaToDisplay.enum.map((value) => typeof value)),
     );
     const baseType = valTypes.join(' | ') || 'unknown';
-    return `enum • ${schemaToDisplay.type || baseType}`;
+    return `enum • ${isBlank(schemaToDisplay.type) ? baseType : String(schemaToDisplay.type)}`;
   }
 
   // Default type display
@@ -46,7 +47,7 @@ export const getTypeDisplay = (
   }
   const mainTypes = types.filter((t) => t !== 'null');
   let typeDisplay = mainTypes.join(' | ') || 'unknown';
-  if (schemaToDisplay.format) {
+  if (!isBlank(schemaToDisplay.format)) {
     typeDisplay += ` (${schemaToDisplay.format})`;
   }
   if (nullable) {
@@ -69,7 +70,7 @@ export const SchemaComponent: React.FC<SchemaProps> = ({
     const refName = schema.$ref.split('/').pop();
     return (
       <div className="flex flex-wrap items-center gap-x-1 text-sm">
-        {name && (
+        {!isEmpty(name) && (
           <code className="property-name">
             {indent}
             {name}
@@ -93,7 +94,7 @@ export const SchemaComponent: React.FC<SchemaProps> = ({
           <span className="text-xs text-red-500">{isRequiredText}</span>
         </div>
       )}
-      {schema.description && (
+      {!isBlank(schema.description) && (
         <div>
           {indent}
           <Description varient="sm" description={schema.description} />
@@ -108,7 +109,9 @@ export const SchemaComponent: React.FC<SchemaProps> = ({
               key={propName}
               name={propName}
               schema={propSchema}
-              required={(schema.required || []).includes(propName)}
+              required={
+                !isBlank(schema.required) && schema.required.includes(propName)
+              }
               level={hideType(level) ? level : level + 1}
               isNested
             />

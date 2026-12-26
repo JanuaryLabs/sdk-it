@@ -86,7 +86,7 @@ export function SearchCmdk() {
                         </CommandItem> */}
                           {item.items?.map((child) => {
                             const operationId =
-                              child.url.split('/').pop() || '';
+                              child.url.split('/').pop() ?? '';
                             const operation = operationsMap[operationId];
                             if (!operation) {
                               throw new Error(
@@ -144,7 +144,7 @@ export function SearchCmdk() {
             </CommandList>
 
             {/* Right Pane - Operation Card */}
-            {selectedOperationId ? (
+            {selectedOperationId !== null && selectedOperationId !== '' ? (
               <div className="relative h-full w-2/5 overflow-auto border-l px-4 sm:block sm:w-3/4">
                 {selectedOperationId === aiValue ? (
                   <AskAi

@@ -1,3 +1,5 @@
+import { isEmpty } from '@sdk-it/core/utils.js';
+
 interface SpecEnv {
   readonly VITE_SPEC?: string;
   readonly DEV: boolean;
@@ -9,7 +11,7 @@ interface SpecEnv {
  * build or a dev server without `VITE_SPEC` refuses to start.
  */
 export function configuredSpec(env: SpecEnv): string {
-  if (!env.VITE_SPEC) {
+  if (isEmpty(env.VITE_SPEC)) {
     throw new Error(
       'VITE_SPEC is not set. Set it to the path or URL of the OpenAPI document to render, for example VITE_SPEC=./openapi.json.',
     );
@@ -22,5 +24,6 @@ export function configuredSpec(env: SpecEnv): string {
  * `VITE_SPEC`; a production build ignores it.
  */
 export function requestSpec(url: URL, env: SpecEnv): string {
-  return (env.DEV && url.searchParams.get('spec')) || configuredSpec(env);
+  const override = env.DEV ? url.searchParams.get('spec') : null;
+  return isEmpty(override) ? configuredSpec(env) : override;
 }

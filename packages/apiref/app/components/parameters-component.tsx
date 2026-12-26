@@ -2,6 +2,8 @@ import { Separator } from '@zukhruf/shadcn';
 import type { ParameterObject } from 'openapi3-ts/oas31';
 import React from 'react';
 
+import { isBlank } from '@sdk-it/spec/json.js';
+
 import { Description } from './description.tsx';
 import { SchemaComponent } from './schema-component.tsx';
 
@@ -27,6 +29,7 @@ export const ParametersComponent: React.FC<ParametersComponentProps> = ({
       </h4>
       <div className="space-y-2">
         {filteredParams.map((parameter) => {
+          const example: unknown = parameter.example;
           return (
             <div key={parameter.name}>
               <Separator className="my-4" />
@@ -44,9 +47,11 @@ export const ParametersComponent: React.FC<ParametersComponentProps> = ({
 
               <Description description={parameter.description} />
 
-              {parameter.example && (
+              {isBlank(example) ? (
+                example
+              ) : (
                 <div>
-                  <strong>Example:</strong> {JSON.stringify(parameter.example)}
+                  <strong>Example:</strong> {JSON.stringify(example)}
                 </div>
               )}
             </div>

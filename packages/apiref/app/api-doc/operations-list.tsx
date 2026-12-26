@@ -42,7 +42,7 @@ export function OperationsList() {
                 <Separator className="mt-12" />
                 <div className="grid gap-6">
                   {group.items?.map((item) => {
-                    const operationId = item.url.split('/').pop() || '';
+                    const operationId = item.url.split('/').pop() ?? '';
                     const found = operationsMap[operationId];
                     if (!found) {
                       throw new Error(

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { writeFiles } from '@sdk-it/core/file-system.js';
 import { type NavItem, loadSpec, toIR } from '@sdk-it/spec';
+import { isBlank } from '@sdk-it/spec/json.js';
 
 import { configuredSpec } from './spec-source.ts';
 
@@ -20,7 +21,7 @@ type DocPage = NavItem & { url: string; content: string };
 
 const docs = spec['x-docs']
   .flatMap((it) => it.items)
-  .filter((it): it is DocPage => Boolean(it.url && it.content));
+  .filter((it): it is DocPage => !isBlank(it.url) && !isBlank(it.content));
 
 const generatedDir = join(import.meta.dirname, '_generated');
 await rm(generatedDir, { recursive: true, force: true });

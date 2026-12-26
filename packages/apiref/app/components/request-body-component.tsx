@@ -3,6 +3,7 @@ import React, { Fragment } from 'react';
 
 import { resolveRef } from '@sdk-it/core/ref.js';
 import type { IR, OurRequestBodyObject } from '@sdk-it/spec';
+import { isBlank } from '@sdk-it/spec/json.js';
 
 import { Description } from './description.tsx';
 import { SchemaComponent } from './schema-component.tsx';
@@ -41,27 +42,26 @@ export const RequestBodyComponent: React.FC<RequestBodyComponentProps> = ({
             },
           };
         }
+        const required = isBlank(schema.required) ? [] : schema.required;
         return (
           <div key={contentType}>
-            {schema && (
-              <div className="space-y-1">
-                {Object.entries(schema.properties || {}).map(
-                  ([propName, propSchema]) => (
-                    <Fragment key={propName}>
-                      <Separator className="my-4" />
-                      <SchemaComponent
-                        key={propName}
-                        name={propName}
-                        schema={propSchema}
-                        required={(schema.required || []).includes(propName)}
-                        level={0}
-                        isNested
-                      />
-                    </Fragment>
-                  ),
-                )}
-              </div>
-            )}
+            <div className="space-y-1">
+              {Object.entries(schema.properties ?? {}).map(
+                ([propName, propSchema]) => (
+                  <Fragment key={propName}>
+                    <Separator className="my-4" />
+                    <SchemaComponent
+                      key={propName}
+                      name={propName}
+                      schema={propSchema}
+                      required={required.includes(propName)}
+                      level={0}
+                      isNested
+                    />
+                  </Fragment>
+                ),
+              )}
+            </div>
           </div>
         );
       })}

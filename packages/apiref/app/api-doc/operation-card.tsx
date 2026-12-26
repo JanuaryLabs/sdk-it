@@ -3,6 +3,7 @@ import { cn } from 'cn';
 import { useMemo } from 'react';
 
 import type { TunedOperationObject } from '@sdk-it/spec';
+import { isBlank } from '@sdk-it/spec/json.js';
 
 import { JSXEmitter } from '../components/jsx-emitter.tsx';
 import { EditorTabs } from '../components/sdks-tabs.tsx';
@@ -41,7 +42,9 @@ export function OperationCard({
   return (
     <div className={cn('pt-12', className)}>
       <span className="text-3xl font-semibold">
-        {operation.summary || operation['x-fn-name']}
+        {isBlank(operation.summary)
+          ? operation['x-fn-name']
+          : operation.summary}
       </span>
       <div className="grid grid-cols-[55%_minmax(0,100%)] items-start gap-x-8">
         <div id="left" className="sticky top-0 self-start">

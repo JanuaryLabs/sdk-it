@@ -10,7 +10,7 @@ import { describe, expect, test } from 'vitest';
 import { NavMain } from './nav.tsx';
 
 async function renderSidebarLinks(url: string) {
-  const { query, dataRoutes } = createStaticHandler([
+  const handler = createStaticHandler([
     {
       // SidebarItem reads the root route's loader data through useRootData.
       id: 'root',
@@ -31,13 +31,13 @@ async function renderSidebarLinks(url: string) {
       ),
     },
   ]);
-  const context = await query(new Request('http://localhost/'));
+  const context = await handler.query(new Request('http://localhost/'));
   if (context instanceof Response) {
     throw new Error(`The root route answered ${context.status}`);
   }
   const html = renderToStaticMarkup(
     <StaticRouterProvider
-      router={createStaticRouter(dataRoutes, context)}
+      router={createStaticRouter(handler.dataRoutes, context)}
       context={context}
       hydrate={false}
     />,

@@ -149,9 +149,6 @@ export function ChatList(
     if (lastMessage.role === 'user') {
       return true;
     }
-    if (!lastMessage.parts || lastMessage.parts.length === 0) {
-      return true;
-    }
     const lastPart = lastMessage.parts.at(-1);
     if (!lastPart) {
       return true;
@@ -173,7 +170,7 @@ export function ChatList(
     if (!lastMessage) {
       return null;
     }
-    const lastCall = (lastMessage.parts ?? []).findLast(isToolUIPart);
+    const lastCall = lastMessage.parts.findLast(isToolUIPart);
     if (!lastCall) {
       return null;
     }
@@ -185,7 +182,10 @@ export function ChatList(
       ref={messagesContainerRef}
       className="relative flex min-w-0 flex-1 flex-col gap-2"
       style={{
-        minHeight: containerHeight ? `${containerHeight}px` : undefined,
+        minHeight:
+          containerHeight === undefined || containerHeight === 0
+            ? undefined
+            : `${containerHeight}px`,
         transition: 'height 0.3s ease-out',
       }}
     >
@@ -218,7 +218,7 @@ export function ChatList(
         );
       })}
 
-      {(isWaiting || lastCallName) && (
+      {(isWaiting || (lastCallName !== null && lastCallName !== '')) && (
         <div className="flex flex-col border-l pl-4 text-sm">
           <TextShimmer className="font-mono text-sm">Thinking...</TextShimmer>
         </div>
@@ -291,7 +291,7 @@ export function AssistantMessage(props: {
       <div className="flex flex-col gap-1">
         {!import.meta.env.DEV &&
           props.message.parts
-            ?.filter((it) => it.type !== 'step-start' && it.type !== 'text')
+            .filter((it) => it.type !== 'step-start' && it.type !== 'text')
             .map((part) => {
               if (isToolUIPart(part)) {
                 const toolName = getToolName(part);

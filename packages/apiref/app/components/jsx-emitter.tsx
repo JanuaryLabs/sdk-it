@@ -45,20 +45,13 @@ export class JSXEmitter {
           </div>
         )}
 
-        {operation.requestBody && (
-          <RequestBodyComponent
-            className="mt-6"
-            requestBody={operation.requestBody}
-            spec={this.#spec}
-          />
-        )}
+        <RequestBodyComponent
+          className="mt-6"
+          requestBody={operation.requestBody}
+          spec={this.#spec}
+        />
 
-        {operation.responses && (
-          <ResponsesComponent
-            className="mt-6"
-            responses={operation.responses}
-          />
-        )}
+        <ResponsesComponent className="mt-6" responses={operation.responses} />
       </div>
     );
   }

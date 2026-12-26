@@ -1,6 +1,8 @@
 import { createCodePlugin } from '@streamdown/code';
 import { type PluginConfig, Streamdown } from 'streamdown';
 
+import { isBlank } from '@sdk-it/spec/json.js';
+
 const staticPlugins: PluginConfig = {
   code: createCodePlugin({ themes: ['min-light', 'vesper'] }),
 };
@@ -16,7 +18,7 @@ export function MD({
   content?: string;
   className?: string;
 }) {
-  if (!content) return null;
+  if (isBlank(content)) return null;
   return (
     <Streamdown
       mode="static"
@@ -37,7 +39,7 @@ export function StillMarkdown({
   className?: string;
   isAnimating?: boolean;
 }) {
-  if (!content) return null;
+  if (isBlank(content)) return null;
   return (
     <Streamdown
       plugins={streamingPlugins}

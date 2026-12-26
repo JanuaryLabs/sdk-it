@@ -10,12 +10,13 @@ import type {
   HeaderObject,
   ReferenceObject,
   ResponseObject,
-  ResponsesObject,
 } from 'openapi3-ts/oas31';
 import React, { useState } from 'react';
 
 import { resolveRef } from '@sdk-it/core/ref.js';
 import { isEmpty } from '@sdk-it/core/utils.js';
+import type { TunedOperationObject } from '@sdk-it/spec';
+import { isBlank } from '@sdk-it/spec/json.js';
 
 import { useRootData } from '../use-root-data.tsx';
 import { Description } from './description.tsx';
@@ -73,35 +74,28 @@ const ResponseContent: React.FC<ResponseContentProps> = ({
   selectedContentType,
 }) => {
   const { spec } = useRootData();
-  if (
-    !selectedContentType ||
-    !response.content ||
-    !response.content[selectedContentType]
-  ) {
+  const media = isEmpty(selectedContentType)
+    ? undefined
+    : response.content?.[selectedContentType];
+  if (!media) {
     return null;
   }
+  const example: unknown = media.example;
 
   return (
     <>
-      {response.content[selectedContentType].schema && (
+      {media.schema && (
         <SchemaComponent
           hideType={(level) => level === 0}
-          schema={resolveRef(
-            spec,
-            response.content[selectedContentType].schema,
-          )}
+          schema={resolveRef(spec, media.schema)}
         />
       )}
-      {response.content[selectedContentType].example && (
+      {isBlank(example) ? (
+        example
+      ) : (
         <div>
           <h6>Example:</h6>
-          <pre>
-            {JSON.stringify(
-              response.content[selectedContentType].example,
-              null,
-              2,
-            )}
-          </pre>
+          <pre>{JSON.stringify(example, null, 2)}</pre>
         </div>
       )}
 
@@ -173,26 +167,22 @@ const StatusesDropdown: React.FC<StatusesDropdownProps> = ({
 };
 
 interface ResponsesComponentProps {
-  responses: ResponsesObject;
+  responses: TunedOperationObject['responses'];
   className?: string;
 }
 
 interface CompactModeProps {
-  responses: ResponsesObject;
+  responses: TunedOperationObject['responses'];
 }
 
 function CompactMode({ responses }: CompactModeProps) {
-  const entries: [string, ResponseObject][] = Object.entries(responses);
-  const statusCodes = entries.map(([code]) => code);
+  const statusCodes = Object.keys(responses);
   const [selectedStatusCode, setSelectedStatusCode] = useState<string>(
-    statusCodes[0] || '',
+    statusCodes[0] ?? '',
   );
 
-  const selectedResponse: ResponseObject | undefined =
-    responses[selectedStatusCode];
-  const contentTypes = selectedResponse?.content
-    ? Object.keys(selectedResponse.content)
-    : [];
+  const selectedResponse = responses[selectedStatusCode];
+  const contentTypes = Object.keys(selectedResponse?.content ?? {});
   const [selectedContentType, setSelectedContentType] = useState<string | null>(
     contentTypes[0] ?? null,
   );

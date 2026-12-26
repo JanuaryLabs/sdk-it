@@ -19,8 +19,21 @@ app.use(
 
 const serverBuildUrl = new URL('./dist/server/index.js', import.meta.url).href;
 
+function isServerBuild(module: unknown): module is ServerBuild {
+  return (
+    typeof module === 'object' &&
+    module !== null &&
+    'entry' in module &&
+    'routes' in module &&
+    'assets' in module
+  );
+}
+
 app.use(async (c) => {
-  const build: ServerBuild = await import(serverBuildUrl);
+  const build: unknown = await import(serverBuildUrl);
+  if (!isServerBuild(build)) {
+    throw new Error(`${serverBuildUrl} is not a React Router server build.`);
+  }
   return createRequestHandler(build)(c.req.raw);
 });
 

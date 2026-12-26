@@ -21,9 +21,7 @@ export function useAutosizeTextArea({
     const currentRef = ref.current;
     const borderAdjustment = borderWidth * 2;
 
-    if (originalHeightRef.current === null) {
-      originalHeightRef.current = currentRef.scrollHeight - borderAdjustment;
-    }
+    originalHeightRef.current ??= currentRef.scrollHeight - borderAdjustment;
 
     currentRef.style.removeProperty('height');
     const scrollHeight = currentRef.scrollHeight;

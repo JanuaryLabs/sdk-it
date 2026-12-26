@@ -37,9 +37,9 @@ const isExternalUrl = (url: string): boolean => {
 
 export function SidebarItem({ item }: { item: NavItem }) {
   const params = useParams();
-  const [activeGroup, setActiveGroup] = useState(params.group || '');
+  const [activeGroup, setActiveGroup] = useState(params.group ?? '');
   const [activeOperationId, setActiveOperationId] = useState(
-    params.operationId || '',
+    params.operationId ?? '',
   );
   const { operationsMap } = useRootData();
   return (
@@ -48,7 +48,7 @@ export function SidebarItem({ item }: { item: NavItem }) {
       defaultOpen={activeGroup === item.id}
       className="group/collapsible"
     >
-      {item.url &&
+      {!isEmpty(item.url) &&
         (isExternalUrl(item.url) ? (
           <NavLink
             to={item.url}
@@ -76,7 +76,7 @@ export function SidebarItem({ item }: { item: NavItem }) {
             </SidebarMenuButton>
           </NavLink>
         ))}
-      {item.items?.length ? (
+      {item.items && item.items.length > 0 ? (
         <>
           <CollapsibleTrigger
             render={
@@ -92,7 +92,7 @@ export function SidebarItem({ item }: { item: NavItem }) {
           </CollapsibleTrigger>
           <CollapsibleContent>
             <SidebarMenuSub className="mx-2 gap-0">
-              {item.items?.map((subItem) => {
+              {item.items.map((subItem) => {
                 const subOperation = operationsMap[subItem.id];
                 return (
                   <SidebarMenuSubItem key={subItem.title}>

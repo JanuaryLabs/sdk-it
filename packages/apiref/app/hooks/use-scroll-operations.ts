@@ -7,7 +7,7 @@ export function useScrollOperations() {
   const ref = useRef<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
-    if (!operationId) {
+    if (operationId === undefined || operationId === '') {
       document.body.classList.remove('invisible');
       return;
     }
