@@ -10,9 +10,9 @@ export type BodyInit =
 
 function template(
   templateString: string,
-  templateVariables: Record<string, any>,
+  templateVariables: Record<string, unknown>,
 ): string {
-  const nargs = /{([0-9a-zA-Z_]+)}/g;
+  const nargs = /\{(\w+)\}/g;
   return templateString.replace(nargs, (match, key: string, index: number) => {
     // Handle escaped double braces
     if (
@@ -23,26 +23,35 @@ function template(
     }
 
     const result = key in templateVariables ? templateVariables[key] : null;
+    const text = String(result);
     return result === null || result === undefined
       ? ''
-      : encodeURIComponent(String(result));
+      : encodeURIComponent(text);
   });
 }
 
-type Input = Record<string, any>;
+// Not Record<string, unknown>, which refuses an input typed as an interface.
+type Input = object;
 
 // Validated inputs can carry Date (coerce-date) values; String(new Date())
 // yields a local-time RFC 2822 string, so serialize Dates as ISO 8601.
-function toWireValue(value: any): string {
+function toWireValue(value: unknown): string {
   return value instanceof Date ? value.toISOString() : String(value);
 }
 
 /** The values a field sends: none when the caller left it out, one per item of an array. */
-function wireItems(value: any): any[] {
+function wireItems(value: unknown): unknown[] {
   if (value === undefined) {
     return [];
   }
   return Array.isArray(value) ? value : [value];
+}
+
+// Every object counts, whatever its class: `instanceof Blob` throws where the
+// global is missing and refuses a Blob of another realm or a polyfill, and
+// React Native's FormData reads a file from a plain { uri, name, type }.
+function isBlob(value: unknown): value is Blob {
+  return typeof value === 'object' && value !== null;
 }
 
 type Props = {
@@ -63,12 +72,16 @@ abstract class Serializer {
     this.props = props;
   }
 
+  protected field(name: string): unknown {
+    return Reflect.get(this.input, name);
+  }
+
   abstract getBody(): BodyInit | null;
   abstract getHeaders(): Record<string, string>;
   serialize(path: string, baseUrl: string): Serialized {
-    const params = this.props.inputParams.reduce<Record<string, any>>(
+    const params = this.props.inputParams.reduce<Record<string, unknown>>(
       (acc, key) => {
-        acc[key] = this.input[key];
+        acc[key] = this.field(key);
         return acc;
       },
       {},
@@ -77,14 +90,14 @@ abstract class Serializer {
 
     const headers: Record<string, string> = { ...this.getHeaders() };
     for (const header of this.props.inputHeaders) {
-      const value = this.input[header];
+      const value = this.field(header);
       if (value !== undefined) {
         headers[header] = toWireValue(value);
       }
     }
 
     for (const key of this.props.inputQuery) {
-      for (const item of wireItems(this.input[key])) {
+      for (const item of wireItems(this.field(key))) {
         url.searchParams.append(key, toWireValue(item));
       }
     }
@@ -105,16 +118,16 @@ interface Serialized {
 
 class JsonSerializer extends Serializer {
   getBody(): BodyInit | null {
-    const body: Record<string, any> = {};
+    const body: Record<string, unknown> = {};
     if (
       this.props.inputBody.length === 1 &&
       this.props.inputBody[0] === '$body'
     ) {
-      return JSON.stringify(this.input.$body);
+      return JSON.stringify(this.field('$body'));
     }
 
     for (const prop of this.props.inputBody) {
-      body[prop] = this.input[prop];
+      body[prop] = this.field(prop);
     }
     return JSON.stringify(body);
   }
@@ -130,7 +143,7 @@ class UrlencodedSerializer extends Serializer {
   getBody(): BodyInit | null {
     const body = new URLSearchParams();
     for (const prop of this.props.inputBody) {
-      for (const item of wireItems(this.input[prop])) {
+      for (const item of wireItems(this.field(prop))) {
         body.append(prop, toWireValue(item));
       }
     }
@@ -157,8 +170,8 @@ class FormDataSerializer extends Serializer {
   getBody(): BodyInit | null {
     const body = new FormData();
     for (const prop of this.props.inputBody) {
-      for (const item of wireItems(this.input[prop])) {
-        body.append(prop, item);
+      for (const item of wireItems(this.field(prop))) {
+        body.append(prop, isBlob(item) ? item : toWireValue(item));
       }
     }
     return body;
@@ -173,7 +186,11 @@ class FormDataSerializer extends Serializer {
 // A text or binary body is the caller's own string or Blob, sent as is.
 class RawSerializer extends Serializer {
   getBody(): BodyInit | null {
-    return this.input.$body;
+    const body = this.field('$body');
+    if (body === undefined || body === null) {
+      return null;
+    }
+    return isBlob(body) ? body : toWireValue(body);
   }
   getHeaders(): Record<string, string> {
     return {

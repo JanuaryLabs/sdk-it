@@ -36,12 +36,14 @@ type ResponseData<T extends OutputType[]> =
 
 type ResponseMapper<T extends OutputType[], R> = (data: ResponseData<T>) => R;
 
+// A class whose instances are T. Nothing constructs through it: the classes
+// take three different parameter lists, and `create` is what they share.
 export interface Type<T> {
-  new (...args: any[]): T;
+  new (...args: never[]): T;
 }
 export type Parser = (
   response: Response,
-) => Promise<unknown> | ReadableStream<any> | SSEListener;
+) => Promise<unknown> | ReadableStream | SSEListener;
 /** An output that `range` declares reads every status of the range that no exact output declares. */
 export type OutputType =
   | Type<APIResponse>
@@ -68,14 +70,12 @@ const undeclared: Parser = buffered();
 export async function parse<T extends OutputType[]>(
   outputs: T,
   response: Response,
-): Promise<Extract<Unionize<T>, SuccessfulResponse<unknown>>>;
+): Promise<Extract<Unionize<T>, SuccessfulResponse>>;
 export async function parse<T extends OutputType[], R>(
   outputs: T,
   response: Response,
   mapper: ResponseMapper<T, R>,
-): Promise<
-  RebindSuccessPayload<Extract<Unionize<T>, SuccessfulResponse<unknown>>, R>
->;
+): Promise<RebindSuccessPayload<Extract<Unionize<T>, SuccessfulResponse>, R>>;
 export async function parse(
   outputs: OutputType[],
   response: Response,
@@ -125,12 +125,14 @@ function statusOf(output: OutputType) {
 }
 
 export function isTypeOf<T extends Type<APIResponse>>(
-  instance: any,
+  instance: unknown,
   baseType: T,
 ): instance is T {
   return (
     instance === baseType ||
-    Object.prototype.isPrototypeOf.call(baseType, instance)
+    (instance !== undefined &&
+      instance !== null &&
+      Object.prototype.isPrototypeOf.call(baseType, instance))
   );
 }
 
@@ -146,15 +148,13 @@ export class Dispatcher {
     config: RequestConfig,
     outputs: T,
     signal?: AbortSignal,
-  ): Promise<Extract<Unionize<T>, SuccessfulResponse<unknown>>>;
+  ): Promise<Extract<Unionize<T>, SuccessfulResponse>>;
   async send<T extends OutputType[], R>(
     config: RequestConfig,
     outputs: T,
     signal: AbortSignal | undefined,
     mapper: ResponseMapper<T, R>,
-  ): Promise<
-    RebindSuccessPayload<Extract<Unionize<T>, SuccessfulResponse<unknown>>, R>
-  >;
+  ): Promise<RebindSuccessPayload<Extract<Unionize<T>, SuccessfulResponse>, R>>;
   async send<T extends OutputType[], R = ResponseData<T>>(
     config: RequestConfig,
     outputs: T,

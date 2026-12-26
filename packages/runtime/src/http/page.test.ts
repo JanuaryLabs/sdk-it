@@ -3,6 +3,8 @@ import { describe, test } from 'node:test';
 import { z } from 'zod';
 
 import {
+  type Api,
+  type Client,
   type DispatchOptions,
   Dispatcher,
   Ok,
@@ -14,10 +16,25 @@ import {
 } from '@sdk-it/runtime';
 
 /** `GET /items`, shaped the way a generated SDK's endpoint table is, paging as `pagination` says. */
+interface ItemsRoute<Body, P extends Pagination> extends Route {
+  schema: z.ZodObject<
+    Record<
+      string,
+      z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>
+    >
+  >;
+  output: [typeof Ok<Body>];
+  pagination: P;
+  dispatch(
+    input: Record<string, unknown>,
+    options: DispatchOptions,
+  ): Promise<Ok<Body>>;
+}
+
 function itemsRoute<Body, const P extends Pagination>(
   pagination: P,
   query: string[],
-) {
+): ItemsRoute<Body, P> {
   return {
     schema: z.object(
       Object.fromEntries(
@@ -55,14 +72,19 @@ function itemsRoute<Body, const P extends Pagination>(
         options.signal,
       );
     },
-  } satisfies Route;
+  };
+}
+
+interface ItemsApi<Body, P extends Pagination> extends Api {
+  routes: { 'GET /items': ItemsRoute<Body, P> };
 }
 
 function itemsClient<Body extends object, const P extends Pagination>(
   pagination: P,
   query: string[],
   answer: (url: URL, request: Request) => Body,
-) {
+): Client<ItemsApi<Body, P>> {
+  let requests = 0;
   return createClient(
     {
       routes: { 'GET /items': itemsRoute<Body, P>(pagination, query) },
@@ -71,8 +93,16 @@ function itemsClient<Body extends object, const P extends Pagination>(
       credentials: z.object({}),
     },
     {
-      fetch: async (request) =>
-        Response.json(answer(new URL(request.url), request)),
+      fetch: async (request) => {
+        requests += 1;
+        // Without a bound, paging that never advances starves the event loop,
+        // so the runner's own timeout cannot fire.
+        assert.ok(
+          requests <= 20,
+          `pagination makes no progress: request ${requests} asks for ${request.url}`,
+        );
+        return Response.json(answer(new URL(request.url), request));
+      },
     },
   );
 }

@@ -24,6 +24,57 @@ describe('createSecurityInterceptor', () => {
     assert.equal(config.init.headers.get('X-API-Key'), 'secret');
   });
 
+  test('joins a cookie credential to the Cookie header the request already has', async () => {
+    const { before } = createSecurityInterceptor(
+      [{ session: [] }],
+      { session: 'value' },
+      { session: { type: 'apiKey', in: 'cookie', name: 'key' } },
+    );
+    assert.ok(before);
+    const request = requestConfig();
+    request.init.headers.set('Cookie', 'a=1');
+
+    const config = await before(request);
+
+    assert.equal(config.init.headers.get('Cookie'), 'a=1; key=value');
+  });
+
+  test('sends a cookie credential alone when the Cookie header is empty', async () => {
+    const { before } = createSecurityInterceptor(
+      [{ session: [] }],
+      { session: 'value' },
+      { session: { type: 'apiKey', in: 'cookie', name: 'key' } },
+    );
+    assert.ok(before);
+    const request = requestConfig();
+    request.init.headers.set('Cookie', '');
+
+    const config = await before(request);
+
+    assert.equal(config.init.headers.get('Cookie'), 'key=value');
+  });
+
+  test('puts each credential of a requirement only where its scheme says', async () => {
+    const { before } = createSecurityInterceptor(
+      [{ inHeader: [], inQuery: [] }],
+      { inHeader: 'header secret', inQuery: 'query secret' },
+      {
+        inHeader: { type: 'apiKey', in: 'header', name: 'X-API-Key' },
+        inQuery: { type: 'apiKey', in: 'query', name: 'api_key' },
+      },
+    );
+    assert.ok(before);
+
+    const config = await before(requestConfig());
+
+    assert.deepEqual(Object.fromEntries(config.init.headers), {
+      'x-api-key': 'header secret',
+    });
+    assert.deepEqual(Object.fromEntries(config.url.searchParams), {
+      api_key: 'query secret',
+    });
+  });
+
   test('refuses a requirement that names a scheme the schemes passed in lack', async () => {
     const { before } = createSecurityInterceptor(
       [{ partnerAuth: [] }],

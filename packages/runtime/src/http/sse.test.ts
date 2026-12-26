@@ -27,6 +27,14 @@ describe('sse', () => {
     );
   });
 
+  test('a response without a body rejects the iterator that waits for an event', async () => {
+    const listen = sse(new Response(null));
+
+    const waiting = listen('tick')[Symbol.asyncIterator]().next();
+
+    await assert.rejects(waiting, TypeError);
+  });
+
   test('aborting the request rejects every iterator that waits for an event', async () => {
     await using server = await new HttpServer((_, response) => {
       response.writeHead(200, { 'content-type': 'text/event-stream' });

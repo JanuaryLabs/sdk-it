@@ -18,11 +18,7 @@ export class APIResponse<Body = unknown, Status extends number = number> {
     this.data = data;
   }
 
-  static create(
-    status: number,
-    headers: Headers,
-    data: unknown,
-  ): APIResponse<unknown, number> {
+  static create(status: number, headers: Headers, data: unknown): APIResponse {
     return new this(status, headers, data);
   }
 }
@@ -41,11 +37,7 @@ export class APIError<Body, Status extends number = number> extends Error {
     this.data = data;
   }
 
-  static create<T>(
-    status: number,
-    headers: Headers,
-    data: T,
-  ): APIError<T, number> {
+  static create<T>(status: number, headers: Headers, data: T): APIError<T> {
     return new this(status, headers, data);
   }
 }

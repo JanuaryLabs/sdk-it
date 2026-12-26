@@ -76,7 +76,10 @@ describe('Client baseUrl', () => {
     // @ts-expect-error two servers leave no single default
     const client = createClient(api(servers), {});
 
-    await assert.rejects(client.prepare('GET /pets', {}));
+    await assert.rejects(client.prepare('GET /pets', {}), {
+      name: 'ZodError',
+      message: /"baseUrl"/,
+    });
   });
 
   test('a baseUrl setting wins over the spec servers', async () => {
@@ -95,14 +98,9 @@ test('a client refuses an endpoint its api does not name', async () => {
   const wide: Api = api(['https://api.test']);
   const client = createClient(wide, {});
 
-  for (const call of [
-    () => client.request('GET /owners', {}),
-    () => client.prepare('GET /owners', {}),
-  ]) {
-    await assert.rejects(call, {
-      message: "The api has no endpoint 'GET /owners'",
-    });
-  }
+  const refusal = { message: "The api has no endpoint 'GET /owners'" };
+  await assert.rejects(async () => client.request('GET /owners', {}), refusal);
+  await assert.rejects(async () => client.prepare('GET /owners', {}), refusal);
 });
 
 test('the credentials setting exists only for a spec with security schemes', async () => {

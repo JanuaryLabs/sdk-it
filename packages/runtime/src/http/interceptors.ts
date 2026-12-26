@@ -17,10 +17,10 @@ export const createHeadersInterceptor = (
       // 3. Default Headers
 
       for (const [key, value] of new Headers(requestHeaders)) {
-        // Only set the header if it doesn't already exist and has a value
+        // Only set the header if it doesn't already exist
         // even though these headers are passed at operation level
         // still they are lower priority compared to the headers input
-        if (value !== undefined && !init.headers.has(key)) {
+        if (!init.headers.has(key)) {
           init.headers.set(key, value);
         }
       }

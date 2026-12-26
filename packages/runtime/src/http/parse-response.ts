@@ -33,7 +33,14 @@ function isBinaryContentType(contentType: string) {
 export function chunked(
   response: Response,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
-  return response.body!;
+  if (response.body === null) {
+    return new ReadableStream({
+      start(controller) {
+        controller.close();
+      },
+    });
+  }
+  return response.body;
 }
 
 // The operation declares no body; release the unread stream so the
@@ -65,7 +72,7 @@ export function buffered(
       return null;
     }
     const contentType = response.headers.get('Content-Type');
-    if (contentType) {
+    if (contentType !== null && contentType !== '') {
       return byContentType(response, contentType);
     }
     const blob = await response.blob();
@@ -83,7 +90,10 @@ export function buffered(
   };
 }
 
-async function byContentType(response: Response, contentType: string) {
+async function byContentType(
+  response: Response,
+  contentType: string,
+): Promise<unknown> {
   const { type } = parse(contentType);
   if (isBinaryContentType(type)) {
     return response.blob();

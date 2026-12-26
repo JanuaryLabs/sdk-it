@@ -29,7 +29,7 @@ export interface Api {
 export class APIError<Body, Status extends number = number> extends Error {
     constructor(status: Status, headers: Headers, data: Body);
     // (undocumented)
-    static create<T>(status: number, headers: Headers, data: T): APIError<T, number>;
+    static create<T>(status: number, headers: Headers, data: T): APIError<T>;
     // (undocumented)
     data: Body;
     // (undocumented)
@@ -44,7 +44,7 @@ export class APIError<Body, Status extends number = number> extends Error {
 export class APIResponse<Body = unknown, Status extends number = number> {
     constructor(status: Status, headers: Headers, data: Body);
     // (undocumented)
-    static create(status: number, headers: Headers, data: unknown): APIResponse<unknown, number>;
+    static create(status: number, headers: Headers, data: unknown): APIResponse;
     // (undocumented)
     data: Body;
     // (undocumented)
@@ -187,11 +187,11 @@ export function createSecurityInterceptor(requirements: readonly Record<string, 
 export class Dispatcher {
     constructor(interceptors: Interceptor[], fetch?: z.infer<typeof fetchType>);
     // (undocumented)
-    send<T extends OutputType[]>(config: RequestConfig, outputs: T, signal?: AbortSignal): Promise<Extract<Unionize<T>, SuccessfulResponse<unknown>>>;
+    send<T extends OutputType[]>(config: RequestConfig, outputs: T, signal?: AbortSignal): Promise<Extract<Unionize<T>, SuccessfulResponse>>;
     // Warning: (ae-forgotten-export) The symbol "ResponseMapper" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
-    send<T extends OutputType[], R>(config: RequestConfig, outputs: T, signal: AbortSignal | undefined, mapper: ResponseMapper<T, R>): Promise<RebindSuccessPayload<Extract<Unionize<T>, SuccessfulResponse<unknown>>, R>>;
+    send<T extends OutputType[], R>(config: RequestConfig, outputs: T, signal: AbortSignal | undefined, mapper: ResponseMapper<T, R>): Promise<RebindSuccessPayload<Extract<Unionize<T>, SuccessfulResponse>, R>>;
 }
 
 // @public (undocumented)
@@ -295,7 +295,7 @@ export class InternalServerError<T = {
 }
 
 // @public (undocumented)
-export function isTypeOf<T extends Type<APIResponse>>(instance: any, baseType: T): instance is T;
+export function isTypeOf<T extends Type<APIResponse>>(instance: unknown, baseType: T): instance is T;
 
 // Warning: (ae-forgotten-export) The symbol "PathValue" needs to be exported by the entry point index.d.ts
 //
@@ -436,10 +436,10 @@ export type Pagination = {
 };
 
 // @public (undocumented)
-export function parse<T extends OutputType[]>(outputs: T, response: Response): Promise<Extract<Unionize<T>, SuccessfulResponse<unknown>>>;
+export function parse<T extends OutputType[]>(outputs: T, response: Response): Promise<Extract<Unionize<T>, SuccessfulResponse>>;
 
 // @public (undocumented)
-export function parse<T extends OutputType[], R>(outputs: T, response: Response, mapper: ResponseMapper<T, R>): Promise<RebindSuccessPayload<Extract<Unionize<T>, SuccessfulResponse<unknown>>, R>>;
+export function parse<T extends OutputType[], R>(outputs: T, response: Response, mapper: ResponseMapper<T, R>): Promise<RebindSuccessPayload<Extract<Unionize<T>, SuccessfulResponse>, R>>;
 
 // @public (undocumented)
 export class ParseError<T extends z.ZodType> extends Error {
@@ -452,7 +452,7 @@ export class ParseError<T extends z.ZodType> extends Error {
 export function parseInput<T extends z.ZodType>(schema: T, input: unknown): z.infer<T>;
 
 // @public (undocumented)
-export type Parser = (response: Response) => Promise<unknown> | ReadableStream<any> | SSEListener;
+export type Parser = (response: Response) => Promise<unknown> | ReadableStream | SSEListener;
 
 // @public (undocumented)
 export class PayloadTooLarge<T = {
@@ -635,7 +635,7 @@ export function toRequest(method: Method, path: string, serializer: Serializer, 
 // @public (undocumented)
 export interface Type<T> {
     // (undocumented)
-    new (...args: any[]): T;
+    new (...args: never[]): T;
 }
 
 // @public (undocumented)
@@ -685,7 +685,7 @@ export function urlencoded(input: Input, props: Props): UrlencodedSerializer;
 // Warnings were encountered during analysis:
 //
 // src/http/client.ts:123:5 - (ae-forgotten-export) The symbol "RouteResult" needs to be exported by the entry point index.d.ts
-// src/http/client.ts:228:7 - (ae-forgotten-export) The symbol "DispatchReturn" needs to be exported by the entry point index.d.ts
+// src/http/client.ts:230:7 - (ae-forgotten-export) The symbol "DispatchReturn" needs to be exported by the entry point index.d.ts
 // src/http/request.ts:2:31 - (ae-forgotten-export) The symbol "Init" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)

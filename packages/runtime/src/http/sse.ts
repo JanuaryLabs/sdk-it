@@ -45,10 +45,13 @@ export function sse(response: Response): SSEListener {
     // output clean under @typescript-eslint/no-floating-promises.
     void (async () => {
       try {
-        for await (const value of response.body!) {
+        if (response.body === null) {
+          throw new TypeError('The response has no body to read events from');
+        }
+        for await (const value of response.body) {
           buffer += decoder.decode(value, { stream: true });
           const parts = buffer.split('\n\n');
-          buffer = parts.pop()!;
+          buffer = parts.pop() ?? '';
 
           for (const part of parts) {
             if (!part.trim()) continue;
@@ -72,24 +75,28 @@ export function sse(response: Response): SSEListener {
   }
 
   return function listen(eventType: string): AsyncIterable<string> {
-    if (!subscribers.has(eventType)) {
-      subscribers.set(eventType, { queue: [], waiters: new Set() });
-    }
-    const sub = subscribers.get(eventType)!;
+    const sub = subscribers.get(eventType) ?? {
+      queue: [],
+      waiters: new Set(),
+    };
+    subscribers.set(eventType, sub);
     startReading();
 
     return {
       [Symbol.asyncIterator]() {
         return {
           async next(): Promise<IteratorResult<string>> {
-            while (sub.queue.length === 0) {
+            let data = sub.queue.shift();
+            while (data === undefined) {
               if (streamFailure) throw streamFailure.error;
               if (streamDone) return { value: undefined, done: true };
-              const { promise, resolve } = Promise.withResolvers<void>();
+              const { promise, resolve }: PromiseWithResolvers<void> =
+                Promise.withResolvers();
               sub.waiters.add(resolve);
               await promise;
+              data = sub.queue.shift();
             }
-            return { value: sub.queue.shift()!, done: false };
+            return { value: data, done: false };
           },
           async return(): Promise<IteratorResult<string>> {
             return { value: undefined, done: true };

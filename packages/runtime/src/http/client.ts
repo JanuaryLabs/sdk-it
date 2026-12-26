@@ -146,11 +146,13 @@ const baseUrlSchema = z
     if (/^[a-z][a-z\d+.-]*:/i.test(value)) {
       return value;
     }
-    const page: { href: string } | undefined = Reflect.get(
-      globalThis,
-      'location',
-    );
-    if (page === undefined) {
+    const page: unknown = Reflect.get(globalThis, 'location');
+    if (
+      typeof page !== 'object' ||
+      page === null ||
+      !('href' in page) ||
+      typeof page.href !== 'string'
+    ) {
       throw new TypeError(
         `baseUrl "${value}" is relative, and there is no page location to resolve it against.`,
       );
@@ -213,7 +215,7 @@ export class Client<A extends Api> {
         firstPage(this, endpoint, input, pagination, options),
       );
     }
-    return send(this, endpoint, input, options).then((result) =>
+    return send(this, endpoint, input, options).then((result): unknown =>
       result instanceof APIResponse ? result.data : result,
     );
   }

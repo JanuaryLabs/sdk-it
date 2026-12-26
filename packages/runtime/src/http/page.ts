@@ -159,9 +159,9 @@ class ResponsePage {
         return { ...this.#input, [pagination.pageNumberParamName]: page + 1 };
       }
       case 'cursor': {
-        const cursor = pagination.nextCursor
-          ? at(this, pagination.nextCursor)
-          : undefined;
+        const path = pagination.nextCursor;
+        const cursor =
+          path === undefined || path === '' ? undefined : at(this, path);
         if (typeof cursor !== 'string') {
           throw new Error(
             'The response says more pages exist but names no next cursor',

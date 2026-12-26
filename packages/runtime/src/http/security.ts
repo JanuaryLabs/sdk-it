@@ -35,10 +35,10 @@ const providerSchema = <
 export const stringCredentialSchema: z.ZodUnion<
   readonly [z.ZodString, z.ZodLiteral<true>, ProviderSchema<string | true>]
 > = z.union([z.string(), z.literal(true), providerSchema<string | true>()]);
-const basicCredentialValueSchema: z.ZodObject<
-  { username: z.ZodString; password: z.ZodString },
-  z.core.$strip
-> = z.object({
+const basicCredentialValueSchema: z.ZodObject<{
+  username: z.ZodString;
+  password: z.ZodString;
+}> = z.object({
   username: z.string(),
   password: z.string(),
 });
@@ -136,36 +136,42 @@ function applyCredential(
     if (typeof credential !== 'string') {
       throw new TypeError('API key credentials must be strings');
     }
-    if (scheme.in === 'header') {
-      if (!config.init.headers.has(scheme.name)) {
-        config.init.headers.set(scheme.name, credential);
+    switch (scheme.in) {
+      case 'header':
+        if (!config.init.headers.has(scheme.name)) {
+          config.init.headers.set(scheme.name, credential);
+        }
+        return;
+      case 'query':
+        if (!config.url.searchParams.has(scheme.name)) {
+          config.url.searchParams.set(scheme.name, credential);
+        }
+        return;
+      case 'cookie': {
+        if ('document' in globalThis) {
+          throw new Error(
+            `Cannot send the ${scheme.name} cookie credential: browsers forbid setting the Cookie header. Let the browser send the cookie and pass a fetch that sets credentials: 'include'.`,
+          );
+        }
+        const cookie = `${scheme.name}=${encodeURIComponent(credential)}`;
+        const existing = config.init.headers.get('Cookie') ?? '';
+        if (
+          !existing
+            .split(';')
+            .some((part) => part.trim().startsWith(`${scheme.name}=`))
+        ) {
+          config.init.headers.set(
+            'Cookie',
+            existing === '' ? cookie : `${existing}; ${cookie}`,
+          );
+        }
+        return;
       }
-    } else if (scheme.in === 'query') {
-      if (!config.url.searchParams.has(scheme.name)) {
-        config.url.searchParams.set(scheme.name, credential);
-      }
-    } else if (scheme.in === 'cookie') {
-      if ('document' in globalThis) {
-        throw new Error(
-          `Cannot send the ${scheme.name} cookie credential: browsers forbid setting the Cookie header. Let the browser send the cookie and pass a fetch that sets credentials: 'include'.`,
+      default:
+        throw new TypeError(
+          `Unsupported apiKey location: ${String(scheme.in)}`,
         );
-      }
-      const cookie = `${scheme.name}=${encodeURIComponent(credential)}`;
-      const existing = config.init.headers.get('Cookie');
-      if (
-        !existing
-          ?.split(';')
-          .some((part) => part.trim().startsWith(`${scheme.name}=`))
-      ) {
-        config.init.headers.set(
-          'Cookie',
-          existing ? `${existing}; ${cookie}` : cookie,
-        );
-      }
-    } else {
-      throw new TypeError(`Unsupported apiKey location: ${String(scheme.in)}`);
     }
-    return;
   }
   if (scheme.type === 'mutualTLS') {
     throw new TypeError(
