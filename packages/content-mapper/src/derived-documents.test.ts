@@ -275,6 +275,16 @@ test("a backend with no project.json is named by its package.json's nx.name befo
   assert.match(result.stdout, /error sdk-it5: .*"api"/);
 });
 
+function hasPaths(value: unknown): value is { paths: object } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'paths' in value &&
+    typeof value.paths === 'object' &&
+    value.paths !== null
+  );
+}
+
 test("DerivedDocument.declaredBy gives each document a tsconfig derives, and derive gives the backend's document as text, the same each time, with the files it read, writing nothing", async () => {
   await using workspace = await workspaceDirectory('derived-api-');
   await writeWorkspace(workspace.path, usesBooks);
@@ -297,8 +307,10 @@ test("DerivedDocument.declaredBy gives each document a tsconfig derives, and der
     ],
   );
   assert.equal(first.kind, 'derived');
-  assert.ok(first.kind === 'derived' && second.kind === 'derived');
-  assert.deepStrictEqual(Object.keys(JSON.parse(first.text).paths), ['/books']);
+  assert.equal(second.kind, 'derived');
+  const derived: unknown = JSON.parse(first.text);
+  assert.ok(hasPaths(derived), first.text);
+  assert.deepStrictEqual(Object.keys(derived.paths), ['/books']);
   assert.equal(first.text, second.text, 'Two derivations give the same bytes');
   assert.ok(first.text.endsWith('}\n'));
   assert.ok(first.sources.includes(join(workspace.path, 'backend/openapi.ts')));
@@ -333,10 +345,7 @@ app.get('/books', validate(() => ({})), (c) => c.json(missing));
   const derivation = await document.derive();
 
   assert.equal(derivation.kind, 'failed');
-  assert.match(
-    derivation.kind === 'failed' ? derivation.message : '',
-    /does-not-exist/,
-  );
+  assert.match(derivation.message, /does-not-exist/);
   assert.equal(
     await readFile(join(workspace.path, 'web/src/backend.openapi'), 'utf8'),
     '{}\n',
@@ -377,10 +386,34 @@ test('derive with a definition module that does not exist is failed naming the m
   const derivation = await document.derive();
 
   assert.equal(derivation.kind, 'failed');
-  assert.match(
-    derivation.kind === 'failed' ? derivation.message : '',
-    /missing\.ts/,
+  assert.match(derivation.message, /missing\.ts/);
+});
+
+test('derive with a definition module whose default export lacks the document is failed with what the module must export', async () => {
+  await using workspace = await workspaceDirectory('derived-api-incomplete-');
+  await writeWorkspace(workspace.path, usesBooks);
+  const definition = join(workspace.path, 'backend/openapi.ts');
+  await writeFile(
+    definition,
+    `import { defineOpenApi } from '@sdk-it/openapi';
+
+export default defineOpenApi({
+  tsconfig: new URL('./tsconfig.json', import.meta.url),
+});
+`,
   );
+  const [document] = await DerivedDocument.declaredBy(
+    join(workspace.path, 'web/tsconfig.json'),
+  );
+  assert.ok(document);
+
+  const derivation = await document.derive();
+
+  assert.deepStrictEqual(derivation, {
+    kind: 'failed',
+    message: `${definition} must default-export defineOpenApi({ tsconfig, document })`,
+    sources: [definition],
+  });
 });
 
 test("go to definition on a derived document's client lands on where a stale committed copy declares it, at the copy's own offsets", async () => {
@@ -390,7 +423,7 @@ test("go to definition on a derived document's client lands on where a stale com
     join(workspace.path, 'web/tsconfig.json'),
   );
   const derivation = await document?.derive();
-  assert.ok(derivation?.kind === 'derived');
+  assert.equal(derivation?.kind, 'derived');
   // A stale copy that still declares every name, one line lower than the
   // derivation: the mapping must land in these bytes, not the derivation's.
   const stale = derivation.text.replace('{\n', '{\n  "x-stale": true,\n');

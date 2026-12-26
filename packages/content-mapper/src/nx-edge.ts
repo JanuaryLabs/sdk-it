@@ -41,13 +41,18 @@ export async function nxEdge(
   definition: string,
 ): Promise<NxEdge> {
   const workspace = await nxWorkspaceOf(appDirectory);
-  if (!workspace || !within(workspace, definition)) {
+  if (workspace === undefined || !within(workspace, definition)) {
     return NONE;
   }
   const read: string[] = [];
   const app = await projectOf(appDirectory, workspace, read);
   const backend = await projectOf(dirname(definition), workspace, read);
-  if (!app || !backend?.name || app.root === backend.root) {
+  if (
+    !app ||
+    backend?.name === undefined ||
+    backend.name === '' ||
+    app.root === backend.root
+  ) {
     return { missing: undefined, read };
   }
   const { name, packageName } = backend;

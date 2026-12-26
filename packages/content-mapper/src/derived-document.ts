@@ -102,12 +102,16 @@ export class DerivedDocument {
     try {
       // A query makes each derivation evaluate the definition module again, so
       // an edit to it is read; the files the analysis reads are read anew anyway.
-      const loaded = await import(
+      const loaded: unknown = await import(
         `${pathToFileURL(this.definition).href}?derive=${randomUUID()}`
       );
-      const definition: OpenApiDefinition = loaded.default;
+      if (!isDefinitionModule(loaded)) {
+        throw new TypeError(
+          `${this.definition} must default-export defineOpenApi({ tsconfig, document })`,
+        );
+      }
       const { document, sourceFiles } = await generateDocument(
-        definition,
+        loaded.default,
         sources,
       );
       return {
@@ -136,6 +140,17 @@ export function declaredIn(
         resolve(directory, document),
         resolve(directory, definition),
       ),
+  );
+}
+
+function isDefinitionModule(
+  module: unknown,
+): module is { default: OpenApiDefinition } {
+  return (
+    isRecord(module) &&
+    isRecord(module['default']) &&
+    'tsconfig' in module['default'] &&
+    'document' in module['default']
   );
 }
 

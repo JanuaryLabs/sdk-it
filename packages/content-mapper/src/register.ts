@@ -7,6 +7,7 @@ import {
   receiveMessageOnPort,
 } from 'node:worker_threads';
 
+import { isRecord } from './is-record.ts';
 import type { RenderedDocument } from './render-document.ts';
 
 // Node's load hook is synchronous and renderDocument is async, so a worker
@@ -25,18 +26,36 @@ port1.unref();
 const isDocument = (path: string) =>
   path.endsWith('.openapi.yaml') || path.endsWith('.openapi');
 
+function isReply(
+  value: unknown,
+): value is { rendered: RenderedDocument } | { error: string } {
+  if (!isRecord(value)) {
+    return false;
+  }
+  if ('error' in value) {
+    return typeof value['error'] === 'string';
+  }
+  return (
+    isRecord(value['rendered']) &&
+    (value['rendered']['kind'] === 'module' ||
+      value['rendered']['kind'] === 'failed')
+  );
+}
+
 function render(fileName: string) {
   const content = readFileSync(fileName, 'utf8');
   Atomics.store(signal, 0, 0);
   port1.postMessage({ fileName, content });
   Atomics.wait(signal, 0, 0);
-  const reply: { rendered: RenderedDocument } | { error: string } =
-    receiveMessageOnPort(port1)?.message;
+  const reply: unknown = receiveMessageOnPort(port1)?.message;
+  if (!isReply(reply)) {
+    throw new TypeError(`${fileName}: the render worker sent no reply`);
+  }
   if ('error' in reply) {
     throw new Error(`${fileName}: ${reply.error}`);
   }
   const { rendered } = reply;
-  const [problem] = rendered.diagnostics;
+  const problem = rendered.diagnostics.at(0);
   if (problem) {
     const before = content.slice(0, problem.range.start);
     const line = before.split('\n').length;
