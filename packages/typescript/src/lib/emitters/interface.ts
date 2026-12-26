@@ -35,7 +35,7 @@ export class TypeScriptEmitter {
   };
 
   object(schema: SchemaObject, _required = false): string {
-    const properties = schema.properties || {};
+    const properties = schema.properties ?? {};
 
     const required = requiredOn(schema, this.#spec, this.#side);
     const propEntries = Object.entries(properties).map(([key, propSchema]) => {
@@ -46,13 +46,12 @@ export class TypeScriptEmitter {
       return `${doc ? `${doc}\n` : ''}${annotations.readOnly ? 'readonly ' : ''}${this.#stringifyKey(key)}${isRequired ? '' : '?'}: ${tsType}`;
     });
 
-    if (schema.additionalProperties) {
-      if (typeof schema.additionalProperties === 'object') {
-        const indexType = this.handle(schema.additionalProperties, true);
-        propEntries.push(`[key: string]: ${indexType}`);
-      } else if (schema.additionalProperties === true) {
-        propEntries.push('[key: string]: any');
-      }
+    const additionalProperties = schema.additionalProperties ?? false;
+    if (additionalProperties === true) {
+      propEntries.push('[key: string]: any');
+    } else if (typeof additionalProperties === 'object') {
+      const indexType = this.handle(additionalProperties, true);
+      propEntries.push(`[key: string]: ${indexType}`);
     }
 
     return propEntries.length
@@ -132,7 +131,12 @@ export class TypeScriptEmitter {
   ): string {
     const isBareString = (s: SchemaObject | ReferenceObject) => {
       const r = resolveRef(this.#spec, s);
-      return r.type === 'string' && !r.enum && !r.const && !r.format;
+      return (
+        r.type === 'string' &&
+        !r.enum &&
+        r.const === undefined &&
+        isEmpty(r.format)
+      );
     };
     const isStringLiteral = (s: SchemaObject | ReferenceObject) => {
       const r = resolveRef(this.#spec, s);
@@ -177,7 +181,7 @@ export class TypeScriptEmitter {
         if (val !== null && typeof val === 'object') {
           return constType(val);
         }
-        return `${val}`;
+        return String(val);
       })
       .join(' | ');
     return appendOptional(enumValues, required);

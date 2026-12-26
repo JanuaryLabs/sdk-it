@@ -181,6 +181,20 @@ describe('TypeScriptEmitter union of string and string literals', () => {
     assert.deepStrictEqual(errors, []);
   });
 
+  test('a const of the empty string beside a literal is typed as the empty string', async () => {
+    const { errors } = await rowModel({
+      value: {
+        anyOf: [
+          { const: '', type: 'string' },
+          { const: 'Director', type: 'string' },
+        ],
+      },
+      required: true,
+      expected: "'' | 'Director'",
+    });
+    assert.deepStrictEqual(errors, []);
+  });
+
   test('wraps bare string when literal sibling is a $ref', async () => {
     const { errors } = await rowModel({
       schemas: { DirectorRole: { const: 'Director', type: 'string' } },

@@ -668,3 +668,69 @@ console.log(JSON.stringify(result));
     strength: 2.8,
   });
 });
+
+test('the README request snippet shows the whole of an example that starts with new and holds two underscores', async () => {
+  const readme = await readmeOf({
+    openapi: '3.1.0',
+    info: { title: 'Demo', version: '1.0.0' },
+    paths: {
+      '/pets': {
+        post: {
+          operationId: 'createPet',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['name'],
+                  properties: { name: { type: 'string', example: 'new a__b' } },
+                },
+              },
+            },
+          },
+          responses: { '204': { description: 'Created' } },
+        },
+      },
+    },
+  });
+
+  const [request] = readme.match(
+    /^const result = await demo\.request\('POST \/pets', [\s\S]*?\);$/m,
+  ) ?? [''];
+  assert.match(request, /new a__b/);
+});
+
+test('the README request snippet shows an example object that has a key startsWith', async () => {
+  const readme = await readmeOf({
+    openapi: '3.1.0',
+    info: { title: 'Demo', version: '1.0.0' },
+    paths: {
+      '/pets/search': {
+        post: {
+          operationId: 'searchPets',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['name'],
+                  properties: {
+                    name: { type: 'object', example: { startsWith: 'Re' } },
+                  },
+                },
+              },
+            },
+          },
+          responses: { '204': { description: 'Searched' } },
+        },
+      },
+    },
+  });
+
+  const [request] = readme.match(
+    /^const result = await demo\.request\('POST \/pets\/search', [\s\S]*?\);$/m,
+  ) ?? [''];
+  assert.match(request, /"name": \{\s*"startsWith": "Re"\s*\}/);
+});

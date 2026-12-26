@@ -1,6 +1,6 @@
 import { camelcase } from 'stringcase';
 
-import { type OpenAPISecuritySchemeObject } from '@sdk-it/core';
+import { type OpenAPISecuritySchemeObject, isEmpty } from '@sdk-it/core';
 import {
   type OperationInput,
   type OperationPagination,
@@ -64,7 +64,6 @@ export function toEndpoint(
   refs: References,
 ): EndpointRoute[] {
   const routes: EndpointRoute[] = [];
-  specOperation.responses ??= {};
   const outputs = Object.entries(specOperation.responses).map(
     ([status, response]) => toHttpOutput(status, response, modelName, refs),
   );
@@ -201,7 +200,7 @@ export function toHttpOutput(
     const type = refs.status(range === '2XX' ? 'APIResponse' : 'APIError');
     return `{type: ${type}<${data}, ${refs.status('RangeStatus')}<'${range}'>>, parser: ${parser}, range: '${range}' as const}`;
   }
-  const type = refs.status(statusMap[status] || 'APIResponse');
+  const type = refs.status(statusMap[status] ?? 'APIResponse');
   return `{type: ${type}<${data}>, parser: ${parser}}`;
 }
 
@@ -225,7 +224,7 @@ function dataType(
 
 function outputName(status: string, response: TunedResponseObject) {
   const name = response['x-response-name'];
-  if (!name) {
+  if (isEmpty(name)) {
     throw new Error(
       `Response ${status} has a ${response['x-body']} body but no output name; generate with responses.flattenErrorResponses so every response is normalized`,
     );
@@ -234,5 +233,5 @@ function outputName(status: string, response: TunedResponseObject) {
 }
 
 function quoted(names: readonly string[]) {
-  return names.map((name) => `"${name}"`);
+  return names.map((name) => `"${name}"`).join(',');
 }

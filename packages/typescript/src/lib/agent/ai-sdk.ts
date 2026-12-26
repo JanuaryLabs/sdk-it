@@ -81,13 +81,20 @@ function createTools(
   operation: TunedOperationObject,
 ) {
   const toolInfo = operation['x-tool'];
-  const name = toolInfo?.name || operation['x-fn-name'];
+  const name =
+    toolInfo?.name === undefined || toolInfo.name === ''
+      ? operation['x-fn-name']
+      : toolInfo.name;
+  const description =
+    [toolInfo?.description, operation.description].find(Boolean) ??
+    operation.summary;
+  const descriptionLine =
+    description === undefined ? '' : `\n      description: \`${description}\`,`;
   const endpoint = `${entry.method.toUpperCase()} ${entry.path}`;
   return operationInputs(ir, operation)
     .filter((input) => !carriesBinary(ir, input))
     .map(
-      (input) => `'${inputName(name, input)}': tool({
-      description: \`${toolInfo?.description || operation.description || operation.summary}\`,
+      (input) => `'${inputName(name, input)}': tool({${descriptionLine}
       inputSchema: schemas.${inputSchemaName(operation.operationId, input)},
 			execute: async (input, options) => {
         const context = coerceContext(options.context);

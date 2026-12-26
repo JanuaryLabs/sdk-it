@@ -1,5 +1,7 @@
 import { extname } from 'node:path';
 
+import { isEmpty } from '@sdk-it/core';
+
 import { rootRuntimeFiles } from './root-exports.ts';
 
 interface Entry {
@@ -81,7 +83,7 @@ function folderExports(
   )) {
     if (ignore?.(entry)) continue;
     if (entry.isFolder) {
-      if (contentOf(`${prefix}${entry.name}/index.ts`)) {
+      if (!isEmpty(contentOf(`${prefix}${entry.name}/index.ts`))) {
         exports.push(
           `export * from './${entry.name}/index${useTsExtension ? '.ts' : ''}';`,
         );

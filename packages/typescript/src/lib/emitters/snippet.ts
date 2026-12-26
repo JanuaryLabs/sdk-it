@@ -1,6 +1,6 @@
 import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 
-import { followRef, isRef, resolveRef } from '@sdk-it/core';
+import { followRef, isEmpty, isRef, resolveRef } from '@sdk-it/core';
 import { type IR, annotationsOf } from '@sdk-it/spec';
 
 /**
@@ -21,7 +21,7 @@ export class SnippetEmitter {
   ): Record<string, unknown> {
     const schemaObj = resolveRef(this.spec, schema);
     const result: Record<string, unknown> = {};
-    const properties = schemaObj.properties || {};
+    const properties = schemaObj.properties ?? {};
 
     for (const [propName, propSchema] of Object.entries(properties)) {
       const isRequired = (schemaObj.required ?? []).includes(propName);
@@ -37,10 +37,7 @@ export class SnippetEmitter {
       }
     }
 
-    if (
-      schemaObj.additionalProperties &&
-      typeof schemaObj.additionalProperties === 'object'
-    ) {
+    if (typeof schemaObj.additionalProperties === 'object') {
       result['additionalPropExample'] = this.handle(
         schemaObj.additionalProperties,
       );
@@ -92,7 +89,9 @@ export class SnippetEmitter {
       case 'byte':
         return `new Blob(['example'], { type: 'text/plain' })`;
       default:
-        return schema.pattern ? `string matching ${schema.pattern}` : 'example';
+        return isEmpty(schema.pattern)
+          ? 'example'
+          : `string matching ${schema.pattern}`;
     }
   }
 
@@ -160,8 +159,7 @@ export class SnippetEmitter {
   }
 
   public ref($ref: string): unknown {
-    const parts = $ref.split('/');
-    const refKey = parts.at(-1) || '';
+    const refKey = $ref.slice($ref.lastIndexOf('/') + 1);
 
     if (this.cache.has($ref)) {
       return this.cache.get($ref);
@@ -169,7 +167,7 @@ export class SnippetEmitter {
 
     this.cache.set($ref, { _ref: refKey });
 
-    const resolved = followRef<SchemaObject>(this.spec, $ref);
+    const resolved = followRef(this.spec, $ref);
     const result = this.handle(resolved);
 
     this.cache.set($ref, result);
@@ -251,7 +249,10 @@ export class SnippetEmitter {
         : [];
 
     if (types.length === 0) {
-      if (schema.properties || schema.additionalProperties) {
+      if (
+        schema.properties ||
+        (schema.additionalProperties ?? false) !== false
+      ) {
         return this.object(schema);
       } else if (schema.items) {
         return this.array(schema);
@@ -259,7 +260,7 @@ export class SnippetEmitter {
       return 'example';
     }
 
-    const primaryType = types.find((t) => t !== 'null') || types[0];
+    const primaryType = types.find((t) => t !== 'null') ?? types[0];
 
     switch (primaryType) {
       case 'string':

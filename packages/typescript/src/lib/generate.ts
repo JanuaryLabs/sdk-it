@@ -5,6 +5,7 @@ import runtimeSources from 'runtime-sources';
 
 import {
   type OpenAPIDocument,
+  isEmpty,
   isRef,
   parseRef,
   pointerTokens,
@@ -330,7 +331,7 @@ export async function generate(
   }
 
   const readme = settings.readme ?? true;
-  if (readme) {
+  if (readme !== false && readme !== '') {
     const path = typeof readme === 'string' ? readme : 'README.md';
     await writer(settings.output, {
       [path]: toReadme(spec, new TypeScriptSnippet(spec, settings)),
@@ -410,7 +411,7 @@ function renderFiles(spec: IR, options: RenderOptions) {
     ),
     'client.ts': backend({
       name,
-      servers: expandServerUrls(spec.servers ?? []),
+      servers: expandServerUrls(spec.servers),
       securitySchemes: spec.components.securitySchemes,
       makeImport,
     }),
@@ -494,21 +495,22 @@ function modelDeclarations(
   forEachOperation(spec, (_, operation) => {
     for (const response of Object.values(operation.responses)) {
       const name = response['x-response-name'];
-      if (name) {
+      if (name !== undefined) {
         responseBodies.set(name, response['x-body']);
       }
     }
   });
   for (const [name, schema] of Object.entries(spec.components.schemas)) {
     const isResponseBody =
-      'x-responsebody' in schema && schema['x-responsebody'];
-    const isRequestBody = 'x-requestbody' in schema && schema['x-requestbody'];
+      'x-responsebody' in schema && schema['x-responsebody'] === true;
+    const isRequestBody =
+      'x-requestbody' in schema && schema['x-requestbody'] === true;
     const responseGroup =
       'x-response-group' in schema &&
       typeof schema['x-response-group'] === 'string'
         ? schema['x-response-group']
         : undefined;
-    const body = responseGroup ? responseBodies.get(name) : undefined;
+    const body = isEmpty(responseGroup) ? undefined : responseBodies.get(name);
     if (isRequestBody) {
       // we do not generate interfaces for request bodies. we use zod for that.
       // bewary that the sometimes request body content schema is used as model somewhere else.
@@ -534,11 +536,14 @@ function modelDeclarations(
       schemaName: name,
       inline: responseGroup !== undefined,
       typeName: modelName(name),
-      doc: schema.description ? `\n${jsdoc([schema.description])}\n` : '',
+      doc: isEmpty(schema.description)
+        ? ''
+        : `\n${jsdoc([schema.description])}\n`,
       type: typeContent,
-      file: responseGroup
-        ? join(folder, `${moduleFileName(responseGroup)}.ts`)
-        : join(folder, `${moduleFileName(name)}.ts`),
+      file: join(
+        folder,
+        `${moduleFileName(isEmpty(responseGroup) ? name : responseGroup)}.ts`,
+      ),
       sse: body === 'sse',
     });
   }
@@ -575,25 +580,28 @@ function toInputs(
 
   const schemas = commonZod
     .entries()
-    .reduce<string[][]>((acc, [name, { zod, references, types }]) => {
-      const output = [`import { z } from 'zod';`];
-      const content = inputGlobals(
-        [...types, `export const ${name} = ${zod};`].join('\n'),
-        schemaNames,
-      );
-      for (const reference of references) {
-        if (reference !== name) {
-          output.push(
-            `import { ${reference} } from './${makeImport(moduleFileName(reference))}';`,
-          );
+    .reduce<[path: string, content: string][]>(
+      (acc, [name, { zod, references, types }]) => {
+        const output = [`import { z } from 'zod';`];
+        const content = inputGlobals(
+          [...types, `export const ${name} = ${zod};`].join('\n'),
+          schemaNames,
+        );
+        for (const reference of references) {
+          if (reference !== name) {
+            output.push(
+              `import { ${reference} } from './${makeImport(moduleFileName(reference))}';`,
+            );
+          }
         }
-      }
-      output.push(content);
-      return [
-        [`inputs/schemas/${moduleFileName(name)}.ts`, output.join('\n')],
-        ...acc,
-      ];
-    }, []);
+        output.push(content);
+        return [
+          [`inputs/schemas/${moduleFileName(name)}.ts`, output.join('\n')],
+          ...acc,
+        ];
+      },
+      [],
+    );
 
   return {
     ...Object.fromEntries(schemas),

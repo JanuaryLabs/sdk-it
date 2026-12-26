@@ -42,12 +42,15 @@ function createTools(
   entry: OperationEntry,
   operation: TunedOperationObject,
 ) {
+  // tool() of @openai/agents requires a description.
+  const description =
+    [operation.description, operation.summary].find(Boolean) ?? '';
   const endpoint = `${entry.method.toUpperCase()} ${entry.path}`;
   return operationInputs(spec, operation)
     .filter((input) => !carriesBinary(spec, input))
     .map(
       (input) => `tool({
-      description: \`${operation.description || operation.summary}\`,
+      description: \`${description}\`,
       name: '${inputName(operation['x-fn-name'], input)}',
       parameters: schemas.${inputSchemaName(operation.operationId, input)},
 			execute: async (input, maybeContext) => {

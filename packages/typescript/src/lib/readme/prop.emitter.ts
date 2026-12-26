@@ -5,7 +5,7 @@ import type {
   SchemaObject,
 } from 'openapi3-ts/oas31';
 
-import { type OpenAPIDocument, isRef } from '@sdk-it/core';
+import { type OpenAPIDocument, isEmpty, isRef } from '@sdk-it/core';
 import { annotationsOf, coerceTypes } from '@sdk-it/spec';
 
 /**
@@ -23,7 +23,7 @@ export class PropEmitter {
    */
   #object(schema: SchemaObject): string[] {
     const lines: string[] = [];
-    const properties = schema.properties || {};
+    const properties = schema.properties ?? {};
 
     if (Object.keys(properties).length > 0) {
       lines.push(`**Properties:**`);
@@ -35,16 +35,14 @@ export class PropEmitter {
     }
 
     // Handle additionalProperties
-    if (schema.additionalProperties) {
-      lines.push(`**Additional Properties:**`);
-      if (typeof schema.additionalProperties === 'boolean') {
-        lines.push(`- Allowed: ${schema.additionalProperties}`);
-      } else {
-        // Indent the schema documentation for additional properties
-        lines.push(
-          ...this.handle(schema.additionalProperties).map((l) => `  ${l}`),
-        );
-      }
+    const additionalProperties = schema.additionalProperties ?? false;
+    if (additionalProperties === true) {
+      lines.push(`**Additional Properties:**`, `- Allowed: true`);
+    } else if (typeof additionalProperties === 'object') {
+      lines.push(
+        `**Additional Properties:**`,
+        ...this.handle(additionalProperties).map((l) => `  ${l}`),
+      );
     }
 
     return lines;
@@ -106,12 +104,13 @@ export class PropEmitter {
   }
 
   #ref(schema: ReferenceObject): string[] {
-    const schemaName = schema.$ref.split('/').pop() || 'object';
+    const lastToken = schema.$ref.slice(schema.$ref.lastIndexOf('/') + 1);
+    const schemaName = lastToken === '' ? 'object' : lastToken;
     const annotations = annotationsOf(schema, this.#spec);
     const lines = [
       `**Type:** [\`${schemaName}\`](#${schemaName.toLowerCase()})`,
     ];
-    if (annotations.description) {
+    if (!isEmpty(annotations.description)) {
       lines.push(annotations.description);
     }
     if (annotations.default !== undefined) {
@@ -188,11 +187,12 @@ export class PropEmitter {
   }
 
   #enum(schema: SchemaObject): string[] {
-    const lines = [`**Type:** \`${schema.type || 'unknown'}\` (enum)`];
-    if (schema.description) lines.push(schema.description);
+    const type = [schema.type ?? 'unknown'].flat().join(',');
+    const lines = [`**Type:** \`${type}\` (enum)`];
+    if (!isEmpty(schema.description)) lines.push(schema.description);
     lines.push('**Allowed values:**');
     lines.push(
-      ...(schema.enum || []).map((val) => `- \`${JSON.stringify(val)}\``),
+      ...(schema.enum ?? []).map((val) => `- \`${JSON.stringify(val)}\``),
     );
     if (schema.default !== undefined) {
       lines.push(`**Default:** \`${JSON.stringify(schema.default)}\``);
@@ -203,13 +203,13 @@ export class PropEmitter {
   #normal(type: string, schema: SchemaObject, nullable: boolean): string[] {
     const lines: string[] = [];
     const nullableSuffix = nullable ? ' (nullable)' : '';
-    const description = schema.description ? [schema.description] : [];
+    const format = isEmpty(schema.format) ? '' : ` (format: ${schema.format})`;
+    const { exclusiveMinimum, exclusiveMaximum } = schema;
+    const description = isEmpty(schema.description) ? [] : [schema.description];
 
     switch (type) {
       case 'string':
-        lines.push(
-          `**Type:** \`string\`${schema.format ? ` (format: ${schema.format})` : ''}${nullableSuffix}`,
-        );
+        lines.push(`**Type:** \`string\`${format}${nullableSuffix}`);
         lines.push(...description);
         if (schema.minLength !== undefined)
           lines.push(`- Minimum length: ${schema.minLength}`);
@@ -220,43 +220,33 @@ export class PropEmitter {
         break;
       case 'number':
       case 'integer':
-        lines.push(
-          `**Type:** \`${type}\`${schema.format ? ` (format: ${schema.format})` : ''}${nullableSuffix}`,
-        );
+        lines.push(`**Type:** \`${type}\`${format}${nullableSuffix}`);
         lines.push(...description);
         // Add number constraints (OpenAPI 3.1)
         if (schema.minimum !== undefined) {
           // Check if exclusiveMinimum is a number (OAS 3.1)
-          const exclusiveMin = typeof schema.exclusiveMinimum === 'number';
+          const exclusiveMin = typeof exclusiveMinimum === 'number';
           lines.push(
             `- Minimum: ${schema.minimum}${exclusiveMin ? ' (exclusive)' : ''}`,
           );
           if (exclusiveMin) {
-            lines.push(
-              `- Must be strictly greater than: ${schema.exclusiveMinimum}`,
-            );
+            lines.push(`- Must be strictly greater than: ${exclusiveMinimum}`);
           }
-        } else if (typeof schema.exclusiveMinimum === 'number') {
-          lines.push(
-            `- Must be strictly greater than: ${schema.exclusiveMinimum}`,
-          );
+        } else if (typeof exclusiveMinimum === 'number') {
+          lines.push(`- Must be strictly greater than: ${exclusiveMinimum}`);
         }
 
         if (schema.maximum !== undefined) {
           // Check if exclusiveMaximum is a number (OAS 3.1)
-          const exclusiveMax = typeof schema.exclusiveMaximum === 'number';
+          const exclusiveMax = typeof exclusiveMaximum === 'number';
           lines.push(
             `- Maximum: ${schema.maximum}${exclusiveMax ? ' (exclusive)' : ''}`,
           );
           if (exclusiveMax) {
-            lines.push(
-              `- Must be strictly less than: ${schema.exclusiveMaximum}`,
-            );
+            lines.push(`- Must be strictly less than: ${exclusiveMaximum}`);
           }
-        } else if (typeof schema.exclusiveMaximum === 'number') {
-          lines.push(
-            `- Must be strictly less than: ${schema.exclusiveMaximum}`,
-          );
+        } else if (typeof exclusiveMaximum === 'number') {
+          lines.push(`- Must be strictly less than: ${exclusiveMaximum}`);
         }
         if (schema.multipleOf !== undefined)
           lines.push(`- Must be a multiple of: ${schema.multipleOf}`);
@@ -334,7 +324,10 @@ export class PropEmitter {
     }
 
     if (types.length === 0) {
-      if (schema.properties || schema.additionalProperties) {
+      if (
+        schema.properties ||
+        (schema.additionalProperties ?? false) !== false
+      ) {
         types = ['object'];
       } else if (schema.items) {
         types = ['array'];
@@ -344,7 +337,7 @@ export class PropEmitter {
     const [firstType, ...otherTypes] = types;
     if (firstType === undefined) {
       const lines = ['**Type:** `unknown`'];
-      if (schema.description) lines.push(schema.description);
+      if (!isEmpty(schema.description)) lines.push(schema.description);
       lines.push(...this.#fixedLines(schema));
       return lines;
     }
@@ -358,7 +351,7 @@ export class PropEmitter {
     const typeString = types.join(' | ');
     const nullableSuffix = nullable ? ' (nullable)' : '';
     const lines = [`**Type:** \`${typeString}\`${nullableSuffix}`];
-    if (schema.description) lines.push(schema.description);
+    if (!isEmpty(schema.description)) lines.push(schema.description);
     lines.push(...this.#fixedLines(schema));
     return lines;
   }
@@ -366,7 +359,7 @@ export class PropEmitter {
   /** The documentation of a request body, one block per content type. */
   requestBody(requestBody: RequestBodyObject): string[] {
     const lines: string[] = [];
-    if (requestBody.description) {
+    if (!isEmpty(requestBody.description)) {
       lines.push(requestBody.description);
     }
 

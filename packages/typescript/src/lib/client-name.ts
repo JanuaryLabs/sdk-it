@@ -80,7 +80,7 @@ const sdkNames = new Set<string>([
  */
 export function clientName(name: string): string {
   const pascal = pascalcase(name.trim());
-  if (!/^[\p{ID_Start}_$][\p{ID_Continue}$‌‍]*$/u.test(pascal)) {
+  if (!/^[\p{ID_Start}_$][\p{ID_Continue}$\u200C\u200D]*$/u.test(pascal)) {
     throw new TypeError(
       `The client name "${name}" becomes ${pascal ? `"${pascal}"` : 'an empty name'}, which is not a TypeScript identifier. A client name starts with a letter, _ or $, and has only letters, digits, _ and $.`,
     );

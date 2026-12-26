@@ -72,9 +72,7 @@ export class TypeScriptSnippet implements Generator {
     if (property === undefined || !isRecord(example)) {
       return undefined;
     }
-    const value = wrongTypeValue(
-      resolveRef<SchemaObject>(this.#spec, property),
-    );
+    const value = wrongTypeValue(resolveRef(this.#spec, property));
     if (value === undefined) {
       return undefined;
     }
@@ -95,19 +93,17 @@ export class TypeScriptSnippet implements Generator {
   #render(example: unknown) {
     return JSON.stringify(
       example,
-      (key, value) => {
-        if (value?.startsWith && value.startsWith('new')) {
-          return `__REPLACE_${Math.random().toString(36).substring(2, 11)}__${value}__REPLACE_END__`;
-        }
-        return value;
-      },
+      (_key, value: unknown) =>
+        typeof value === 'string' && value.startsWith('new')
+          ? `__REPLACE__${value}__REPLACE_END__`
+          : value,
       2,
-    ).replace(/"__REPLACE_[^"]*__([^"]*?)__REPLACE_END__"/g, '$1');
+    ).replace(/"__REPLACE__([^"]*)__REPLACE_END__"/g, '$1');
   }
 
   #pagination(entry: OperationEntry, payload: string) {
     return {
-      content: `const controller = new AbortController();\nconst result = await ${camelcase(this.#clientName)}.request('${endpointOf(entry)}', ${payload}, { signal: controller.signal });`,
+      content: `const controller = new AbortController();\nconst result = await ${camelcase(this.#clientName)}.request('${endpointKey(entry)}', ${payload}, { signal: controller.signal });`,
       footer: `for await (const page of result.iterPages({ signal: controller.signal })) {\n\t\tconsole.log(page);\n}`,
     };
   }
@@ -127,7 +123,7 @@ export class TypeScriptSnippet implements Generator {
   }
 
   #toRequest(entry: OperationEntry, payload: string) {
-    return `await ${camelcase(this.#clientName)}.request('${endpointOf(entry)}', ${payload});`;
+    return `await ${camelcase(this.#clientName)}.request('${endpointKey(entry)}', ${payload});`;
   }
 
   snippet(
@@ -155,7 +151,7 @@ export class TypeScriptSnippet implements Generator {
       for (const name of Object.keys(requirement)) names.add(name);
     }
     forEachOperation(this.#spec, (_entry, operation) => {
-      for (const requirement of operation.security ?? []) {
+      for (const requirement of operation.security) {
         for (const name of Object.keys(requirement)) names.add(name);
       }
     });
@@ -202,7 +198,7 @@ export class TypeScriptSnippet implements Generator {
   }
 
   #clientSetup() {
-    const servers = expandServerUrls(this.#spec.servers ?? []);
+    const servers = expandServerUrls(this.#spec.servers);
     const options: Record<string, unknown> = {};
     if (servers.length !== 1) {
       options.baseUrl = servers[0] ?? 'http://localhost:3000';
@@ -264,12 +260,9 @@ export class TypeScriptSnippet implements Generator {
     hasApiKey: boolean;
   } {
     const sections: string[] = [];
-    const hasServers = Boolean(
-      this.#spec.servers && this.#spec.servers.length > 0,
-    );
-    const baseUrl =
-      expandServerUrls(this.#spec.servers ?? [])[0] ||
-      'https://api.example.com';
+    const hasServers = this.#spec.servers.length > 0;
+    const [firstUrl] = expandServerUrls(this.#spec.servers);
+    const baseUrl = isEmpty(firstUrl) ? 'https://api.example.com' : firstUrl;
 
     const authOptions = this.#authentication();
     const hasApiKey = !isEmpty(authOptions);
@@ -351,7 +344,7 @@ export class TypeScriptSnippet implements Generator {
       createCodeBlock('typescript', [
         this.client(),
         '',
-        `for await (const item of ${camelcase(this.#clientName)}.request('${endpointOf(entry)}', ${payload})) {`,
+        `for await (const item of ${camelcase(this.#clientName)}.request('${endpointKey(entry)}', ${payload})) {`,
         '  console.log(item);',
         '}',
       ]),
@@ -360,7 +353,7 @@ export class TypeScriptSnippet implements Generator {
       '',
       ...paginated.map(
         ({ entry, pagination }) =>
-          `- \`${endpointOf(entry)}\`: ${paginationStrategy(pagination)}`,
+          `- \`${endpointKey(entry)}\`: ${paginationStrategy(pagination)}`,
       ),
     ];
     return sections.join('\n');
@@ -675,7 +668,7 @@ function createCodeBlock(language: string, content: string[]) {
   return ['```' + language, ...content, '```'].join('\n');
 }
 
-function endpointOf(entry: OperationEntry) {
+function endpointKey(entry: OperationEntry) {
   return `${entry.method.toUpperCase()} ${entry.path}`;
 }
 

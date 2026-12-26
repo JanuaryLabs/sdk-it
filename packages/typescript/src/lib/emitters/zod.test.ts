@@ -799,6 +799,19 @@ describe('ZodEmitter date handling', () => {
   });
 });
 
+describe('ZodEmitter nullable', () => {
+  void test.each(['true', 1] as const, (nullable) =>
+    test(`a nullable that is the ${typeof nullable} ${nullable}, not the boolean true, refuses null`, async () => {
+      const value = { type: 'string', nullable } as const;
+
+      const row = await rowInput({ value, required: true });
+
+      assert.equal(row.safeParse({ value: null }).success, false);
+      assert.deepStrictEqual(row.parse({ value: 'text' }), { value: 'text' });
+    }),
+  );
+});
+
 describe('ZodEmitter string limits', () => {
   test('minLength and maxLength bound the string length', async () => {
     const row = await rowInput({

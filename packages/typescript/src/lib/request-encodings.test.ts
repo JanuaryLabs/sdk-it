@@ -753,6 +753,37 @@ test('the generated OpenAI Agents tools compile and keep every group under the i
   assert.ok(everyTool.includes('checkHealth'));
 });
 
+test('a generated AI SDK tool of an operation with no description and no summary has no description', async () => {
+  await using workspace = await workspaceDirectory('request-tool-no-text-');
+  const { diagnostics } = await generateClient(
+    workspace.path,
+    accountsSpec(),
+    '',
+    'ai-sdk',
+  );
+  const agents = await loadAgents(workspace.path);
+
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(agents.keys('billing', 'tools', 'listInvoices').sort(), [
+    'execute',
+    'inputSchema',
+  ]);
+});
+
+test('a generated OpenAI Agents tool of an operation with no description and no summary has an empty description', async () => {
+  await using workspace = await workspaceDirectory('request-agent-no-text-');
+  const { diagnostics } = await generateClient(
+    workspace.path,
+    accountsSpec(),
+    '',
+    'openai-agents',
+  );
+  const agents = await loadAgents(workspace.path);
+
+  assert.deepEqual(diagnostics, []);
+  assert.equal(agents.value('billing', '0', 'description'), '');
+});
+
 test("the generated AI SDK groups are ToolLoopAgent settings: an id from the tag's summary or name, instructions from its description", async () => {
   await using workspace = await workspaceDirectory('request-agent-settings-');
   const { diagnostics } = await generateClient(

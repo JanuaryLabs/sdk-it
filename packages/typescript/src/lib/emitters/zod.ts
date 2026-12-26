@@ -69,7 +69,7 @@ export class ZodEmitter {
   }
 
   #object(schema: SchemaObject): string {
-    const properties = schema.properties || {};
+    const properties = schema.properties ?? {};
 
     const required = requiredOn(schema, this.#spec, 'request');
     const propEntries = Object.entries(properties).map(([key, propSchema]) => {
@@ -91,15 +91,11 @@ export class ZodEmitter {
     });
 
     let additionalProps = '';
-    if (schema.additionalProperties) {
-      if (typeof schema.additionalProperties === 'object') {
-        // e.g. z.record() if it’s an object schema
-        const addPropZod = this.handle(schema.additionalProperties, true);
-        additionalProps = `.catchall(${addPropZod})`;
-      } else if (schema.additionalProperties === true) {
-        // free-form additional props
-        additionalProps = `.catchall(z.unknown())`;
-      }
+    const additionalProperties = schema.additionalProperties ?? false;
+    if (additionalProperties === true) {
+      additionalProps = `.catchall(z.unknown())`;
+    } else if (typeof additionalProperties === 'object') {
+      additionalProps = `.catchall(${this.handle(additionalProperties, true)})`;
     }
 
     // A JSDoc block right after `{` documents nothing, so each property starts a line.
@@ -302,11 +298,12 @@ export class ZodEmitter {
   }
 
   #branches(schema: SchemaObject, kind: 'anyOf' | 'oneOf', branches: string[]) {
-    if (branches.length === 1) {
-      return branches[0];
+    const [only, ...others] = branches;
+    if (only !== undefined && others.length === 0) {
+      return only;
     }
     const discriminated = this.#discriminatedUnion(schema, branches);
-    if (discriminated) {
+    if (discriminated !== undefined) {
       return discriminated;
     }
     // oneOf is exclusive-or per JSON Schema; z.xor rejects values matching
@@ -342,7 +339,7 @@ export class ZodEmitter {
     // Values arrive JSON.stringify'd, so string literals start with a quote.
     // z.enum only takes strings; zod 4 silently filters numeric entries as
     // reverse mappings, so any non-string enum must emit z.literal([...]).
-    if (values.every((value) => String(value).startsWith('"'))) {
+    if (values.every((value) => value.startsWith('"'))) {
       return `z.enum([${values.join(', ')}])`;
     }
     return `z.literal([${values.join(', ')}])`;
@@ -492,7 +489,7 @@ export class ZodEmitter {
     // or apply .nullable() if it's just "type + null".
 
     // backward compatibility with openapi 3.0
-    if ('nullable' in schema && schema.nullable) {
+    if ('nullable' in schema && schema.nullable === true) {
       types.push('null');
     }
 

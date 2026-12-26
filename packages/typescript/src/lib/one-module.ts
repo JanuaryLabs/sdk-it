@@ -75,22 +75,20 @@ export function assembleModule(parts: ModuleParts): {
     '__routes',
   ]);
   const names = runtimeNames(specNames);
-  const declaredName = new Map(
-    runtime.bindings.flatMap((binding, index) =>
-      binding.kind === 'declared'
-        ? [[binding.name, names[index]] as const]
-        : [],
+  const declaredNames = new Map(
+    [...names].flatMap(([binding, name]) =>
+      binding.kind === 'declared' ? [[binding.name, name] as const] : [],
     ),
   );
-  const nameOf = (name: string, global: boolean) => {
+  const finalName = (name: string, global: boolean) => {
     if (global) {
       return specNames.has(name) ? `globalThis.${name}` : name;
     }
-    const finalName = declaredName.get(name);
-    if (finalName === undefined) {
+    const declared = declaredNames.get(name);
+    if (declared === undefined) {
       throw new TypeError(`The runtime declares no ${name}`);
     }
-    return finalName;
+    return declared;
   };
 
   const values = runtimeRootExports
@@ -125,12 +123,16 @@ export function assembleModule(parts: ModuleParts): {
     for (const mark of piece.matchAll(marks)) {
       text += piece.slice(cursor, mark.index);
       const [, location, located, global, name] = mark;
-      if (location !== undefined) {
+      if (location !== undefined && located !== undefined) {
         const start = text.length;
         text += located;
-        spans.push({ start, end: text.length, location: JSON.parse(location) });
+        spans.push({
+          start,
+          end: text.length,
+          location: referenceTokens(location),
+        });
       } else if (name !== undefined) {
-        text += nameOf(name, global !== undefined);
+        text += finalName(name, global !== undefined);
       } else {
         throw new Error(`The mark ${JSON.stringify(mark[0])} names nothing.`);
       }
@@ -141,29 +143,39 @@ export function assembleModule(parts: ModuleParts): {
   return { text, spans };
 }
 
+/** The location that `moduleReferences.located` wrote into a mark. */
+function referenceTokens(json: string): string[] {
+  const tokens: unknown = JSON.parse(json);
+  if (
+    !Array.isArray(tokens) ||
+    !tokens.every((token): token is string => typeof token === 'string')
+  ) {
+    throw new TypeError(`The location ${json} is no list of reference tokens.`);
+  }
+  return tokens;
+}
+
 /** A located name (location JSON, then text) or a runtime name or global mark of `moduleReferences`. */
 const marks = /\0@([^\0]*)\0([^\0]*)\0|\0(globalThis\.)?([A-Za-z_$][\w$]*)\0/g;
 
 /**
- * Each runtime binding's name in the module, by its index in
- * `runtime.bindings`: its own, unless a spec name or a binding placed before it
- * takes that name. Declarations are placed before the names the runtime
- * imports from packages.
+ * Each runtime binding's name in the module: its own, unless a spec name or a
+ * binding placed before it takes that name. Declarations are placed before the
+ * names the runtime imports from packages.
  */
 function runtimeNames(specNames: ReadonlySet<string>) {
   const ownNames = new Set(runtime.bindings.map(({ name }) => name));
   const taken = new Set(specNames);
-  const names = runtime.bindings.map(({ name }) => name);
-  const order = [...runtime.bindings.entries()].sort(
-    ([, a], [, b]) => rank(a) - rank(b),
-  );
-  for (const [index, { name: own }] of order) {
+  const names = new Map<RuntimeBinding, string>();
+  const order = runtime.bindings.toSorted((a, b) => rank(a) - rank(b));
+  for (const binding of order) {
+    const own = binding.name;
     let name = own;
     while (taken.has(name) || (name !== own && ownNames.has(name))) {
       name = `__${name}`;
     }
     taken.add(name);
-    names[index] = name;
+    names.set(binding, name);
   }
   return names;
 }
@@ -172,11 +184,10 @@ function rank(binding: RuntimeBinding) {
   return binding.kind === 'declared' ? 0 : 1;
 }
 
-function externalImports(names: readonly string[]) {
-  return runtime.bindings
-    .flatMap((binding, index) => {
+function externalImports(names: ReadonlyMap<RuntimeBinding, string>) {
+  return [...names]
+    .flatMap(([binding, local]) => {
       if (binding.kind !== 'external') return [];
-      const local = names[index];
       const name =
         local === binding.name ? local : `${binding.name} as ${local}`;
       return [`import { ${name} } from '${binding.module}';`];
@@ -185,13 +196,12 @@ function externalImports(names: readonly string[]) {
 }
 
 /** The runtime source with the renamed bindings and the shadowed globals applied. */
-function runtimeText(names: readonly string[], specNames: ReadonlySet<string>) {
+function runtimeText(
+  names: ReadonlyMap<RuntimeBinding, string>,
+  specNames: ReadonlySet<string>,
+) {
   const edits: { at: number; length: number; text: string }[] = [];
-  for (const [index, binding] of runtime.bindings.entries()) {
-    const name = names[index];
-    if (name === undefined) {
-      throw new Error(`The runtime binding ${binding.name} has no name.`);
-    }
+  for (const [binding, name] of names) {
     if (name === binding.name) continue;
     const length = binding.name.length;
     for (const at of binding.occurrences)

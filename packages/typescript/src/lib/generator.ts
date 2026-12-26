@@ -113,7 +113,7 @@ export function generateCode(config: {
     groups,
     commonZod,
     endpoints: {
-      [`${join('api', 'schemas.ts')}`]:
+      [join('api', 'schemas.ts')]:
         `${allSchemas.map((it) => it.import).join('\n')}
 
 const __schemas: ${allSchemas.map((it) => it.type).join(' & ') || '{}'} = {\n${allSchemas.map((it) => it.use).join(',\n')}\n};

@@ -22,8 +22,7 @@ export function toReadme(spec: IR, generator: Generator): string {
   markdown.push('');
 
   // Add authentication docs if there are security schemes
-  const securitySchemes = spec.components?.securitySchemes || {};
-  if (Object.keys(securitySchemes).length > 0) {
+  if (!isEmpty(spec.components.securitySchemes)) {
     markdown.push(generator.authenticationDocs());
     markdown.push('');
   }
@@ -49,9 +48,9 @@ export function toReadme(spec: IR, generator: Generator): string {
   forEachOperation(spec, (entry, operation) => {
     const { method, path } = entry;
     markdown.push(
-      `### ${operation['x-fn-name']} | ${`_${method.toUpperCase()} ${path}_`}`,
+      `### ${operation['x-fn-name']} | _${method.toUpperCase()} ${path}_`,
     );
-    markdown.push(operation.summary || '');
+    markdown.push(operation.summary ?? '');
 
     const snippet = generator.snippet(entry, operation);
     markdown.push(`#### Example usage`);
@@ -112,37 +111,33 @@ export function toReadme(spec: IR, generator: Generator): string {
       }
     }
   }); // Add schemas section at the bottom
-  if (spec.components?.schemas) {
-    markdown.push('## Schemas');
+  markdown.push('## Schemas');
+  markdown.push('');
+
+  for (const [schemaName, schema] of Object.entries(spec.components.schemas)) {
+    // ValidationError is internal, and a bodyless input's schema only
+    // holds the parameters its operation documents.
+    if (
+      schemaName === 'ValidationError' ||
+      bodylessInputs.has(
+        `#/components/schemas/${schemaName.replaceAll('~', '~0').replaceAll('/', '~1')}`,
+      )
+    ) {
+      continue;
+    }
+
+    markdown.push(`<details>`);
+    markdown.push(
+      `<summary><h3 id="${schemaName.toLowerCase()}">${schemaName}</h3></summary>`,
+    );
     markdown.push('');
 
-    for (const [schemaName, schema] of Object.entries(
-      spec.components.schemas,
-    )) {
-      // ValidationError is internal, and a bodyless input's schema only
-      // holds the parameters its operation documents.
-      if (
-        schemaName === 'ValidationError' ||
-        bodylessInputs.has(
-          `#/components/schemas/${schemaName.replaceAll('~', '~0').replaceAll('/', '~1')}`,
-        )
-      ) {
-        continue;
-      }
+    const schemaDocs = propEmitter.handle(schema);
+    markdown.push(...schemaDocs.map((line) => line.trim()));
 
-      markdown.push(`<details>`);
-      markdown.push(
-        `<summary><h3 id="${schemaName.toLowerCase()}">${schemaName}</h3></summary>`,
-      );
-      markdown.push('');
-
-      const schemaDocs = propEmitter.handle(schema);
-      markdown.push(...schemaDocs.map((line) => line.trim()));
-
-      markdown.push('');
-      markdown.push(`</details>`);
-      markdown.push('');
-    }
+    markdown.push('');
+    markdown.push(`</details>`);
+    markdown.push('');
   }
 
   // Generate Table of Contents

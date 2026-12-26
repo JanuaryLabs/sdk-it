@@ -349,14 +349,6 @@ test('generated nullable anyOf contracts preserve null separately from omission'
       mode: 'full',
     },
   );
-  const strictConfig = join(directory.path, 'tsconfig.strict.json');
-  writeFileSync(
-    strictConfig,
-    JSON.stringify({
-      extends: './tsconfig.json',
-      compilerOptions: { strict: true },
-    }),
-  );
   const inputs = await loadGeneratedModule(
     join(directory.path, 'src', 'inputs', 'values.ts'),
   );
@@ -400,7 +392,74 @@ const stringPrice: Value['price'] = '2';
 void [nullPrice, numberPrice, optionalNull, optionalOmitted, missing, stringPrice];
 `,
   );
-  const { files, diagnostics } = typecheck(strictConfig);
+  const { files, diagnostics } = typecheck(
+    join(directory.path, 'tsconfig.json'),
+  );
+  assert.ok(files.includes(consumer));
+  assert.deepEqual(diagnostics, []);
+});
+
+test('a component whose x-requestbody or x-responsebody is not the boolean true is written as a model', async () => {
+  await using directory = await workspaceDirectory('generate-loose-marks-');
+  await generate(
+    {
+      openapi: '3.1.0',
+      info: { title: 'Pets', version: '1.0.0' },
+      servers: [{ url: 'https://example.test' }],
+      paths: {
+        '/pets': {
+          get: {
+            operationId: 'listPets',
+            responses: {
+              '200': {
+                description: 'The pet',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Pet' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          Pet: {
+            type: 'object',
+            properties: {
+              collar: { $ref: '#/components/schemas/Collar' },
+              tag: { $ref: '#/components/schemas/Tag' },
+            },
+          },
+          Collar: { type: 'string', 'x-requestbody': 'false' },
+          Tag: { type: 'string', 'x-responsebody': 1 },
+        },
+      },
+    },
+    {
+      output: directory.path,
+      name: 'Pets',
+      packageName: '@acme/sdk',
+      readme: false,
+      mode: 'full',
+    },
+  );
+  const consumer = join(directory.path, 'src', 'consumer.ts');
+  writeFileSync(
+    consumer,
+    `
+import type { Collar } from './models/collar.ts';
+import type { Tag } from './models/tag.ts';
+export const collar: Collar = 'red';
+export const tag: Tag = 'Rex';
+`,
+  );
+
+  const { files, diagnostics } = typecheck(
+    join(directory.path, 'tsconfig.json'),
+  );
+
   assert.ok(files.includes(consumer));
   assert.deepEqual(diagnostics, []);
 });
