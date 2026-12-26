@@ -1,11 +1,14 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const spec: OpenAPIObject = {
@@ -58,13 +61,12 @@ void [
 ];
 `,
   );
-  const config = JSON.parse(
-    await readFile(join(workspace.path, 'tsconfig.json'), 'utf8'),
-  );
-  config.compilerOptions.strict = true;
 
   const { files, diagnostics } = typecheck({
-    tsconfig: config,
+    tsconfig: {
+      extends: './tsconfig.json',
+      compilerOptions: { strict: true },
+    },
     directory: workspace.path,
   });
 
@@ -81,10 +83,8 @@ void test('a 204 response resolves to null at runtime', async () => {
     readme: false,
     mode: 'full',
   });
-  const { createAccount } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
-  const client = createAccount({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  const client = sdk.createClient('createAccount', {
     baseUrl: 'https://api.example.com',
     fetch: async () => new Response(null, { status: 204 }),
   });

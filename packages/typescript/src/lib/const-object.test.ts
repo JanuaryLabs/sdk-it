@@ -2,10 +2,14 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { parseErrorFor, typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  parseErrorFor,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const meta = { const: { x: 1, tags: ['a'] } };
@@ -62,31 +66,34 @@ async function generated(prefix: string) {
   return workspace;
 }
 
-void test('an object const accepts exactly its JSON value and refuses any other', async () => {
+void test('an object const accepts exactly its JSON value and refuses any other', async (t) => {
   // Arrange
   await using workspace = await generated('const-object-');
-  const { createLabels } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
-  const client = createLabels({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  const client = sdk.createClient('createLabels', {
     baseUrl: 'https://api.test',
     fetch: async () => Response.json({ meta: { x: 1, tags: ['a'] } }),
   });
 
   // Act and assert
-  await assert.doesNotReject(
-    client.request('POST /labels', { meta: { x: 1, tags: ['a'] } }),
+  assert.deepEqual(
+    await client.request('POST /labels', { meta: { x: 1, tags: ['a'] } }),
+    { meta: { x: 1, tags: ['a'] } },
   );
-  for (const wrong of [
-    { x: 2, tags: ['a'] },
-    { x: 1, tags: ['a'], y: 0 },
-    { x: 1, tags: ['b'] },
-  ]) {
-    await assert.rejects(
-      client.request('POST /labels', { meta: wrong }),
-      parseErrorFor('meta'),
-    );
-  }
+  await test.each(
+    [
+      { x: 2, tags: ['a'] },
+      { x: 1, tags: ['a'], y: 0 },
+      { x: 1, tags: ['b'] },
+    ],
+    (wrong) =>
+      t.test(`refuses the meta ${JSON.stringify(wrong)}`, async () => {
+        await assert.rejects(
+          client.request('POST /labels', { meta: wrong }),
+          parseErrorFor('meta'),
+        );
+      }),
+  );
 });
 
 void test('an object const is typed as its JSON value in the input and the response', async () => {

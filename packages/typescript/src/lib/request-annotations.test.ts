@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
-import { analysisWorkspace, parseErrorFor, typecheck } from '@sdk-it/testing';
+import {
+  analysisWorkspace,
+  loadGeneratedModule,
+  parseErrorFor,
+  typecheck,
+} from '@sdk-it/testing';
 import { renderModule } from '@sdk-it/typescript';
 
 test('a client sends no value for an omitted property or query parameter that declares a default', async () => {
@@ -70,11 +74,9 @@ test('a client sends no value for an omitted property or query parameter that de
   await using workspace = await analysisWorkspace('request-defaults-', {
     'orders.ts': text,
   });
-  const { createOrders } = await import(
-    pathToFileURL(join(workspace.path, 'orders.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'orders.ts'));
   let sent: Request | undefined;
-  const client = createOrders({
+  const client = sdk.createClient('createOrders', {
     fetch: async (request: Request) => {
       sent = request;
       return new Response(null, { status: 204 });
@@ -134,11 +136,9 @@ await accounts.request('POST /accounts', { name: 'Ada', password: 'secret' });
 await accounts.request('POST /accounts', { name: 'Ada' });
 `,
   });
-  const { createAccounts } = await import(
-    pathToFileURL(join(workspace.path, 'accounts.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'accounts.ts'));
   const bodies: unknown[] = [];
-  const client = createAccounts({
+  const client = sdk.createClient('createAccounts', {
     fetch: async (request: Request) => {
       bodies.push(await request.json());
       return new Response(null, { status: 204 });
@@ -190,11 +190,9 @@ test('a property whose default is null still refuses null unless its type allows
   await using workspace = await analysisWorkspace('request-default-null-', {
     'notes.ts': text,
   });
-  const { createNotes } = await import(
-    pathToFileURL(join(workspace.path, 'notes.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'notes.ts'));
   const bodies: unknown[] = [];
-  const client = createNotes({
+  const client = sdk.createClient('createNotes', {
     fetch: async (request: Request) => {
       bodies.push(await request.json());
       return new Response(null, { status: 204 });

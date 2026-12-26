@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
 import { loadSpec } from '@sdk-it/spec';
-import { typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 test('a component key past a file name limit generates a client that type-checks and reads the body', async () => {
@@ -57,10 +60,8 @@ test('a component key past a file name limit generates a client that type-checks
     mode: 'full',
   });
   const { diagnostics } = typecheck(join(workspace.path, 'tsconfig.json'));
-  const { createReports } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
-  const client = createReports({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  const client = sdk.createClient('createReports', {
     baseUrl: 'https://api.test',
     fetch: async () => Response.json({ title: 'Q3' }),
   });

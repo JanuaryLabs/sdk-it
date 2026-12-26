@@ -2,10 +2,14 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { parseErrorFor, typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  parseErrorFor,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const shape = { enum: [{ kind: 'circle' }, [1, 2], 'plain'] };
@@ -62,29 +66,34 @@ async function generated(prefix: string) {
   return workspace;
 }
 
-void test('an enum with object and array members accepts each member and refuses any other value', async () => {
+void test('an enum with object and array members accepts each member and refuses any other value', async (t) => {
   // Arrange
   await using workspace = await generated('enum-json-values-');
-  const { createShapes } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
-  const client = createShapes({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  const client = sdk.createClient('createShapes', {
     baseUrl: 'https://api.test',
     fetch: async () => Response.json({ shape: 'plain' }),
   });
 
   // Act and assert
-  for (const member of [{ kind: 'circle' }, [1, 2], 'plain']) {
-    await assert.doesNotReject(
-      client.request('POST /shapes', { shape: member }),
-    );
-  }
-  for (const wrong of [{ kind: 'square' }, [1], { kind: 'circle', extra: 1 }]) {
-    await assert.rejects(
-      client.request('POST /shapes', { shape: wrong }),
-      parseErrorFor('shape'),
-    );
-  }
+  await test.each([{ kind: 'circle' }, [1, 2], 'plain'], (member) =>
+    t.test(`accepts the shape ${JSON.stringify(member)}`, async () => {
+      assert.deepEqual(
+        await client.request('POST /shapes', { shape: member }),
+        { shape: 'plain' },
+      );
+    }),
+  );
+  await test.each(
+    [{ kind: 'square' }, [1], { kind: 'circle', extra: 1 }],
+    (wrong) =>
+      t.test(`refuses the shape ${JSON.stringify(wrong)}`, async () => {
+        await assert.rejects(
+          client.request('POST /shapes', { shape: wrong }),
+          parseErrorFor('shape'),
+        );
+      }),
+  );
 });
 
 void test('an enum with object and array members is typed as the union of its JSON values', async () => {

@@ -1,11 +1,15 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { parseErrorFor, typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  parseErrorFor,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const spec: OpenAPIObject = {
@@ -113,13 +117,12 @@ void client.request('PUT /group-templates/{templateId}', { templateId: 't1', age
 void client.request('PUT /group-templates/{templateId}', { templateId: 't1', name: 'n' });
 `,
   );
-  const config = JSON.parse(
-    await readFile(join(workspace.path, 'tsconfig.json'), 'utf8'),
-  );
-  config.compilerOptions.strict = true;
 
   const { files, diagnostics } = typecheck({
-    tsconfig: config,
+    tsconfig: {
+      extends: './tsconfig.json',
+      compilerOptions: { strict: true },
+    },
     directory: workspace.path,
   });
 
@@ -136,11 +139,9 @@ void test('the generated client rejects a body missing a required property befor
     readme: false,
     mode: 'full',
   });
-  const { createChat } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
   const requests: Request[] = [];
-  const client = createChat({
+  const client = sdk.createClient('createChat', {
     baseUrl: 'https://api.example.com',
     fetch: async (request: Request) => {
       requests.push(request);
@@ -171,10 +172,10 @@ void test('the generated client rejects a body missing a required property befor
   });
   assert.deepEqual(
     await Promise.all(
-      requests.map(async (request) => ({
-        url: request.url,
-        body: await request.json(),
-      })),
+      requests.map(async (request) => {
+        const body: unknown = await request.json();
+        return { url: request.url, body };
+      }),
     ),
     [
       {

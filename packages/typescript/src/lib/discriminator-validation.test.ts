@@ -1,10 +1,10 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject, SchemaObject } from 'openapi3-ts/oas31';
 
-import { workspaceDirectory } from '@sdk-it/testing';
+import { valueAtPointer } from '@sdk-it/core/json-pointer.js';
+import { loadGeneratedModule, workspaceDirectory } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 function answer(
@@ -69,10 +69,8 @@ void test('a discriminated oneOf refuses an unknown discriminator value at the d
     readme: false,
     mode: 'full',
   });
-  const { createPatients } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
-  const client = createPatients({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  const client = sdk.createClient('createPatients', {
     baseUrl: 'https://api.test',
     fetch: async () => new Response(null, { status: 204 }),
   });
@@ -82,23 +80,14 @@ void test('a discriminated oneOf refuses an unknown discriminator value at the d
       kind: 'intake',
       medications: { answer: 'maybe' },
     }),
-    (error: {
-      name: string;
-      data: { fieldErrors: { medications: { path: unknown[] }[] } };
-    }) => {
-      assert.equal(error.name, 'ParseError');
-      assert.deepEqual(
-        error.data.fieldErrors.medications.map((issue) => issue.path),
-        [['medications', 'answer']],
-      );
-      return true;
-    },
+    refusedAt('medications', ['medications', 'answer']),
   );
-  await assert.doesNotReject(
-    client.request('POST /patients', {
+  assert.equal(
+    await client.request('POST /patients', {
       kind: 'intake',
       medications: { answer: 'yes', entries: ['a'] },
     }),
+    null,
   );
 });
 
@@ -164,16 +153,15 @@ void test('a discriminator whose branches declare no literal value still validat
     readme: false,
     mode: 'full',
   });
-  const { createPets } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
-  const client = createPets({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  const client = sdk.createClient('createPets', {
     baseUrl: 'https://api.test',
     fetch: async () => new Response(null, { status: 204 }),
   });
 
-  await assert.doesNotReject(
-    client.request('POST /pets', { $body: { petType: 'cat', lives: 9 } }),
+  assert.equal(
+    await client.request('POST /pets', { $body: { petType: 'cat', lives: 9 } }),
+    null,
   );
 });
 
@@ -210,12 +198,7 @@ function things(
   };
 }
 
-async function clientOf(
-  workspace: { path: string },
-  document: OpenAPIObject,
-): Promise<{
-  request: (endpoint: string, input: unknown) => Promise<unknown>;
-}> {
+async function clientOf(workspace: { path: string }, document: OpenAPIObject) {
   await generate(document, {
     output: workspace.path,
     name: 'Things',
@@ -223,23 +206,20 @@ async function clientOf(
     readme: false,
     mode: 'full',
   });
-  const { createThings } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
-  return createThings({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  return sdk.createClient('createThings', {
     baseUrl: 'https://api.test',
     fetch: async () => new Response(null, { status: 204 }),
   });
 }
 
 function refusedAt(field: string, ...paths: unknown[][]) {
-  return (error: {
-    name: string;
-    data: { fieldErrors: Record<string, { path: unknown[] }[]> };
-  }) => {
+  return (error: Error) => {
     assert.equal(error.name, 'ParseError');
+    const issues = valueAtPointer(error, ['data', 'fieldErrors', field]);
+    assert.ok(Array.isArray(issues));
     assert.deepEqual(
-      error.data.fieldErrors[field]?.map((issue) => issue.path),
+      issues.map((issue: unknown) => valueAtPointer(issue, ['path'])),
       paths,
     );
     return true;
@@ -255,10 +235,8 @@ void test('a discriminated oneOf refuses an input without the discriminator at t
     readme: false,
     mode: 'full',
   });
-  const { createPatients } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
-  const client = createPatients({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  const client = sdk.createClient('createPatients', {
     baseUrl: 'https://api.test',
     fetch: async () => new Response(null, { status: 204 }),
   });
@@ -314,8 +292,11 @@ void test('a mapping-only discriminator refuses an input that matches more than 
     }),
     refusedAt('value', ['value']),
   );
-  await assert.doesNotReject(
-    client.request('POST /things', { value: { petType: 'cat', lives: 9 } }),
+  assert.equal(
+    await client.request('POST /things', {
+      value: { petType: 'cat', lives: 9 },
+    }),
+    null,
   );
 });
 
@@ -340,8 +321,9 @@ void test('branches that share a discriminator value validate as oneOf', async (
     }),
   );
 
-  await assert.doesNotReject(
-    client.request('POST /things', { value: { k: 'a', x: 's' } }),
+  assert.equal(
+    await client.request('POST /things', { value: { k: 'a', x: 's' } }),
+    null,
   );
 });
 
@@ -362,7 +344,7 @@ void test('a branch that does not require the discriminator accepts an input wit
     }),
   );
 
-  await assert.doesNotReject(client.request('POST /things', { value: {} }));
+  assert.equal(await client.request('POST /things', { value: {} }), null);
 });
 
 void test('a branch typed object or null accepts null', async () => {
@@ -386,7 +368,7 @@ void test('a branch typed object or null accepts null', async () => {
     }),
   );
 
-  await assert.doesNotReject(client.request('POST /things', { value: null }));
+  assert.equal(await client.request('POST /things', { value: null }), null);
 });
 
 void test('an OpenAPI 3.0 nullable branch accepts null', async () => {
@@ -416,7 +398,7 @@ void test('an OpenAPI 3.0 nullable branch accepts null', async () => {
     ),
   );
 
-  await assert.doesNotReject(client.request('POST /things', { value: null }));
+  assert.equal(await client.request('POST /things', { value: null }), null);
 });
 
 void test('a branch with a default accepts a valid input', async () => {
@@ -441,8 +423,9 @@ void test('a branch with a default accepts a valid input', async () => {
     }),
   );
 
-  await assert.doesNotReject(
-    client.request('POST /things', { value: { k: 'a' } }),
+  assert.equal(
+    await client.request('POST /things', { value: { k: 'a' } }),
+    null,
   );
 });
 
@@ -510,8 +493,9 @@ void test('a discriminator whose const is not a literal validates as oneOf', asy
     }),
   );
 
-  await assert.doesNotReject(
-    client.request('POST /things', { value: { k: 'b' } }),
+  assert.equal(
+    await client.request('POST /things', { value: { k: 'b' } }),
+    null,
   );
   await assert.rejects(
     client.request('POST /things', { value: { k: 'z' } }),
@@ -553,9 +537,10 @@ void test('referenced branches, one recursive, refuse an unknown value at the di
     client.request('POST /things', { value: { kind: 'link' } }),
     refusedAt('value', ['value', 'kind']),
   );
-  await assert.doesNotReject(
-    client.request('POST /things', {
+  assert.equal(
+    await client.request('POST /things', {
       value: { kind: 'folder', parent: { kind: 'folder' } },
     }),
+    null,
   );
 });

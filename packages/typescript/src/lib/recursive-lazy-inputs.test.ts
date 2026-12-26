@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
-import { parseErrorFor, typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  parseErrorFor,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 test('a component that is a union of itself is typed by its request side: a request may omit its required readOnly property at every depth', async () => {
@@ -85,11 +89,9 @@ await formulas.request('POST /formulas', {
 `,
   );
   const { diagnostics } = typecheck(join(workspace.path, 'tsconfig.json'));
-  const { createFormulas } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
   const bodies: unknown[] = [];
-  const client = createFormulas({
+  const client = sdk.createClient('createFormulas', {
     fetch: async (request: Request) => {
       bodies.push(await request.json());
       return Response.json({ id: 'f1', value: 1 });
@@ -188,11 +190,9 @@ await settings.request('POST /settings', {
 `,
   );
   const { diagnostics } = typecheck(join(workspace.path, 'tsconfig.json'));
-  const { createSettings } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
   const bodies: unknown[] = [];
-  const client = createSettings({
+  const client = sdk.createClient('createSettings', {
     fetch: async (request: Request) => {
       bodies.push(await request.json());
       return Response.json({});
@@ -291,11 +291,9 @@ await outlines.request('POST /outlines', {
 `,
   );
   const { diagnostics } = typecheck(join(workspace.path, 'tsconfig.json'));
-  const { createOutlines } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
   const bodies: unknown[] = [];
-  const client = createOutlines({
+  const client = sdk.createClient('createOutlines', {
     fetch: async (request: Request) => {
       bodies.push(await request.json());
       return Response.json([]);

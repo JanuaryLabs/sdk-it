@@ -2,10 +2,13 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 // Content-Type decides how the body is read (RFC 9110 §8.3); a media type
@@ -175,13 +178,8 @@ async function generateClient(directory: string, response: Response) {
     readme: false,
     mode: 'full',
   });
-  const sdk: {
-    createStore: (settings: unknown) => {
-      request(endpoint: string, input: unknown): Promise<unknown>;
-    };
-    NotFound: new (...args: never[]) => Error & { data: unknown };
-  } = await import(pathToFileURL(join(directory, 'src/index.ts')).href);
-  const client = sdk.createStore({
+  const sdk = await loadGeneratedModule(join(directory, 'src/index.ts'));
+  const client = sdk.createClient('createStore', {
     baseUrl: 'https://api.test',
     fetch: async () => response,
   });
@@ -200,7 +198,7 @@ void test('a problem+json error rejects with the declared error carrying the pro
   );
 
   await assert.rejects(client.request('GET /orders/latest', {}), (error) => {
-    assert.ok(error instanceof sdk.NotFound);
+    assert.ok(error instanceof sdk.errorClass('NotFound'));
     assert.deepEqual(error.data, problem);
     return true;
   });

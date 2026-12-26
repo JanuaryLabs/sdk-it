@@ -2,10 +2,13 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 // OpenAPI 3.2 Responses Object: a range key such as `4XX` describes every
@@ -78,16 +81,8 @@ async function generateClient(directory: string, response: Response) {
     readme: false,
     mode: 'full',
   });
-  const sdk: {
-    createStore: (settings: unknown) => {
-      request(endpoint: string, input: unknown): Promise<unknown>;
-    };
-    APIError: new (...args: never[]) => Error & {
-      status: number;
-      data: unknown;
-    };
-  } = await import(pathToFileURL(join(directory, 'src/index.ts')).href);
-  const client = sdk.createStore({
+  const sdk = await loadGeneratedModule(join(directory, 'src/index.ts'));
+  const client = sdk.createClient('createStore', {
     baseUrl: 'https://api.test',
     fetch: async () => response,
   });
@@ -103,7 +98,7 @@ void test('a 404 matched only by a declared 4XX JSON range rejects with the pars
     .request('GET /order', {})
     .catch((reason: unknown) => reason);
 
-  assert.ok(error instanceof sdk.APIError);
+  assert.ok(error instanceof sdk.errorClass('APIError'));
   assert.equal(error.status, 404);
   assert.deepEqual(error.data, { code: 'missing' });
 });
@@ -123,7 +118,7 @@ void test('a 404 matched only by a declared 4XX JSON range rejects with the pars
     .catch((reason: unknown) => reason);
 
   assert.equal(response.headers.get('Content-Type'), null);
-  assert.ok(error instanceof sdk.APIError);
+  assert.ok(error instanceof sdk.errorClass('APIError'));
   assert.equal(error.status, 404);
   assert.deepEqual(error.data, { code: 'missing' });
 });
@@ -142,7 +137,7 @@ void test('an explicit 404 takes precedence over the 4XX range for a 404', async
     .request('GET /item', {})
     .catch((reason: unknown) => reason);
 
-  assert.ok(error instanceof sdk.APIError);
+  assert.ok(error instanceof sdk.errorClass('APIError'));
   assert.equal(error.status, 404);
   assert.equal(error.data, '{"code":"missing"}');
 });
@@ -158,7 +153,7 @@ void test('a 400 beside an explicit 404 is read by the 4XX range', async () => {
     .request('GET /item', {})
     .catch((reason: unknown) => reason);
 
-  assert.ok(error instanceof sdk.APIError);
+  assert.ok(error instanceof sdk.errorClass('APIError'));
   assert.equal(error.status, 400);
   assert.deepEqual(error.data, { code: 'bad' });
 });

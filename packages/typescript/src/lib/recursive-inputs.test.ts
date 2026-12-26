@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { parseErrorFor, typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  parseErrorFor,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const spec: OpenAPIObject = {
@@ -79,11 +83,9 @@ test('a generated client validates and sends recursive inputs, a self-referencin
     mode: 'full',
   });
   const { diagnostics } = typecheck(join(workspace.path, 'tsconfig.json'));
-  const { createShortcuts } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
   const sent: Request[] = [];
-  const client = createShortcuts({
+  const client = sdk.createClient('createShortcuts', {
     baseUrl: 'https://api.test',
     fetch: async (request: Request) => {
       sent.push(request);
@@ -184,11 +186,9 @@ await folders.request('POST /folders', {
 `,
   );
   const { diagnostics } = typecheck(join(workspace.path, 'tsconfig.json'));
-  const { createFolders } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
   const bodies: unknown[] = [];
-  const client = createFolders({
+  const client = sdk.createClient('createFolders', {
     fetch: async (request: Request) => {
       bodies.push(await request.json());
       return new Response(null, { status: 204 });

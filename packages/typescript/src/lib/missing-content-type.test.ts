@@ -1,10 +1,9 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { workspaceDirectory } from '@sdk-it/testing';
+import { loadGeneratedModule, workspaceDirectory } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 // A response without Content-Type reads as the body the spec declares for its
@@ -69,16 +68,8 @@ async function generateClient(directory: string, response: Response) {
     readme: false,
     mode: 'full',
   });
-  const sdk: {
-    createStore: (settings: unknown) => {
-      request(endpoint: string, input: unknown): Promise<unknown>;
-    };
-    APIError: new (...args: never[]) => Error & {
-      status: number;
-      data: unknown;
-    };
-  } = await import(pathToFileURL(join(directory, 'src/index.ts')).href);
-  const client = sdk.createStore({
+  const sdk = await loadGeneratedModule(join(directory, 'src/index.ts'));
+  const client = sdk.createClient('createStore', {
     baseUrl: 'https://api.test',
     fetch: async () => response,
   });
@@ -142,7 +133,7 @@ void test('an undeclared error status without Content-Type rejects with an APIEr
     .request('GET /order', {})
     .catch((reason: unknown) => reason);
 
-  assert.ok(error instanceof sdk.APIError);
+  assert.ok(error instanceof sdk.errorClass('APIError'));
   assert.equal(error.status, 500);
   assert.ok(error.data instanceof Blob);
   assert.equal(error.data.type, 'application/octet-stream');

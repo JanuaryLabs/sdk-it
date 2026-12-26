@@ -1,9 +1,8 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
-import { workspaceDirectory } from '@sdk-it/testing';
+import { loadGeneratedModule, workspaceDirectory } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 void test.each(
@@ -70,11 +69,9 @@ void test.each(
           readme: false,
         },
       );
-      const { createFiles } = await import(
-        pathToFileURL(join(directory.path, 'client.ts')).href
-      );
+      const sdk = await loadGeneratedModule(join(directory.path, 'client.ts'));
       const requests: Request[] = [];
-      const client = createFiles({
+      const client = sdk.createClient('createFiles', {
         baseUrl: 'https://api.example.com',
         fetch: async (request: Request) => {
           requests.push(request);

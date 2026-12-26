@@ -2,10 +2,9 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { loadSpec } from '@sdk-it/spec';
-import { workspaceDirectory } from '@sdk-it/testing';
+import { loadGeneratedModule, workspaceDirectory } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 // JSON Schema's unions have no order, but zod's union returns the first
@@ -66,10 +65,8 @@ void test('a generated client sends null to a union with a null branch as null, 
     readme: false,
     mode: 'full',
   });
-  const { createFlags } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
-  const client = createFlags({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  const client = sdk.createClient('createFlags', {
     baseUrl: 'https://api.test',
     fetch: async (request: Request) => Response.json(await request.json()),
   });

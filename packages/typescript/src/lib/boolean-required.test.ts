@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
 import { loadSpec } from '@sdk-it/spec';
-import { parseErrorFor, typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  parseErrorFor,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 // OAS 3.0 documents sometimes write `required: true` on a schema; JSON Schema
@@ -87,11 +91,9 @@ void client.request('PUT /profiles/{id}/avatar', { id: 'p1', $body: new Blob(['j
   const { files, diagnostics } = typecheck(
     join(workspace.path, 'tsconfig.json'),
   );
-  const { createProfiles } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
   const sent: Request[] = [];
-  const client = createProfiles({
+  const client = sdk.createClient('createProfiles', {
     baseUrl: 'https://api.test',
     fetch: async (request: Request) => {
       sent.push(request);
@@ -111,9 +113,25 @@ void client.request('PUT /profiles/{id}/avatar', { id: 'p1', $body: new Blob(['j
 
   assert.ok(files.includes(consumer));
   assert.deepEqual(diagnostics, []);
-  assert.equal(sent.length, 2);
-  assert.equal(await sent[0]?.text(), '{"name":"Ada"}');
-  assert.equal(sent[1]?.url, 'https://api.test/profiles/p1/avatar');
-  assert.equal(sent[1]?.headers.get('content-type'), 'image/jpeg');
-  assert.equal(await sent[1]?.text(), 'jpg');
+  assert.deepEqual(
+    await Promise.all(
+      sent.map(async (request) => ({
+        url: request.url,
+        type: request.headers.get('content-type'),
+        body: await request.text(),
+      })),
+    ),
+    [
+      {
+        url: 'https://api.test/profiles',
+        type: 'application/json',
+        body: '{"name":"Ada"}',
+      },
+      {
+        url: 'https://api.test/profiles/p1/avatar',
+        type: 'image/jpeg',
+        body: 'jpg',
+      },
+    ],
+  );
 });

@@ -1,10 +1,14 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { parseErrorFor, workspaceDirectory } from '@sdk-it/testing';
+import { valueAtPointer } from '@sdk-it/core/json-pointer.js';
+import {
+  loadGeneratedModule,
+  parseErrorFor,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const spec: OpenAPIObject = {
@@ -71,14 +75,15 @@ void test('an array input outside minItems..maxItems is refused before the reque
     readme: false,
     mode: 'full',
   });
-  const { createPosts } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
-  const client = createPosts({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  const client = sdk.createClient('createPosts', {
     baseUrl: 'https://api.test',
     fetch: async (request: Request) => {
-      const { tags, labels } = await request.json();
-      return Response.json({ tags: tags.length, labels: labels.length });
+      const body: unknown = await request.json();
+      return Response.json({
+        tags: valueAtPointer(body, ['tags', 'length']),
+        labels: valueAtPointer(body, ['labels', 'length']),
+      });
     },
   });
 

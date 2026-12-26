@@ -2,10 +2,14 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { loadSpec } from '@sdk-it/spec';
-import { parseErrorFor, typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  parseErrorFor,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 // A union whose one non-null branch is itself a union, as JSON Schema
@@ -109,17 +113,18 @@ void test.each(
     test(`a generated client validates a union whose only branch is a union by that union: accepts ${JSON.stringify(body)}`, async () => {
       // Arrange
       await using workspace = await generated('union-of-unions-runtime-');
-      const { createFlags } = await import(
-        pathToFileURL(join(workspace.path, 'src/index.ts')).href
+      const sdk = await loadGeneratedModule(
+        join(workspace.path, 'src/index.ts'),
       );
-      const client = createFlags({
+      const client = sdk.createClient('createFlags', {
         baseUrl: 'https://api.test',
         fetch: async () => new Response(null, { status: 204 }),
       });
 
       // Act and assert
-      await assert.doesNotReject(
-        client.request('POST /flags', body),
+      assert.equal(
+        await client.request('POST /flags', body),
+        null,
         JSON.stringify(body),
       );
     }),
@@ -140,10 +145,10 @@ void test.each(
     test(`a generated client validates a union whose only branch is a union by that union: refuses ${field} ${JSON.stringify(wrong)}`, async () => {
       // Arrange
       await using workspace = await generated('union-of-unions-runtime-');
-      const { createFlags } = await import(
-        pathToFileURL(join(workspace.path, 'src/index.ts')).href
+      const sdk = await loadGeneratedModule(
+        join(workspace.path, 'src/index.ts'),
       );
-      const client = createFlags({
+      const client = sdk.createClient('createFlags', {
         baseUrl: 'https://api.test',
         fetch: async () => new Response(null, { status: 204 }),
       });

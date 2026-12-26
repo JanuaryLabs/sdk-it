@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
-import { parseErrorFor, typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  parseErrorFor,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 test('a component that refers to itself through an allOf in a property is a recursive type the client types and validates at every depth', async () => {
@@ -70,11 +74,9 @@ await trees.request('POST /nodes', {
 `,
   );
   const { diagnostics } = typecheck(join(workspace.path, 'tsconfig.json'));
-  const { createTrees } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
   const bodies: unknown[] = [];
-  const client = createTrees({
+  const client = sdk.createClient('createTrees', {
     fetch: async (request: Request) => {
       bodies.push(await request.json());
       return new Response(null, { status: 204 });

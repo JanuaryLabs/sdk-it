@@ -2,10 +2,14 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { loadSpec } from '@sdk-it/spec';
-import { parseErrorFor, typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  parseErrorFor,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 // JSON Schema 2020-12 tuples, written by hand the way an OpenAPI 3.1
@@ -99,16 +103,16 @@ void test.each(
     test(`a prefixItems tuple accepts ${JSON.stringify(accepted)}`, async () => {
       // Arrange
       await using workspace = await generated('tuple-runtime-');
-      const { createPairs } = await import(
-        pathToFileURL(join(workspace.path, 'src/index.ts')).href
+      const sdk = await loadGeneratedModule(
+        join(workspace.path, 'src/index.ts'),
       );
-      const client = createPairs({
+      const client = sdk.createClient('createPairs', {
         baseUrl: 'https://api.test',
         fetch: async () => Response.json(valid),
       });
 
       // Act and assert
-      await assert.doesNotReject(client.request('POST /pairs', accepted));
+      assert.deepEqual(await client.request('POST /pairs', accepted), valid);
     }),
 );
 
@@ -128,10 +132,10 @@ void test.each(
     test(`a prefixItems tuple refuses ${field} ${JSON.stringify(wrong)}`, async () => {
       // Arrange
       await using workspace = await generated('tuple-runtime-');
-      const { createPairs } = await import(
-        pathToFileURL(join(workspace.path, 'src/index.ts')).href
+      const sdk = await loadGeneratedModule(
+        join(workspace.path, 'src/index.ts'),
       );
-      const client = createPairs({
+      const client = sdk.createClient('createPairs', {
         baseUrl: 'https://api.test',
         fetch: async () => Response.json(valid),
       });

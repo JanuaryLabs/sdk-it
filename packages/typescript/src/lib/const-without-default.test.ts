@@ -1,10 +1,13 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
-import { parseErrorFor, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  parseErrorFor,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const spec: OpenAPIObject = {
@@ -75,10 +78,8 @@ void test('a const property the input leaves out is refused, not filled with its
     readme: false,
     mode: 'full',
   });
-  const { createPatients } = await import(
-    pathToFileURL(join(workspace.path, 'src/index.ts')).href
-  );
-  const client = createPatients({
+  const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
+  const client = sdk.createClient('createPatients', {
     baseUrl: 'https://api.test',
     fetch: async () => new Response(null, { status: 204 }),
   });
@@ -92,10 +93,11 @@ void test('a const property the input leaves out is refused, not filled with its
     client.request('POST /patients', { medications: { answer: 'none' } }),
     parseErrorFor('kind'),
   );
-  await assert.doesNotReject(
-    client.request('POST /patients', {
+  assert.equal(
+    await client.request('POST /patients', {
       kind: 'intake',
       medications: { answer: 'none' },
     }),
+    null,
   );
 });

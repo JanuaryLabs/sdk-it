@@ -1,11 +1,15 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { OpenAPIObject, ParameterObject } from 'openapi3-ts/oas31';
 
-import { parseErrorFor, typecheck, workspaceDirectory } from '@sdk-it/testing';
+import {
+  loadGeneratedModule,
+  parseErrorFor,
+  typecheck,
+  workspaceDirectory,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const variants = [
@@ -90,13 +94,12 @@ void client.request('${endpoint}', { ${paramFields}${paramFields ? ', ' : ''}fil
 void client.request('${endpoint}', { ${paramFields} });
 `,
     );
-    const config = JSON.parse(
-      await readFile(join(workspace.path, 'tsconfig.json'), 'utf8'),
-    );
-    config.compilerOptions.strict = true;
 
     const { files, diagnostics } = typecheck({
-      tsconfig: config,
+      tsconfig: {
+        extends: './tsconfig.json',
+        compilerOptions: { strict: true },
+      },
       directory: workspace.path,
     });
 
@@ -117,11 +120,9 @@ void test.each(variants, ({ variant, path, endpoint, params, parameters }) =>
       readme: false,
       mode: 'full',
     });
-    const { createTranscribe } = await import(
-      pathToFileURL(join(workspace.path, 'src/index.ts')).href
-    );
+    const sdk = await loadGeneratedModule(join(workspace.path, 'src/index.ts'));
     const requests: Request[] = [];
-    const client = createTranscribe({
+    const client = sdk.createClient('createTranscribe', {
       baseUrl: 'https://api.example.com',
       fetch: async (request: Request) => {
         requests.push(request);
