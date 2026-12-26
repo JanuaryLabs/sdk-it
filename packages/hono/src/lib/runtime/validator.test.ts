@@ -1,6 +1,7 @@
 import { describe, test } from '@zukhruf/parameterized-test';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+import type { Equal } from 'hono/utils/types';
 import assert from 'node:assert/strict';
 import z from 'zod';
 
@@ -12,19 +13,27 @@ import {
   verifyContentType,
 } from '@sdk-it/hono/runtime';
 
-interface ValidationCause {
-  code: string;
-  detail: string;
-  errors: Record<
-    string,
-    Array<{ message: string; code: string; path: string; fatal?: boolean }>
-  >;
-}
+// The objects are loose, so a key that the refusal must not have still reaches the test.
+const refusalCause = z.looseObject({ code: z.string(), detail: z.string() });
 
-interface UnsupportedMediaCause {
-  code: string;
-  detail: string;
-}
+const validationIssue = z.looseObject({
+  message: z.string(),
+  code: z.string(),
+  path: z.string(),
+});
+
+const unsupportedMedia = z.object({
+  message: z.string(),
+  cause: refusalCause,
+});
+
+const validationFailure = z.object({
+  message: z.string(),
+  cause: refusalCause.extend({
+    errors: z.record(z.string(), z.array(validationIssue)),
+    formErrors: z.array(validationIssue),
+  }),
+});
 
 function buildApp(handler: MiddlewareHandler) {
   const app = new Hono();
@@ -134,10 +143,7 @@ describe('hono validator: body validation', () => {
     const res = await postJson(app, {});
     assert.equal(res.status, 400);
 
-    const body: {
-      message: string;
-      cause: ValidationCause;
-    } = await res.json();
+    const body = validationFailure.parse(await res.json());
     assert.equal(body.message, 'Validation failed');
     assert.equal(body.cause.code, 'api/validation-failed');
     assert.equal(body.cause.detail, 'The input data is invalid');
@@ -158,9 +164,7 @@ describe('hono validator: body validation', () => {
     const app = buildApp(middleware);
 
     const res = await postJson(app, {});
-    const body: {
-      cause: ValidationCause;
-    } = await res.json();
+    const body = validationFailure.parse(await res.json());
     const entry = body.cause.errors.name?.[0];
     assert.ok(entry);
     assert.deepStrictEqual(Object.keys(entry).sort(), [
@@ -178,7 +182,7 @@ describe('hono validator: body validation', () => {
 
     const res = await postJson(app, { age: 'not-a-number' });
     assert.equal(res.status, 400);
-    const body: { cause: ValidationCause } = await res.json();
+    const body = validationFailure.parse(await res.json());
     const entry = body.cause.errors.age?.[0];
     assert.ok(entry);
     assert.equal(entry.code, 'invalid_type');
@@ -193,16 +197,13 @@ describe('hono validator: body validation', () => {
 
     const res = await postJson(app, { sort: 'bogus' });
     assert.equal(res.status, 400);
-    const body: { cause: ValidationCause } = await res.json();
+    const body = validationFailure.parse(await res.json());
     assert.ok(Array.isArray(body.cause.errors.sort));
     assert.equal(body.cause.errors.sort.length, 1);
     const entry = body.cause.errors.sort[0];
     assert.ok(entry);
     assert.equal(entry.path, 'sort');
-    assert.ok(
-      entry.code === 'invalid_value',
-      `expected enum-violation code, got ${entry.code}`,
-    );
+    assert.equal(entry.code, 'invalid_value');
     assert.equal(typeof entry.message, 'string');
     assert.ok(entry.message.length > 0);
   });
@@ -215,7 +216,7 @@ describe('hono validator: body validation', () => {
 
     const res = await postJson(app, { profile: {} });
     assert.equal(res.status, 400);
-    const body: { cause: ValidationCause } = await res.json();
+    const body = validationFailure.parse(await res.json());
     const entry = body.cause.errors.profile?.[0];
     assert.ok(entry);
     assert.equal(entry.path, 'profile.email');
@@ -231,7 +232,7 @@ describe('hono validator: body validation', () => {
 
     const res = await postJson(app, { age: 'no' });
     assert.equal(res.status, 400);
-    const body: { cause: ValidationCause } = await res.json();
+    const body = validationFailure.parse(await res.json());
     assert.ok(body.cause.errors.name, 'name has errors');
     assert.ok(body.cause.errors.age, 'age has errors');
     assert.equal(body.cause.errors.name[0]?.code, 'invalid_type');
@@ -348,14 +349,24 @@ describe('hono validator: content-type handling', () => {
     });
 
     assert.equal(res.status, 415);
-    const body: {
-      message: string;
-      cause: UnsupportedMediaCause;
-    } = await res.json();
+    const body = unsupportedMedia.parse(await res.json());
     assert.equal(body.message, 'Unsupported Media Type');
     assert.equal(body.cause.code, 'api/unsupported-media-type');
     assert.match(body.cause.detail, /GET requests cannot have a content type/);
     assert.equal(Object.hasOwn(body.cause, 'details'), false);
+  });
+
+  test('GET with an empty content-type header reaches the handler', async () => {
+    const app = buildApp(
+      validate((payload) => ({ q: payload.query('q', z.string()) })),
+    );
+
+    const res = await app.request('/things?q=hi', {
+      headers: { 'content-type': '' },
+    });
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true });
   });
 
   test('unsupported content-type returns 415 when expected type set', async () => {
@@ -371,10 +382,7 @@ describe('hono validator: content-type handling', () => {
     });
 
     assert.equal(res.status, 415);
-    const body: {
-      message: string;
-      cause: UnsupportedMediaCause;
-    } = await res.json();
+    const body = unsupportedMedia.parse(await res.json());
     assert.equal(body.message, 'Unsupported Media Type');
     assert.equal(body.cause.code, 'api/unsupported-media-type');
     assert.match(body.cause.detail, /Expected content type: application\/json/);
@@ -390,9 +398,7 @@ describe('hono validator: content-type handling', () => {
     const res = await app.request('/things', { method: 'POST' });
 
     assert.equal(res.status, 415);
-    const body: {
-      cause: UnsupportedMediaCause;
-    } = await res.json();
+    const body = unsupportedMedia.parse(await res.json());
     assert.equal(body.cause.detail, 'Missing content type header');
     assert.equal(Object.hasOwn(body.cause, 'details'), false);
   });
@@ -410,10 +416,10 @@ describe('hono validator: content-type handling', () => {
     });
 
     assert.equal(res.status, 400);
-    const body: { cause: ValidationCause } = await res.json();
+    const body = validationFailure.parse(await res.json());
     assert.ok(body.cause.errors.name, 'name field error present');
     assert.equal(body.cause.errors.name[0]?.code, 'invalid_type');
-    assert.equal(body.cause.errors.name[0]?.path, 'name');
+    assert.equal(body.cause.errors.name[0].path, 'name');
   });
 });
 
@@ -603,16 +609,12 @@ describe('hono validator: canonical request handling', () => {
       body: '"unknown"',
     });
     assert.equal(rejected.status, 400);
-    const body: {
-      cause: ValidationCause & {
-        formErrors: Array<{ message: string; code: string; path: string }>;
-      };
-    } = await rejected.json();
+    const body = validationFailure.parse(await rejected.json());
     assert.equal(body.cause.code, 'api/validation-failed');
     assert.deepEqual(body.cause.errors, {});
     assert.equal(body.cause.formErrors.length, 1);
     assert.equal(body.cause.formErrors[0]?.code, 'invalid_union');
-    assert.equal(body.cause.formErrors[0]?.path, '');
+    assert.equal(body.cause.formErrors[0].path, '');
   });
 
   test('schemas observe closure changes on each request', async () => {
@@ -695,7 +697,7 @@ describe('hono validator: canonical request handling', () => {
       ]),
     });
     assert.equal(response.status, 400);
-    const body: { cause: ValidationCause } = await response.json();
+    const body = validationFailure.parse(await response.json());
     assert.equal(body.cause.errors.name?.[0]?.code, 'invalid_type');
   });
 
@@ -832,15 +834,24 @@ describe('hono validator: field builder', () => {
     assert.equal(typeof middleware, 'function');
   });
 
-  test('a field has no zod method, so a refinement goes inside its schema', () => {
-    const middleware = validate((payload) => ({
-      // @ts-expect-error a chained schema reads no request value
-      name: payload.query('name', z.string()).describe('A name'),
-      // @ts-expect-error a chained schema reads no request value
-      size: payload.query('size', z.string()).refine((size) => size !== ''),
-      title: payload.query('title', z.string().describe('A title')),
-    }));
-    assert.equal(typeof middleware, 'function');
+  test('a field has no zod method, so a refinement goes inside its schema', async () => {
+    const app = buildApp(
+      validate((payload) => {
+        const name = payload.query('name', z.string().describe('A name'));
+        const sharesOnlyTheParseContract: [
+          Equal<
+            Extract<keyof typeof name, keyof z.ZodString>,
+            '_zod' | '~standard'
+          >,
+        ] = [true];
+        assert.deepEqual(sharesOnlyTheParseContract, [true]);
+        return { name };
+      }),
+    );
+
+    const response = await app.request('/things?name=alice');
+
+    assert.equal(response.status, 200);
   });
 
   test('a header field reads its header in any case', async () => {

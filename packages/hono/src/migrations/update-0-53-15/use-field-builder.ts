@@ -178,7 +178,7 @@ export default async function useFieldBuilder(
     const before = tree.read(path, 'utf8');
     // A file that never names the package cannot import validate from it, so
     // it is not parsed.
-    if (before === null || !before.includes('@sdk-it/hono')) return;
+    if (before?.includes('@sdk-it/hono') !== true) return;
     using retained = api.createSourceFile(join(tree.root, path), before);
     const source = retained.sourceFile;
     const validators = importedValidators(source);

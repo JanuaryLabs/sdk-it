@@ -90,8 +90,9 @@ export function validate<T extends Fields>(
   ...args: [selector: Selector<T>] | [ContentType, Selector<T>]
 ): ValidateMiddleware<T> {
   return defineMiddleware(async (c, next) => {
-    const ct = c.req.header('content-type');
-    if (c.req.method === 'GET' && ct) {
+    const header = c.req.header('content-type');
+    const ct = header === '' ? undefined : header;
+    if (c.req.method === 'GET' && ct !== undefined) {
       throw new HTTPException(415, {
         message: 'Unsupported Media Type',
         cause: {
@@ -104,7 +105,7 @@ export function validate<T extends Fields>(
       verifyContentType(ct, args[0]);
     }
 
-    const contentType = ct ? parseContentType(ct) : null;
+    const contentType = ct === undefined ? null : parseContentType(ct);
     let body: unknown = null;
 
     switch (contentType?.type) {
@@ -225,7 +226,7 @@ export function verifyContentType(
   actual: string | undefined,
   expected: ContentType,
 ): asserts actual is ContentType {
-  if (!actual) {
+  if (actual === undefined || actual === '') {
     throw new HTTPException(415, {
       message: 'Unsupported Media Type',
       cause: {

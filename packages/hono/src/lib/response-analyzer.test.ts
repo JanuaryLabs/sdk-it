@@ -108,9 +108,11 @@ app.get('/greeting', (c) => new Response('hi'));
   await using _removal = removal;
   using _project = project;
   const handler = first(routeFile, isArrowFunction);
-  const construction = handler && first(handler, isNewExpression);
-  const body = construction?.arguments?.[0];
-  assert.ok(handler && construction && body, 'the route returns new Response');
+  assert.ok(handler, 'the route has a handler');
+  const construction = first(handler, isNewExpression);
+  assert.ok(construction, 'the route returns new Response');
+  const body = construction.arguments?.[0];
+  assert.ok(body, 'the Response has a body');
 
   const [item, ...rest] = newResponse(
     { handler, context: handler.parameters[0] },
@@ -146,7 +148,8 @@ app.get('/vault', () => {
   await using _removal = removal;
   using _project = project;
   const thrown = first(routeFile, isThrowStatement)?.expression;
-  assert.ok(thrown && isNewExpression(thrown), 'the route throws new');
+  assert.ok(thrown, 'the route throws');
+  assert.ok(isNewExpression(thrown), 'the route throws new');
   const options = thrown.arguments?.[1];
   const res = options && first(options, isNewExpression);
   const body = res?.arguments?.[0];

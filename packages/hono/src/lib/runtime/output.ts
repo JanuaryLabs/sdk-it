@@ -5,12 +5,45 @@ import type {
   RedirectStatusCode,
 } from 'hono/utils/http-status';
 
-type Data = any;
-type BodyResponse = Response &
-  TypedResponse<Data, ContentfulStatusCode, 'body'>;
+/**
+ * The body of a string is the raw string, or its JSON text with quotes, so its
+ * literal type would be false. The type of any other value does not tell what
+ * arrives: an Error is sent as `{}`, a Date as a string, and an instance of a
+ * class without its getters.
+ */
+type SentBody<Value> = Value extends null | undefined
+  ? null
+  : Value extends string
+    ? string
+    : unknown;
+
+type BodyResponse<Value = unknown> = Response &
+  TypedResponse<SentBody<Value>, ContentfulStatusCode, 'body'>;
+
+/**
+ * Response takes any object: it sends one of these as its bytes, as it does a
+ * form or a Node.js stream, and one it does not know as its text. So no object
+ * is refused.
+ */
+function isObjectBody(
+  value: unknown,
+): value is ArrayBuffer | Blob | ReadableStream | Uint8Array<ArrayBuffer> {
+  return typeof value === 'object' && value !== null;
+}
+
+function rawBody(value: unknown) {
+  return isObjectBody(value) ? value : String(value);
+}
+
+function send<Value>(
+  context: Context,
+  value: Value,
+  status: ContentfulStatusCode,
+  headers?: Readonly<Record<string, string>>,
+): BodyResponse<Value>;
 function send(
   context: Context,
-  value: Data | undefined | null,
+  value: unknown,
   status: ContentfulStatusCode,
   headers?: Readonly<Record<string, string>>,
 ): BodyResponse {
@@ -22,7 +55,25 @@ function send(
   if (responseHeaders['Content-Type'].includes('application/json')) {
     return context.body(JSON.stringify(value), status, responseHeaders);
   }
-  return context.body(value, status, responseHeaders);
+  return context.body(rawBody(value), status, responseHeaders);
+}
+
+function sendCreated<ValueOrUri, Value>(
+  context: Context,
+  valueOrUri: ValueOrUri,
+  value: Value,
+  headers?: Readonly<Record<string, string>>,
+): BodyResponse<ValueOrUri extends string ? Value : ValueOrUri>;
+function sendCreated(
+  context: Context,
+  valueOrUri: unknown,
+  value: unknown,
+  headers?: Readonly<Record<string, string>>,
+): BodyResponse {
+  if (typeof valueOrUri === 'string') {
+    return send(context, value, 201, { Location: valueOrUri, ...headers });
+  }
+  return send(context, valueOrUri, 201, headers);
 }
 
 export function createOutput(contextFn: () => Context) {
@@ -31,27 +82,18 @@ export function createOutput(contextFn: () => Context) {
       const context = contextFn();
       return context.body(null, 204, {});
     },
-    ok(
-      value: Data | undefined | null,
+    ok<Value>(
+      value: Value,
       headers?: Record<string, string>,
-    ): BodyResponse {
+    ): BodyResponse<Value> {
       return send(contextFn(), value, 200, headers);
     },
-    created(
-      valueOrUri: string | Data,
-      value: Data | undefined | null,
+    created<ValueOrUri, Value>(
+      valueOrUri: ValueOrUri,
+      value: Value,
       headers?: Record<string, string>,
-    ): BodyResponse {
-      if (typeof valueOrUri === 'string') {
-        // If no content is provided, we send null
-        return send(contextFn(), value, 201, {
-          Location: valueOrUri,
-          ...(headers || {}),
-        });
-      } else {
-        // valueOrUri is the data
-        return send(contextFn(), valueOrUri, 201, headers);
-      }
+    ): BodyResponse<ValueOrUri extends string ? Value : ValueOrUri> {
+      return sendCreated(contextFn(), valueOrUri, value, headers);
     },
     redirect(
       uri: string | URL,
@@ -72,64 +114,64 @@ export function createOutput(contextFn: () => Context) {
         'Content-Length': buffer.length.toString(),
       });
     },
-    badRequest(
-      value: Data | undefined | null,
+    badRequest<Value>(
+      value: Value,
       headers?: Record<string, string>,
-    ): BodyResponse {
+    ): BodyResponse<Value> {
       return send(contextFn(), value, 400, headers);
     },
-    unauthorized(
-      value: Data | undefined | null,
+    unauthorized<Value>(
+      value: Value,
       headers?: Record<string, string>,
-    ): BodyResponse {
+    ): BodyResponse<Value> {
       return send(contextFn(), value, 401, headers);
     },
-    forbidden(
-      value: Data | undefined | null,
+    forbidden<Value>(
+      value: Value,
       headers?: Record<string, string>,
-    ): BodyResponse {
+    ): BodyResponse<Value> {
       return send(contextFn(), value, 403, headers);
     },
-    notFound(
-      value: Data | undefined | null,
+    notFound<Value>(
+      value: Value,
       headers?: Record<string, string>,
-    ): BodyResponse {
+    ): BodyResponse<Value> {
       return send(contextFn(), value, 404, headers);
     },
-    notImplemented(
-      value: Data | undefined | null,
+    notImplemented<Value>(
+      value: Value,
       headers?: Record<string, string>,
-    ): BodyResponse {
+    ): BodyResponse<Value> {
       return send(contextFn(), value, 501, headers);
     },
-    accepted(
-      value: Data | undefined | null,
+    accepted<Value>(
+      value: Value,
       headers?: Record<string, string>,
-    ): BodyResponse {
+    ): BodyResponse<Value> {
       return send(contextFn(), value, 202, headers);
     },
-    conflict(
-      value: Data | undefined | null,
+    conflict<Value>(
+      value: Value,
       headers?: Record<string, string>,
-    ): BodyResponse {
+    ): BodyResponse<Value> {
       return send(contextFn(), value, 409, headers);
     },
-    unprocessableEntity(
-      value: Data | undefined | null,
+    unprocessableEntity<Value>(
+      value: Value,
       headers?: Record<string, string>,
-    ): BodyResponse {
+    ): BodyResponse<Value> {
       return send(contextFn(), value, 422, headers);
     },
-    internalServerError(
-      value: Data | undefined | null,
+    internalServerError<Value>(
+      value: Value,
       headers?: Record<string, string>,
-    ): BodyResponse {
+    ): BodyResponse<Value> {
       return send(contextFn(), value, 500, headers);
     },
-    serviceUnavailable(
-      value: Data | undefined | null,
+    serviceUnavailable<Value>(
+      value: Value,
       headers?: Record<string, string>,
-    ): BodyResponse {
+    ): BodyResponse<Value> {
       return send(contextFn(), value, 503, headers);
     },
   };

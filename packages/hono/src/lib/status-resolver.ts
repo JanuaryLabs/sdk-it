@@ -46,6 +46,10 @@ export class StatusResolver {
     this.#binding = binding;
   }
 
+  get #thrownAt(): string {
+    return nodeLocation(this.#binding.site.thrown) ?? 'unknown';
+  }
+
   resolve(status: Expression): string {
     const value = this.#valueOf(status);
     const literal = value && literalOf(value);
@@ -53,7 +57,7 @@ export class StatusResolver {
       return String(literal);
     }
     throw new Error(
-      `app.onError at ${nodeLocation(this.#handler)} sends the error thrown at ${nodeLocation(this.#binding.site.thrown)} with the status ${status.getText()}, whose type is ${this.#text(value)}, not one number literal, so its response cannot be documented. ${this.#fix(status)}`,
+      `app.onError at ${nodeLocation(this.#handler) ?? 'unknown'} sends the error thrown at ${this.#thrownAt} with the status ${status.getText()}, whose type is ${this.#text(value)}, not one number literal, so its response cannot be documented. ${this.#fix(status)}`,
     );
   }
 
@@ -119,10 +123,10 @@ export class StatusResolver {
     const name = this.#binding.memberRead(status);
     const member = name === undefined ? undefined : this.#binding.member(name);
     if (member?.kind === 'expression') {
-      return `Pass a number literal as the status where the error is constructed, at ${nodeLocation(this.#binding.site.thrown)}.`;
+      return `Pass a number literal as the status where the error is constructed, at ${this.#thrownAt}.`;
     }
     if (name !== undefined && !member) {
-      return `The error thrown at ${nodeLocation(this.#binding.site.thrown)} gives ${name} no value the analysis reads, so ${status.getText()} is only its declared type. Give the error a number literal ${name} where it is defined or thrown.`;
+      return `The error thrown at ${this.#thrownAt} gives ${name} no value the analysis reads, so ${status.getText()} is only its declared type. Give the error a number literal ${name} where it is defined or thrown.`;
     }
     if (!isElementAccessExpression(status)) {
       return 'Send a number literal, or a value whose type is one number literal.';

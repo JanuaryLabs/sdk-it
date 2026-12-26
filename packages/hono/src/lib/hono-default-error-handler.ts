@@ -67,7 +67,7 @@ function constructedRes(site: ThrowSite, res: ThrownMember, checker: Checker) {
   if (construction) {
     return construction;
   }
-  const at = nodeLocation(site.thrown);
+  const at = nodeLocation(site.thrown) ?? 'unknown';
   const given =
     res.kind === 'expression' ? res.expression.getText() : 'its res';
   throw new Error(
@@ -88,7 +88,7 @@ function status(site: ThrowSite, checker: Checker): string {
   if (typeof literal === 'number') {
     return String(literal);
   }
-  const at = nodeLocation(site.thrown);
+  const at = nodeLocation(site.thrown) ?? 'unknown';
   if (member?.kind !== 'expression') {
     throw new Error(
       `Hono's default error handler sends the HTTPException thrown at ${at} at its status, and the analysis reads no status the throw gives it. Give the error a number literal status where it is defined or thrown.`,

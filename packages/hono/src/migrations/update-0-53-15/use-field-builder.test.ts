@@ -6,20 +6,44 @@ import { findPackageJSON } from 'node:module';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import z from 'zod';
+
+const packageManifest = z.object({
+  'nx-migrations': z.object({ migrations: z.string() }),
+});
+
+const migrationsFile = z.object({
+  generators: z.object({
+    'use-field-builder': z.object({
+      version: z.string(),
+      implementation: z.string(),
+    }),
+  }),
+});
+
+const migrationModule = z.object({
+  default: z.custom<Migration>((value) => typeof value === 'function'),
+});
 
 /** The migration as `nx migrate` finds it: the package's nx-migrations, then its migrations.json entry. */
 async function useFieldBuilder(): Promise<Migration> {
   const manifestPath = findPackageJSON('@sdk-it/hono', import.meta.url);
-  assert.ok(manifestPath, '@sdk-it/hono resolves from this test');
+  if (manifestPath === undefined) {
+    throw new Error('@sdk-it/hono does not resolve from this test');
+  }
   const root = dirname(manifestPath);
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  const migrations = JSON.parse(
-    readFileSync(join(root, manifest['nx-migrations'].migrations), 'utf8'),
+  const manifest = packageManifest.parse(
+    JSON.parse(readFileSync(manifestPath, 'utf8')),
   );
-  const entry = migrations.generators['use-field-builder'];
+  const { generators } = migrationsFile.parse(
+    JSON.parse(
+      readFileSync(join(root, manifest['nx-migrations'].migrations), 'utf8'),
+    ),
+  );
+  const entry = generators['use-field-builder'];
   assert.equal(entry.version, '0.53.15');
-  const module = await import(
-    pathToFileURL(join(root, entry.implementation)).href
+  const module = migrationModule.parse(
+    await import(pathToFileURL(join(root, entry.implementation)).href),
   );
   return module.default;
 }
@@ -356,7 +380,9 @@ app.post(
   });
   await migrate(first);
   const migrated = first.read(path, 'utf8');
-  assert.ok(migrated);
+  if (migrated === null || migrated === '') {
+    throw new Error(`the first run leaves no text in ${path}`);
+  }
   const second = workspace({ [path]: migrated });
   const before = second.listChanges().length;
 

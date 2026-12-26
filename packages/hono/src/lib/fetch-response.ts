@@ -40,11 +40,10 @@ import type { ThrownBinding } from '@sdk-it/core/thrown.js';
 
 import { getConstantValue } from './constant-value.ts';
 
+/** The media type of a Content-Type header, or undefined when it names none. */
 function normalizeContentType(value: string | undefined) {
-  if (!value) {
-    return undefined;
-  }
-  return value.split(';')[0]?.trim();
+  const mediaType = value?.split(';')[0]?.trim();
+  return mediaType === '' ? undefined : mediaType;
 }
 
 function resolveHeadersObject(
@@ -131,7 +130,7 @@ function getHeaderValue(
       continue;
     }
     const key = propertyKey(prop.name, checker);
-    if (!key || key.toLowerCase() !== headerName.toLowerCase()) {
+    if (key?.toLowerCase() !== headerName.toLowerCase()) {
       continue;
     }
     const value = getConstantValue(checker, prop.initializer);
@@ -157,13 +156,10 @@ export function inferContentType(
   if (!body) {
     return 'empty';
   }
-  const headerContentType = normalizeContentType(
-    getHeaderValue(headers, 'Content-Type', checker),
+  return (
+    normalizeContentType(getHeaderValue(headers, 'Content-Type', checker)) ??
+    defaultContentType
   );
-  if (headerContentType) {
-    return headerContentType;
-  }
-  return defaultContentType;
 }
 
 export function getHeaderKeys(
