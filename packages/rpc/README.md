@@ -71,7 +71,8 @@ const users = new ToolLoopAgent({ model: 'openai/gpt-5', ...agents.users });
 
 The `id` is the tag's `x-name`, else its `summary`, else its `name`. The
 `instructions` are the tag's `x-instructions`, else its `description`. An agent
-whose tag has neither has no `instructions`.
+whose tag has neither has no `instructions`. An `x-name` or `x-instructions`
+that is not text is passed over, as if it were not there.
 
 With `useTools: 'defined'`, only operations carrying SDK-IT's `x-tool`
 metadata are exposed.
