@@ -1,27 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import { type AnalyzedDocument, analyzedDocument } from '@sdk-it/testing';
 
-/** Analyzes `route.ts`, beside `files`, with the Hono analyzer and returns its paths as consumers write them to openapi.json. */
-async function documentedPaths(
+/** Analyzes `route.ts`, beside `files`, with the Hono analyzer. */
+function documented(
   route: string,
   files: Record<string, string> = {},
-) {
-  await using workspace = await analysisWorkspace('hono-app-identity-', {
-    'route.ts': route,
-    ...files,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
-  const { paths } = await analyze(project, { responseAnalyzer });
-  return JSON.parse(JSON.stringify(paths));
+): Promise<AnalyzedDocument> {
+  return analyzedDocument({ 'route.ts': route, ...files }, (project) =>
+    analyze(project, { responseAnalyzer }),
+  );
 }
 
 test("an app built only from a Hono subclass that a package ships as declarations, such as @hono/zod-openapi's OpenAPIHono, documents its routes", async () => {
-  const paths = await documentedPaths(
+  const document = await documented(
     `import { OpenAPIHono } from 'zod-openapi-like';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new OpenAPIHono();
@@ -37,7 +32,7 @@ export declare class OpenAPIHono extends Hono {}
     },
   );
 
-  assert.deepStrictEqual(paths['/models']?.get?.responses?.['200']?.content, {
+  assert.deepStrictEqual(document.response('GET /models', 200).content, {
     'application/json': {
       schema: {
         type: 'object',
@@ -50,25 +45,25 @@ export declare class OpenAPIHono extends Hono {}
 });
 
 test("an app built from hono/tiny's Hono documents its routes", async () => {
-  const paths = await documentedPaths(`import { Hono } from 'hono/tiny';
+  const document = await documented(`import { Hono } from 'hono/tiny';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.post('/runs', validate(() => ({})), () => new Response(null, { status: 201 }));
 `);
 
-  assert.deepStrictEqual(paths['/runs']?.post?.responses?.['201'], {
+  assert.deepStrictEqual(document.response('POST /runs', 201), {
     description: 'Response for 201',
   });
 });
 
 test("an app built from hono/quick's Hono documents its routes", async () => {
-  const paths = await documentedPaths(`import { Hono } from 'hono/quick';
+  const document = await documented(`import { Hono } from 'hono/quick';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.delete('/runs/:id', validate(() => ({})), () => new Response(null, { status: 204 }));
 `);
 
-  assert.deepStrictEqual(paths['/runs/{id}']?.delete?.responses?.['204'], {
+  assert.deepStrictEqual(document.response('DELETE /runs/{id}', 204), {
     description: 'Response for 204',
   });
 });

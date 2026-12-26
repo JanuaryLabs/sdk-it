@@ -1,23 +1,19 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 
-import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import { type AnalyzedDocument, analyzedDocument } from '@sdk-it/testing';
 
-/** Analyzes `route.ts` and returns the document as consumers write it to openapi.json. */
-async function documented(route: string) {
-  await using workspace = await analysisWorkspace('not-found-responses-', {
-    'route.ts': route,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
-  const { paths, components } = await analyze(project, { responseAnalyzer });
-  return JSON.parse(JSON.stringify({ paths, components }));
+/** Analyzes `route.ts` with the Hono analyzer. */
+function documented(route: string): Promise<AnalyzedDocument> {
+  return analyzedDocument({ 'route.ts': route }, (project) =>
+    analyze(project, { responseAnalyzer }),
+  );
 }
 
 test("a route that returns c.notFound() documents the app's notFound response as its 404", async () => {
-  const { paths } = await documented(`import { Hono } from 'hono';
+  const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 declare function findMonitor(id: string): Promise<{ id: string } | undefined>;
@@ -32,17 +28,19 @@ app.notFound((c) =>
 );
 `);
 
-  const responses = paths['/monitors/{id}'].get.responses;
-  assert.equal(responses['200'] !== undefined, true);
+  assert.ok(document.statuses('GET /monitors/{id}').includes('200'));
   assert.deepStrictEqual(
-    responses['404'].content['application/json'].schema.properties.error
-      .properties.code,
+    document.property(
+      document.body('GET /monitors/{id}', 404),
+      'error',
+      'code',
+    ),
     { type: 'string', enum: ['not_found'] },
   );
 });
 
 test("a route that returns c.notFound() in an app with no notFound handler documents Hono's default 404 text", async () => {
-  const { paths } = await documented(`import { Hono } from 'hono';
+  const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 declare function findMonitor(id: string): Promise<{ id: string } | undefined>;
@@ -54,21 +52,26 @@ app.get('/monitors/:id', validate(() => ({})), async (c) => {
 });
 `);
 
-  const responses = paths['/monitors/{id}'].get.responses;
-  assert.deepStrictEqual(Object.keys(responses['404'].content), ['text/plain']);
-  assert.equal(
-    Object.values(responses).some(
-      (response: any) =>
-        response.description === 'Response for 200' &&
-        response.content === undefined,
-    ),
-    false,
+  const endpoint = 'GET /monitors/{id}';
+  assert.deepStrictEqual(
+    Object.keys(document.response(endpoint, 404).content ?? {}),
+    ['text/plain'],
+  );
+  assert.deepStrictEqual(
+    document
+      .statuses(endpoint)
+      .map((status) => document.response(endpoint, Number(status)))
+      .filter(
+        ({ description, content }) =>
+          description === 'Response for 200' && content === undefined,
+      ),
+    [],
     'c.notFound() is not an empty 200',
   );
 });
 
 test('a route that never returns c.notFound() documents no 404, even when the app has a notFound handler', async () => {
-  const { paths } = await documented(`import { Hono } from 'hono';
+  const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 /** @openapi getHealth */
@@ -78,5 +81,5 @@ app.notFound((c) =>
 );
 `);
 
-  assert.equal(paths['/health'].get.responses['404'], undefined);
+  assert.equal(document.statuses('GET /health').includes('404'), false);
 });

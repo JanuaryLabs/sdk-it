@@ -1,26 +1,29 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 
+import { valueAtPointer } from '@sdk-it/core/json-pointer.js';
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import { AnalyzedDocument, analysisWorkspace } from '@sdk-it/testing';
 
-/** Analyzes `route.ts` and returns its operations, keyed `<METHOD> <path>`, as consumers write them to openapi.json. */
-async function operations(route: string) {
+/** The paths and components of `route.ts`, as plain objects that two analyses can be compared by. */
+async function analyzeRoute(route: string) {
   await using workspace = await analysisWorkspace('route-identity-', {
     'route.ts': route,
   });
   using project = openAnalysisProject(workspace.tsconfig);
-  const { paths } = await analyze(project, { responseAnalyzer });
-  const document: Record<
-    string,
-    Record<string, { operationId: string }>
-  > = JSON.parse(JSON.stringify(paths));
-  return Object.entries(document).flatMap(([path, item]) =>
-    Object.entries(item).map(
-      ([method, operation]) =>
-        `${method.toUpperCase()} ${path} ${operation.operationId}`,
+  const { paths, components } = await analyze(project, { responseAnalyzer });
+  return { paths, components };
+}
+
+/** The operations of `route.ts`, each as `<METHOD> <path> <operationId>`. */
+async function operations(route: string) {
+  const { paths } = await analyzeRoute(route);
+  return Object.entries(paths).flatMap(([path, item]) =>
+    Object.keys(item).map(
+      (method) =>
+        `${method.toUpperCase()} ${path} ${String(valueAtPointer(item, [method, 'operationId']))}`,
     ),
   );
 }
@@ -102,16 +105,6 @@ app.get(\`\${prefix}/health\`, validate(() => ({})), (c) => c.json({ ok: true })
   );
 });
 
-/** Analyzes `route.ts` and returns its paths and components as consumers write them to openapi.json. */
-async function documentOf(route: string) {
-  await using workspace = await analysisWorkspace('route-identity-', {
-    'route.ts': route,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
-  const { paths, components } = await analyze(project, { responseAnalyzer });
-  return JSON.parse(JSON.stringify({ paths, components }));
-}
-
 const validateErrors = {
   '400': {
     description: 'Response for 400',
@@ -139,13 +132,14 @@ export const app = new Hono();
 app.get('/health', ${name}(() => ({})), (c) => c.json({ ok: true }));
 `;
 
-  const aliased = await documentOf(route('check'));
-  const direct = await documentOf(route('validate'));
+  const aliased = await analyzeRoute(route('check'));
+  const direct = await analyzeRoute(route('validate'));
 
+  const document = new AnalyzedDocument(aliased);
   assert.deepStrictEqual(
     {
-      '400': aliased.paths['/health'].get.responses['400'],
-      '415': aliased.paths['/health'].get.responses['415'],
+      '400': document.response('GET /health', 400),
+      '415': document.response('GET /health', 415),
     },
     validateErrors,
   );
@@ -160,13 +154,14 @@ export const app = new Hono();
 app.get('/health', ${name}(() => ({})), (c) => c.json({ ok: true }));
 `;
 
-  const viaOpenapi = await documentOf(route('openapi'));
-  const direct = await documentOf(route('validate'));
+  const viaOpenapi = await analyzeRoute(route('openapi'));
+  const direct = await analyzeRoute(route('validate'));
 
+  const document = new AnalyzedDocument(viaOpenapi);
   assert.deepStrictEqual(
     {
-      '400': viaOpenapi.paths['/health'].get.responses['400'],
-      '415': viaOpenapi.paths['/health'].get.responses['415'],
+      '400': document.response('GET /health', 400),
+      '415': document.response('GET /health', 415),
     },
     validateErrors,
   );

@@ -9,23 +9,18 @@ import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
 import {
-  analysisWorkspace,
+  AnalyzedDocument,
+  type Endpoint,
+  analyzedDocument,
   tscPath,
   workspaceDirectory,
 } from '@sdk-it/testing';
 
-async function analyzeWorkspace(files: Record<string, string>) {
-  await using workspace = await analysisWorkspace(
-    'handler-responses-',
-    Object.fromEntries(
-      Object.entries(files).map(([file, content]) => [`src/${file}`, content]),
-    ),
-    { target: 'ES2022', strict: true },
+/** Analyzes `index.ts` with the Hono analyzer. */
+function documented(app: string): Promise<AnalyzedDocument> {
+  return analyzedDocument({ 'index.ts': app }, (project) =>
+    analyze(project, { responseAnalyzer }),
   );
-  using project = openAnalysisProject(workspace.tsconfig);
-  const { paths } = await analyze(project, { responseAnalyzer });
-  // Assert the document as consumers write it to openapi.json.
-  return JSON.parse(JSON.stringify(paths));
 }
 
 /**
@@ -64,8 +59,7 @@ declare function flag(): boolean;
 
 describe('analyze() merges the responses a handler returns for one status', () => {
   test('two different octet-stream bodies for one status document one binary body', async () => {
-    const paths = await analyzeWorkspace({
-      'index.ts': `${routing}
+    const document = await documented(`${routing}
 app.get('/files', validate(() => ({})), (c: Ctx) => {
   if (flag()) {
     return c.body('plain text', 200);
@@ -73,10 +67,9 @@ app.get('/files', validate(() => ({})), (c: Ctx) => {
   return c.body(new Uint8Array([1]), 200);
 });
 export {};
-`,
-    });
+`);
 
-    assert.deepStrictEqual(paths['/files'].get.responses['200'].content, {
+    assert.deepStrictEqual(document.response('GET /files', 200).content, {
       'application/octet-stream': {
         schema: { type: 'string', format: 'binary' },
       },
@@ -84,8 +77,7 @@ export {};
   });
 
   test('two different JSON bodies for one status document both as oneOf', async () => {
-    const paths = await analyzeWorkspace({
-      'index.ts': `${routing}
+    const document = await documented(`${routing}
 app.get('/items', validate(() => ({})), (c: Ctx) => {
   if (flag()) {
     return c.json({ kind: 'single' as const, id: 1 }, 200);
@@ -93,23 +85,18 @@ app.get('/items', validate(() => ({})), (c: Ctx) => {
   return c.json({ kind: 'list' as const, ids: [1, 2] }, 200);
 });
 export {};
-`,
-    });
+`);
 
-    const schema =
-      paths['/items'].get.responses['200'].content['application/json'].schema;
     assert.deepStrictEqual(
-      schema.oneOf.map(
-        (branch: { properties: { kind: { enum: string[] } } }) =>
-          branch.properties.kind.enum,
-      ),
+      document
+        .members(document.body('GET /items', 200), 'oneOf')
+        .map((branch) => document.literals(document.property(branch, 'kind'))),
       [['single'], ['list']],
     );
   });
 
   test('two equal JSON bodies for one status document one schema', async () => {
-    const paths = await analyzeWorkspace({
-      'index.ts': `${routing}
+    const document = await documented(`${routing}
 app.get('/items', validate(() => ({})), (c: Ctx) => {
   if (flag()) {
     return c.json({ id: 1 }, 200);
@@ -117,18 +104,15 @@ app.get('/items', validate(() => ({})), (c: Ctx) => {
   return c.json({ id: 1 }, 200);
 });
 export {};
-`,
-    });
+`);
 
-    const schema =
-      paths['/items'].get.responses['200'].content['application/json'].schema;
-    assert.strictEqual(schema.oneOf, undefined);
-    assert.deepStrictEqual(Object.keys(schema.properties), ['id']);
+    const schema = document.body('GET /items', 200);
+    assert.strictEqual(document.inline(schema).oneOf, undefined);
+    assert.deepStrictEqual(document.propertyNames(schema), ['id']);
   });
 
   test('two branches that return no body document one 204 without content', async () => {
-    const paths = await analyzeWorkspace({
-      'index.ts': `${routing}
+    const document = await documented(`${routing}
 app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
   if (flag()) {
     return c.body(null, 204);
@@ -136,17 +120,15 @@ app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
   return c.body(null, 204);
 });
 export {};
-`,
-    });
+`);
 
-    assert.deepStrictEqual(paths['/runs/{id}'].delete.responses['204'], {
+    assert.deepStrictEqual(document.response('DELETE /runs/{id}', 204), {
       description: 'Response for 204',
     });
   });
 
   test('a body returned after a no-body branch for the same status is documented', async () => {
-    const paths = await analyzeWorkspace({
-      'index.ts': `${routing}
+    const document = await documented(`${routing}
 app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
   if (flag()) {
     return c.body(null, 204);
@@ -154,11 +136,10 @@ app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
   return c.body('gone', 204);
 });
 export {};
-`,
-    });
+`);
 
     assert.deepStrictEqual(
-      paths['/runs/{id}'].delete.responses['204'].content,
+      document.response('DELETE /runs/{id}', 204).content,
       {
         'application/octet-stream': {
           schema: { type: 'string', format: 'binary' },
@@ -168,8 +149,7 @@ export {};
   });
 
   test('a delete that calls a store for its side effects documents one 204 without content', async () => {
-    const paths = await analyzeWorkspace({
-      'index.ts': `${routing}
+    const document = await documented(`${routing}
 declare function lookup(id: string): { id: string } | undefined;
 declare function remove(id: string): boolean;
 const store = {
@@ -186,24 +166,28 @@ app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
   return c.body(null, 204);
 });
 export {};
-`,
-    });
+`);
 
-    assert.deepStrictEqual(paths['/runs/{id}'].delete.responses, {
+    assert.deepStrictEqual(document.operation('DELETE /runs/{id}').responses, {
       ...validated,
       '204': { description: 'Response for 204' },
     });
   });
 });
 
-function contentTypes(responses: Record<string, { content?: object }>) {
+/** The media types that each status of the endpoint documents. */
+function contentTypes(document: AnalyzedDocument, endpoint: Endpoint) {
   return Object.fromEntries(
-    Object.entries(responses).map(([status, response]) => [
-      status,
-      Object.keys(response.content ?? {}),
-    ]),
+    document
+      .statuses(endpoint)
+      .map((status) => [
+        status,
+        Object.keys(document.response(endpoint, Number(status)).content ?? {}),
+      ]),
   );
 }
+
+const validatedTypes = { '400': ['text/plain'], '415': ['text/plain'] };
 
 describe('analyze() documents a null raw body as no body', () => {
   // c.body() documented no body before the fix too: it is the reference form.
@@ -215,50 +199,47 @@ describe('analyze() documents a null raw body as no body', () => {
   ];
   void test.each(forms, ({ call, status }) =>
     test(`return ${call} documents ${status} without content`, async () => {
-      const paths = await analyzeWorkspace({
-        'index.ts': `${routing}
+      const document = await documented(`${routing}
 app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
   return ${call};
 });
 export {};
-`,
-      });
+`);
 
-      assert.deepStrictEqual(paths['/runs/{id}'].delete.responses, {
-        ...validated,
-        [status]: { description: `Response for ${status}` },
-      });
+      assert.deepStrictEqual(
+        document.operation('DELETE /runs/{id}').responses,
+        {
+          ...validated,
+          [status]: { description: `Response for ${status}` },
+        },
+      );
     }),
   );
 
   test('return new Response(null, { status: 204 }) documents 204 without content', async () => {
-    const paths = await analyzeWorkspace({
-      'index.ts': `${routing}
+    const document = await documented(`${routing}
 app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
   return new Response(null, { status: 204 });
 });
 export {};
-`,
-    });
+`);
 
-    assert.deepStrictEqual(paths['/runs/{id}'].delete.responses, {
+    assert.deepStrictEqual(document.operation('DELETE /runs/{id}').responses, {
       ...validated,
       '204': { description: 'Response for 204' },
     });
   });
 
   test('return c.json(null) still documents a JSON body', async () => {
-    const paths = await analyzeWorkspace({
-      'index.ts': `${routing}
+    const document = await documented(`${routing}
 app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
   return c.json(null);
 });
 export {};
-`,
-    });
+`);
 
-    assert.deepStrictEqual(contentTypes(paths['/runs/{id}'].delete.responses), {
-      ...contentTypes(validated),
+    assert.deepStrictEqual(contentTypes(document, 'DELETE /runs/{id}'), {
+      ...validatedTypes,
       '200': ['application/json'],
     });
   });
@@ -289,18 +270,16 @@ describe('analyze() ignores what a discarded helper call returns', () => {
   ];
   void test.each(positions, ({ position, body }) =>
     test(`a helper called as ${position} adds no text/plain response`, async () => {
-      const paths = await analyzeWorkspace({
-        'index.ts': `${routing}${helpers}
+      const document = await documented(`${routing}${helpers}
 app.post('/sql-agent', validate(() => ({})), (c: Ctx) => {
   ${body}
   return c.json({ output: 'select 1' });
 });
 export {};
-`,
-      });
+`);
 
-      assert.deepStrictEqual(contentTypes(paths['/sql-agent'].post.responses), {
-        ...contentTypes(validated),
+      assert.deepStrictEqual(contentTypes(document, 'POST /sql-agent'), {
+        ...validatedTypes,
         '200': ['application/json'],
       });
     }),
@@ -318,27 +297,24 @@ export {};
   ];
   void test.each(nested, ({ helper, code }) =>
     test(`a discarded helper that ${helper} adds no text/plain response`, async () => {
-      const paths = await analyzeWorkspace({
-        'index.ts': `${routing}${helpers}
+      const document = await documented(`${routing}${helpers}
 ${code}
 app.post('/sql-agent', validate(() => ({})), (c: Ctx) => {
   prepare();
   return c.json({ output: 'select 1' });
 });
 export {};
-`,
-      });
+`);
 
-      assert.deepStrictEqual(contentTypes(paths['/sql-agent'].post.responses), {
-        ...contentTypes(validated),
+      assert.deepStrictEqual(contentTypes(document, 'POST /sql-agent'), {
+        ...validatedTypes,
         '200': ['application/json'],
       });
     }),
   );
 
   test('a throw two discarded helpers deep is documented', async () => {
-    const paths = await analyzeWorkspace({
-      'index.ts': `${routing}${helpers}
+    const document = await documented(`${routing}${helpers}
 class RunNotFound extends Error {}
 function ensure(found: boolean) {
   if (!found) {
@@ -355,16 +331,15 @@ app.post('/sql-agent', validate(() => ({})), (c: Ctx) => {
   return c.json({ output: 'select 1' });
 });
 export {};
-`,
-    });
+`);
 
-    assert.deepStrictEqual(contentTypes(paths['/sql-agent'].post.responses), {
-      ...contentTypes(validated),
+    assert.deepStrictEqual(contentTypes(document, 'POST /sql-agent'), {
+      ...validatedTypes,
       '200': ['application/json'],
       '500': ['text/plain'],
     });
     assert.deepStrictEqual(
-      paths['/sql-agent'].post.responses['500'].content['text/plain'].schema,
+      document.body('POST /sql-agent', 500, 'text/plain'),
       { type: 'string', enum: ['Internal Server Error'] },
       "the RunNotFound two helpers deep is Hono's default 500 text",
     );
@@ -384,56 +359,49 @@ describe('analyze() documents what a returned helper call returns', () => {
   ];
   void test.each(forms, (form) =>
     test(`${form} documents the helper's text/plain response`, async () => {
-      const paths = await analyzeWorkspace({
-        'index.ts': `${routing}${helpers}
+      const document = await documented(`${routing}${helpers}
 app.post('/summary', validate(() => ({})), async (c: Ctx) => {
   ${form}
 });
 export {};
-`,
-      });
+`);
 
-      assert.deepStrictEqual(contentTypes(paths['/summary'].post.responses), {
-        ...contentTypes(validated),
+      assert.deepStrictEqual(contentTypes(document, 'POST /summary'), {
+        ...validatedTypes,
         '200': ['text/plain'],
       });
     }),
   );
 
   test('a helper first called for its side effects and then returned documents its text/plain response', async () => {
-    const paths = await analyzeWorkspace({
-      'index.ts': `${routing}${helpers}
+    const document = await documented(`${routing}${helpers}
 app.post('/summary', validate(() => ({})), (c: Ctx) => {
   summarize('warm up');
   return summarize('x');
 });
 export {};
-`,
-    });
+`);
 
-    assert.deepStrictEqual(contentTypes(paths['/summary'].post.responses), {
-      ...contentTypes(validated),
+    assert.deepStrictEqual(contentTypes(document, 'POST /summary'), {
+      ...validatedTypes,
       '200': ['text/plain'],
     });
   });
 
   test("a concise handler body documents the helper's text/plain response", async () => {
-    const paths = await analyzeWorkspace({
-      'index.ts': `${routing}${helpers}
+    const document = await documented(`${routing}${helpers}
 app.post('/summary', validate(() => ({})), (c: Ctx) => summarize('x'));
 export {};
-`,
-    });
+`);
 
-    assert.deepStrictEqual(contentTypes(paths['/summary'].post.responses), {
-      ...contentTypes(validated),
+    assert.deepStrictEqual(contentTypes(document, 'POST /summary'), {
+      ...validatedTypes,
       '200': ['text/plain'],
     });
   });
 
   test('a return inside a nested callback adds no text/plain response', async () => {
-    const paths = await analyzeWorkspace({
-      'index.ts': `${routing}${helpers}
+    const document = await documented(`${routing}${helpers}
 app.post('/sql-agent', validate(() => ({})), (c: Ctx) => {
   [1].map(() => {
     return summarize('x');
@@ -441,11 +409,10 @@ app.post('/sql-agent', validate(() => ({})), (c: Ctx) => {
   return c.json({ output: 'select 1' });
 });
 export {};
-`,
-    });
+`);
 
-    assert.deepStrictEqual(contentTypes(paths['/sql-agent'].post.responses), {
-      ...contentTypes(validated),
+    assert.deepStrictEqual(contentTypes(document, 'POST /sql-agent'), {
+      ...validatedTypes,
       '200': ['application/json'],
     });
   });
@@ -523,8 +490,7 @@ async function analyzeWithReference(
     await symlink(dir.path, root, 'dir');
   }
   using project = openAnalysisProject(join(root, 'tsconfig.json'));
-  const { paths } = await analyze(project, { responseAnalyzer });
-  return JSON.parse(JSON.stringify(paths));
+  return new AnalyzedDocument(await analyze(project, { responseAnalyzer }));
 }
 
 describe('analyze() reads the source of a referenced workspace package', () => {
@@ -551,7 +517,7 @@ export async function toSql(input: string) {
 `;
 
   test('a package helper the handler awaits for a value adds no text/plain response', async (t) => {
-    const paths = await analyzeWithReference(
+    const document = await analyzeWithReference(
       t.signal,
       `${routing}
 import { toSql } from '@ws/runs';
@@ -563,14 +529,14 @@ app.post('/sql-agent', validate(() => ({})), async (c: Ctx) => {
       library,
     );
 
-    assert.deepStrictEqual(contentTypes(paths['/sql-agent'].post.responses), {
-      ...contentTypes(validated),
+    assert.deepStrictEqual(contentTypes(document, 'POST /sql-agent'), {
+      ...validatedTypes,
       '200': ['application/json'],
     });
   });
 
   test('a throw in a package helper is documented when the workspace is opened through a symlink', async (t) => {
-    const paths = await analyzeWithReference(
+    const document = await analyzeWithReference(
       t.signal,
       `${routing}
 import { ensureRun } from '@ws/runs';
@@ -583,15 +549,15 @@ app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
       'symlink',
     );
 
-    assert.deepStrictEqual(contentTypes(paths['/runs/{id}'].delete.responses), {
-      ...contentTypes(validated),
+    assert.deepStrictEqual(contentTypes(document, 'DELETE /runs/{id}'), {
+      ...validatedTypes,
       '200': ['application/json'],
       '500': ['text/plain'],
     });
   });
 
   test('a throw in a package helper the handler calls is documented', async (t) => {
-    const paths = await analyzeWithReference(
+    const document = await analyzeWithReference(
       t.signal,
       `${routing}
 import { ensureRun } from '@ws/runs';
@@ -603,15 +569,15 @@ app.delete('/runs/:id', validate(() => ({})), (c: Ctx) => {
       library,
     );
 
-    assert.deepStrictEqual(contentTypes(paths['/runs/{id}'].delete.responses), {
-      ...contentTypes(validated),
+    assert.deepStrictEqual(contentTypes(document, 'DELETE /runs/{id}'), {
+      ...validatedTypes,
       '200': ['application/json'],
       '500': ['text/plain'],
     });
   });
 
   test('a returned package helper call documents its text/plain response', async (t) => {
-    const paths = await analyzeWithReference(
+    const document = await analyzeWithReference(
       t.signal,
       `${routing}
 import { summarizeRun } from '@ws/runs';
@@ -622,9 +588,9 @@ app.post('/runs/:id/summary', validate(() => ({})), async (c: Ctx) => {
       library,
     );
 
-    assert.deepStrictEqual(
-      contentTypes(paths['/runs/{id}/summary'].post.responses),
-      { ...contentTypes(validated), '200': ['text/plain'] },
-    );
+    assert.deepStrictEqual(contentTypes(document, 'POST /runs/{id}/summary'), {
+      ...validatedTypes,
+      '200': ['text/plain'],
+    });
   });
 });
