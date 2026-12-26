@@ -198,6 +198,7 @@ export default [
       'packages/core/src/lib/utils.ts',
       'packages/spec/src/lib/is-primitive-schema.ts',
       'packages/spec/src/lib/is.ts',
+      'packages/spec/src/lib/json.ts',
     ],
     plugins: { 'modern-node': modernNode },
     extends: ['modern-node/recommended'],
