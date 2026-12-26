@@ -1,6 +1,6 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 
@@ -111,13 +111,7 @@ if (response.record != null) consume(response.record);
 void [omitted, present, withNote, absent, nullValue, missingRequired, undefinedRequired, missingId, wrongId];
 `,
       );
-      const configPath = join(workspace.path, 'tsconfig.json');
-      const config = JSON.parse(await readFile(configPath, 'utf8'));
-      config.compilerOptions.strict = true;
-      const { diagnostics } = typecheck({
-        tsconfig: config,
-        directory: workspace.path,
-      });
+      const { diagnostics } = typecheck(join(workspace.path, 'tsconfig.json'));
       assert.deepEqual(diagnostics, []);
     }),
 );

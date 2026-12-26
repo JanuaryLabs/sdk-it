@@ -118,13 +118,9 @@ void client.request('PUT /group-templates/{templateId}', { templateId: 't1', nam
 `,
   );
 
-  const { files, diagnostics } = typecheck({
-    tsconfig: {
-      extends: './tsconfig.json',
-      compilerOptions: { strict: true },
-    },
-    directory: workspace.path,
-  });
+  const { files, diagnostics } = typecheck(
+    join(workspace.path, 'tsconfig.json'),
+  );
 
   assert.ok(files.some((file) => file.endsWith('src/consumer.ts')));
   assert.deepEqual(diagnostics, []);

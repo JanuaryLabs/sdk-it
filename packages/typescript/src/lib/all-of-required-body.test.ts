@@ -1,6 +1,6 @@
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { OpenAPIObject, SchemaObject } from 'openapi3-ts/oas31';
 
@@ -100,11 +100,7 @@ import { createSources } from './index.ts';
 const client = createSources({ baseUrl: 'https://example.test' });
 ${consumer}`,
   );
-  const config = JSON.parse(
-    await readFile(join(workspace.path, 'tsconfig.json'), 'utf8'),
-  );
-  config.compilerOptions.strict = true;
-  return typecheck({ tsconfig: config, directory: workspace.path });
+  return typecheck(join(workspace.path, 'tsconfig.json'));
 };
 
 void test('allOf response items keep every required property', async () => {
