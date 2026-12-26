@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, typecheck } from '@sdk-it/testing';
+import {
+  analysisWorkspace,
+  analyzedDocument,
+  typecheck,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const route = `import { Hono } from 'hono';
@@ -24,37 +28,29 @@ app.post('/chat/:chatId/transcription', validate('multipart/form-data', (payload
 });
 `;
 
-function workspace() {
-  return analysisWorkspace('required-multipart-blob-', { 'route.ts': route });
-}
-
 describe('a required multipart Blob beside a path param', () => {
   test('stays in the multipart body schema required list', async () => {
-    await using dir = await workspace();
-    using project = openAnalysisProject(dir.tsconfig);
-    const { paths } = JSON.parse(
-      JSON.stringify(await analyze(project, { responseAnalyzer })),
+    const document = await analyzedDocument({ 'route.ts': route }, (project) =>
+      analyze(project, { responseAnalyzer }),
     );
 
-    const operation = paths['/chat/{chatId}/transcription'].post;
-    assert.deepStrictEqual(
-      operation.requestBody.content['multipart/form-data'].schema.required,
-      ['file'],
-    );
-    assert.deepStrictEqual(
-      operation.parameters.map(
-        (p: { in: string; name: string; required: boolean }) => [
-          p.in,
-          p.name,
-          p.required,
-        ],
-      ),
-      [['path', 'chatId', true]],
-    );
+    const endpoint = 'POST /chat/{chatId}/transcription';
+    const body = document.requestBody(endpoint, 'multipart/form-data');
+    assert.deepStrictEqual(document.inline(body).required, ['file']);
+    assert.deepStrictEqual(document.operation(endpoint).parameters, [
+      {
+        in: 'path',
+        name: 'chatId',
+        required: true,
+        schema: { type: 'string' },
+      },
+    ]);
   });
 
   test('generated client types file as required', async () => {
-    await using dir = await workspace();
+    await using dir = await analysisWorkspace('required-multipart-blob-', {
+      'route.ts': route,
+    });
     using project = openAnalysisProject(dir.tsconfig);
     const spec = await analyze(project, { responseAnalyzer });
     const output = join(dir.path, 'client');
@@ -74,9 +70,6 @@ describe('a required multipart Blob beside a path param', () => {
       },
     );
     const configPath = join(output, 'tsconfig.json');
-    const config = JSON.parse(await readFile(configPath, 'utf8'));
-    config.compilerOptions.strict = true;
-    await writeFile(configPath, JSON.stringify(config));
     const consumerPath = join(output, 'src', 'consumer.ts');
     await writeFile(
       consumerPath,

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, typecheck } from '@sdk-it/testing';
+import {
+  AnalyzedDocument,
+  analysisWorkspace,
+  typecheck,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 test('a response typed through z.infer documents the inferred shape, and the client types it the same way', async () => {
@@ -63,10 +67,8 @@ app.get('/messages', validate(() => ({})), (c) => {
   });
   using project = openAnalysisProject(workspace.tsconfig);
   const spec = await analyze(project, { responseAnalyzer });
-  const body: any =
-    spec.paths['/messages']?.get?.responses?.['200']?.content?.[
-      'application/json'
-    ]?.schema;
+  const document = new AnalyzedDocument(spec);
+  const body = document.body('GET /messages', 200);
   const output = join(workspace.path, 'client');
   await generate(
     {
@@ -83,10 +85,6 @@ app.get('/messages', validate(() => ({})), (c) => {
       mode: 'full',
     },
   );
-  const configPath = join(output, 'tsconfig.json');
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  config.compilerOptions.strict = true;
-  await writeFile(configPath, JSON.stringify(config));
   const consumerPath = join(output, 'src', 'consumer.ts');
   await writeFile(
     consumerPath,
@@ -107,13 +105,13 @@ void [inputTokens, noCacheTokens, model, columns, wrong, unchecked, required];
 `,
   );
 
-  const { files, diagnostics } = typecheck(configPath);
+  const { files, diagnostics } = typecheck(join(output, 'tsconfig.json'));
 
-  assert.deepStrictEqual(Object.keys(spec.components.schemas ?? {}).sort(), [
+  assert.deepStrictEqual(document.componentNames().toSorted(), [
     'validate400_application_json',
     'validate415_application_json',
   ]);
-  assert.deepStrictEqual(body.properties.usage, {
+  assert.deepStrictEqual(document.property(body, 'usage'), {
     anyOf: [
       { type: 'null' },
       {
@@ -137,7 +135,7 @@ void [inputTokens, noCacheTokens, model, columns, wrong, unchecked, required];
       },
     ],
   });
-  assert.deepStrictEqual(body.properties.results, {
+  assert.deepStrictEqual(document.property(body, 'results'), {
     type: 'array',
     items: {
       type: 'object',

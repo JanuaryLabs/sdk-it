@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import { analyzedDocument } from '@sdk-it/testing';
 
 const routes = `import { Hono } from 'hono';
 import { z } from 'zod';
@@ -25,21 +24,12 @@ app.post('/patients', validate('application/json', (payload) => ({
 `;
 
 test('a discriminated union body property is documented as oneOf with its discriminator', async () => {
-  await using dir = await analysisWorkspace('discriminated-union-', {
-    'route.ts': routes,
-  });
-  using project = openAnalysisProject(dir.tsconfig);
-  const { paths, components } = JSON.parse(
-    JSON.stringify(await analyze(project, { responseAnalyzer })),
+  const document = await analyzedDocument({ 'route.ts': routes }, (project) =>
+    analyze(project, { responseAnalyzer }),
   );
 
-  const body =
-    paths['/patients'].post.requestBody.content['application/json'].schema;
-  const resolve = (schema: { $ref?: string }) =>
-    schema.$ref
-      ? components.schemas[schema.$ref.replace('#/components/schemas/', '')]
-      : schema;
-  assert.deepStrictEqual(resolve(resolve(body).properties.medications), {
+  const body = document.requestBody('POST /patients');
+  assert.deepStrictEqual(document.property(body, 'medications'), {
     oneOf: [
       {
         type: 'object',
@@ -65,8 +55,9 @@ test('a discriminated union body property is documented as oneOf with its discri
 });
 
 test('an exclusive union body property is documented as oneOf without a discriminator', async () => {
-  await using dir = await analysisWorkspace('exclusive-union-', {
-    'route.ts': `import { Hono } from 'hono';
+  const document = await analyzedDocument(
+    {
+      'route.ts': `import { Hono } from 'hono';
 import { z } from 'zod';
 import { validate } from '@sdk-it/hono/runtime';
 
@@ -79,20 +70,23 @@ app.post('/picks', validate('application/json', (payload) => ({
   pick: payload.body('pick', z.xor([z.object({ a: z.string() }), z.object({ b: z.number() })])),
 })), (c) => c.body(null, 204));
 `,
-  });
-  using project = openAnalysisProject(dir.tsconfig);
-  const { paths, components } = JSON.parse(
-    JSON.stringify(await analyze(project, { responseAnalyzer })),
+    },
+    (project) => analyze(project, { responseAnalyzer }),
   );
 
-  const body =
-    paths['/picks'].post.requestBody.content['application/json'].schema;
-  const resolve = (schema: { $ref?: string }) =>
-    schema.$ref
-      ? components.schemas[schema.$ref.replace('#/components/schemas/', '')]
-      : schema;
-  const pick = resolve(resolve(body).properties.pick);
-  assert.equal(pick.oneOf.length, 2);
-  assert.equal(pick.anyOf, undefined);
-  assert.equal(pick.discriminator, undefined);
+  const body = document.requestBody('POST /picks');
+  assert.deepStrictEqual(document.property(body, 'pick'), {
+    oneOf: [
+      {
+        type: 'object',
+        properties: { a: { type: 'string' } },
+        required: ['a'],
+      },
+      {
+        type: 'object',
+        properties: { b: { type: 'number' } },
+        required: ['b'],
+      },
+    ],
+  });
 });

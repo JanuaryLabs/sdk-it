@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
@@ -10,6 +9,8 @@ import { responseAnalyzer } from '@sdk-it/hono';
 import {
   type AnalysisWorkspace,
   analysisWorkspace,
+  analyzedDocument,
+  loadGeneratedModule,
   typecheck,
 } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
@@ -80,13 +81,11 @@ async function generateClient(dir: AnalysisWorkspace) {
 }
 
 test('a whole-body selection documents the selected schema as the request body', async () => {
-  await using dir = await workspace();
-  using project = openAnalysisProject(dir.tsconfig);
-  const { paths } = JSON.parse(
-    JSON.stringify(await analyze(project, { responseAnalyzer })),
+  const document = await analyzedDocument({ 'route.ts': routes }, (project) =>
+    analyze(project, { responseAnalyzer }),
   );
 
-  const update = paths['/schedules/{taskId}'].patch;
+  const update = document.operation('PATCH /schedules/{taskId}');
   assert.deepStrictEqual(update.parameters, [
     {
       in: 'path',
@@ -111,7 +110,7 @@ test('a whole-body selection documents the selected schema as the request body',
     },
   });
 
-  assert.deepStrictEqual(paths['/logs'].post.requestBody, {
+  assert.deepStrictEqual(document.operation('POST /logs').requestBody, {
     required: true,
     content: {
       'application/json': {
@@ -130,7 +129,7 @@ test('a whole-body selection documents the selected schema as the request body',
     },
   });
 
-  assert.deepStrictEqual(paths['/schedules'].post.parameters, [
+  assert.deepStrictEqual(document.operation('POST /schedules').parameters, [
     {
       in: 'header',
       name: 'idempotency-key',
@@ -144,9 +143,6 @@ test('the generated client takes a whole-body selection as its body fields, or $
   await using dir = await workspace();
   const output = await generateClient(dir);
   const configPath = join(output, 'tsconfig.json');
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  config.compilerOptions.strict = true;
-  await writeFile(configPath, JSON.stringify(config));
   const consumerPath = join(output, 'src', 'consumer.ts');
   await writeFile(
     consumerPath,
@@ -176,11 +172,9 @@ await client.request('POST /logs', { $body: [{ level: 'info' }] });
 test('the generated client sends a whole-body selection as the request body', async () => {
   await using dir = await workspace();
   const output = await generateClient(dir);
-  const { createSchedules } = await import(
-    pathToFileURL(join(output, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(output, 'src/index.ts'));
   const requests: Request[] = [];
-  const client = createSchedules({
+  const client = sdk.createClient('createSchedules', {
     baseUrl: 'https://example.test',
     fetch: async (request: Request) => {
       requests.push(request.clone());
@@ -200,10 +194,28 @@ test('the generated client sends a whole-body selection as the request body', as
     $body: [{ level: 'info', message: 'hi' }],
   });
 
-  const [update, create, logs] = requests;
-  assert.equal(update?.url, 'https://example.test/schedules/t1');
-  assert.deepEqual(await update?.json(), { name: 'nightly' });
-  assert.equal(create?.headers.get('idempotency-key'), 'k1');
-  assert.deepEqual(await create?.json(), { name: 'nightly' });
-  assert.deepEqual(await logs?.json(), [{ level: 'info', message: 'hi' }]);
+  const sent = await Promise.all(
+    requests.map(async (request) => {
+      const body: unknown = await request.json();
+      const idempotencyKey = request.headers.get('idempotency-key');
+      return { url: request.url, idempotencyKey, body };
+    }),
+  );
+  assert.deepStrictEqual(sent, [
+    {
+      url: 'https://example.test/schedules/t1',
+      idempotencyKey: null,
+      body: { name: 'nightly' },
+    },
+    {
+      url: 'https://example.test/schedules',
+      idempotencyKey: 'k1',
+      body: { name: 'nightly' },
+    },
+    {
+      url: 'https://example.test/logs',
+      idempotencyKey: null,
+      body: [{ level: 'info', message: 'hi' }],
+    },
+  ]);
 });

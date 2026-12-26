@@ -4,12 +4,11 @@ import assert from 'node:assert/strict';
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import { analysisWorkspace, analyzedDocument } from '@sdk-it/testing';
 
 test('each payload source documents its field where the request carries it', async () => {
   // Arrange
-  await using workspace = await analysisWorkspace('field-builder-', {
-    'route.ts': `import { Hono } from 'hono';
+  const route = `import { Hono } from 'hono';
 import { z } from 'zod';
 import { validate } from '@sdk-it/hono/runtime';
 
@@ -24,17 +23,15 @@ app.put('/items/:id', validate('application/json', (payload) => ({
   name: payload.body(\`name\`, z.string()),
   note: payload.body('note', z.string().optional()),
 })), (c) => c.json({ id: c.var.input.id }));
-`,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
+`;
 
   // Act
-  const { paths } = JSON.parse(
-    JSON.stringify(await analyze(project, { responseAnalyzer })),
+  const document = await analyzedDocument({ 'route.ts': route }, (project) =>
+    analyze(project, { responseAnalyzer }),
   );
 
   // Assert
-  const operation = paths['/items/{id}'].put;
+  const operation = document.operation('PUT /items/{id}');
   assert.deepStrictEqual(operation.parameters, [
     {
       in: 'path',
@@ -145,8 +142,7 @@ void test.each(
   ([title, declarations, selector]) =>
     test(`a field read through ${title} documents its value`, async () => {
       // Arrange
-      await using workspace = await analysisWorkspace('field-builder-read-', {
-        'route.ts': `import { Hono } from 'hono';
+      const route = `import { Hono } from 'hono';
 import { z } from 'zod';
 import { validate } from '@sdk-it/hono/runtime';
 
@@ -155,17 +151,16 @@ ${declarations}
 
 /** @openapi listThings */
 app.get('/things', validate(${selector}), (c) => c.json({ x: c.var.input.x }));
-`,
-      });
-      using project = openAnalysisProject(workspace.tsconfig);
+`;
 
       // Act
-      const { paths } = JSON.parse(
-        JSON.stringify(await analyze(project, { responseAnalyzer })),
+      const document = await analyzedDocument(
+        { 'route.ts': route },
+        (project) => analyze(project, { responseAnalyzer }),
       );
 
       // Assert
-      assert.deepStrictEqual(paths['/things'].get.parameters, [
+      assert.deepStrictEqual(document.operation('GET /things').parameters, [
         { in: 'query', name: 'x', required: true, schema: { type: 'string' } },
       ]);
     }),

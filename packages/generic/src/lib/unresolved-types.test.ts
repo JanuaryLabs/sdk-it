@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import { analysisWorkspace, analyzedDocument } from '@sdk-it/testing';
 
 void test('a response typed by a client whose generated module is missing fails analysis, naming the route and the module', async () => {
   // Arrange
@@ -50,7 +50,7 @@ app.get('/patients', validate(() => ({})), async (c) => {
 
 void test('a response that is any or unknown is documented as any value', async () => {
   // Arrange
-  await using workspace = await analysisWorkspace('any-response-', {
+  const files = {
     'route.ts': `import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 
@@ -69,27 +69,26 @@ app.get('/raw', validate(() => ({})), (c) => {
   return c.json(raw);
 });
 `,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
+  };
 
   // Act
-  const { paths } = await analyze(project, { responseAnalyzer });
+  const document = await analyzedDocument(files, (project) =>
+    analyze(project, { responseAnalyzer }),
+  );
 
   // Assert
-  const ok = paths['/settings']?.get?.responses?.['200'];
-  assert.deepStrictEqual(ok?.content?.['application/json']?.schema, {
+  assert.deepStrictEqual(document.body('GET /settings', 200), {
     type: 'object',
     properties: { extra: {}, stored: {} },
     required: ['extra', 'stored'],
     additionalProperties: false,
   });
-  const raw = paths['/raw']?.get?.responses?.['200'];
-  assert.deepStrictEqual(raw?.content?.['application/json']?.schema, {});
+  assert.deepStrictEqual(document.body('GET /raw', 200), {});
 });
 
 void test('an import that does not resolve outside every response leaves analysis to succeed', async () => {
   // Arrange
-  await using workspace = await analysisWorkspace('unresolved-elsewhere-', {
+  const files = {
     'route.ts': `import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 import { audit } from './missing-audit.ts';
@@ -102,15 +101,15 @@ app.get('/ping', validate(() => ({})), (c) => {
   return c.json({ ok: true });
 });
 `,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
+  };
 
   // Act
-  const { paths } = await analyze(project, { responseAnalyzer });
+  const document = await analyzedDocument(files, (project) =>
+    analyze(project, { responseAnalyzer }),
+  );
 
   // Assert
-  const ok = paths['/ping']?.get?.responses?.['200'];
-  assert.deepStrictEqual(ok?.content?.['application/json']?.schema, {
+  assert.deepStrictEqual(document.body('GET /ping', 200), {
     type: 'object',
     properties: { ok: { type: 'boolean', enum: [true] } },
     required: ['ok'],

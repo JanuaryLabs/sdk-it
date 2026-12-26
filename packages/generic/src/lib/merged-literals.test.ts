@@ -1,20 +1,24 @@
-import type { Hono } from 'hono';
+import { Hono } from 'hono';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, typecheck } from '@sdk-it/testing';
+import {
+  AnalyzedDocument,
+  analysisWorkspace,
+  loadGeneratedModule,
+  typecheck,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 async function prove(
   route: string,
-  urls: [string, ...string[]],
+  urls: [`/${string}`, ...string[]],
   consumer: string,
 ) {
   await using dir = await analysisWorkspace('merged-literals-', {
@@ -24,21 +28,18 @@ export const app = new Hono();
 ${route}
 `,
   });
-  const { app }: { app: Hono } = await import(
-    pathToFileURL(join(dir.path, 'route.ts')).href
-  );
+  const module = await loadGeneratedModule(join(dir.path, 'route.ts'));
+  const app = module.value('app');
+  assert.ok(app instanceof Hono, 'route.ts exports its Hono app');
   const responses = await Promise.all(
-    urls.map(async (url) => (await app.request(url)).json()),
+    urls.map(async (url): Promise<unknown> => (await app.request(url)).json()),
   );
   using project = openAnalysisProject(dir.tsconfig);
-  const spec = JSON.parse(
-    JSON.stringify(await analyze(project, { responseAnalyzer })),
-  );
-  const path = new URL(urls[0], 'http://x').pathname;
-  const schema =
-    spec.paths[path].get.responses['200'].content['application/json'].schema;
+  const spec = await analyze(project, { responseAnalyzer });
+  const schema = new AnalyzedDocument(spec).body(`GET ${urls[0]}`, 200);
+  const validator = z.fromJSONSchema(z.looseObject({}).parse(schema));
   const rejected = responses.filter(
-    (body) => !z.fromJSONSchema(schema).safeParse(body).success,
+    (body) => !validator.safeParse(body).success,
   );
   const output = join(dir.path, 'client');
   await generate(
@@ -57,9 +58,6 @@ ${route}
     },
   );
   const configPath = join(output, 'tsconfig.json');
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  config.compilerOptions.strict = true;
-  await writeFile(configPath, JSON.stringify(config));
   const consumerPath = join(output, 'src', 'consumer.ts');
   await writeFile(
     consumerPath,
