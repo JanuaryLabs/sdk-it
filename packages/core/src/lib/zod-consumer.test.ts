@@ -6,14 +6,30 @@ import { findPackageJSON } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { ZodEvaluator } from '@sdk-it/core';
+import { ZodEvaluator, valueAtPointer } from '@sdk-it/core';
+
+function exportsZodEvaluator(
+  module: unknown,
+): module is { ZodEvaluator: typeof ZodEvaluator } {
+  return (
+    typeof module === 'object' &&
+    module !== null &&
+    'ZodEvaluator' in module &&
+    typeof module.ZodEvaluator === 'function'
+  );
+}
+
+function packageRoot(name: string): string {
+  const manifest = findPackageJSON(name, import.meta.url);
+  if (manifest === undefined) {
+    throw new Error(`${name} does not resolve from this test`);
+  }
+  return dirname(manifest);
+}
 
 test('Zod consumers receive an explicit version contract', async () => {
-  const coreManifest = findPackageJSON('@sdk-it/core', import.meta.url);
-  const zodManifest = findPackageJSON('zod', import.meta.url);
-  assert.ok(coreManifest && zodManifest, '@sdk-it/core and zod resolve');
-  const coreRoot = dirname(coreManifest);
-  const zodRoot = dirname(zodManifest);
+  const coreRoot = packageRoot('@sdk-it/core');
+  const zodRoot = packageRoot('zod');
   await using workspace = await new TemporaryFiles().directory(
     'sdk-it-zod-consumer-',
   );
@@ -31,9 +47,10 @@ test('Zod consumers receive an explicit version contract', async () => {
       join(consumer, 'node_modules/zod'),
       { recursive: true },
     );
-    const isolated: { ZodEvaluator: typeof ZodEvaluator } = await import(
+    const isolated: unknown = await import(
       pathToFileURL(join(core, 'dist/lib/zod-jsonschema.js')).href
     );
+    assert.ok(exportsZodEvaluator(isolated), 'the copy exports ZodEvaluator');
     using evaluator = new isolated.ZodEvaluator({ conditions: [] });
     if (major === 3) {
       await assert.rejects(
@@ -61,10 +78,10 @@ test('Zod consumers receive an explicit version contract', async () => {
     assert.equal(imported.schema.type, 'string');
   }
 
-  const manifest = JSON.parse(
+  const manifest: unknown = JSON.parse(
     await readFile(join(coreRoot, 'package.json'), 'utf8'),
   );
-  assert.equal(manifest.peerDependencies.zod, '^4.6.7');
+  assert.equal(valueAtPointer(manifest, ['peerDependencies', 'zod']), '^4.6.7');
 });
 
 void test.each(

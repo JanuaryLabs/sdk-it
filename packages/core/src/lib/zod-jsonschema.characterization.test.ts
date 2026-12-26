@@ -23,6 +23,14 @@ function at(node: unknown, ...keys: string[]): unknown {
   );
 }
 
+/** The pattern a converted schema keeps; one that is missing or empty fails the test. */
+function readPattern({ pattern }: Record<string, unknown>): RegExp {
+  if (typeof pattern !== 'string' || pattern === '') {
+    throw new Error('the schema keeps no pattern');
+  }
+  return new RegExp(pattern);
+}
+
 describe("ZodEvaluator writes zod's JSON Schema", () => {
   describe('z.string() format keywords', () => {
     test('z.string().email() emits format: "email" with zod\'s pattern', async () => {
@@ -411,11 +419,7 @@ describe("ZodEvaluator writes zod's JSON Schema", () => {
       using evaluator = new ZodEvaluator({ conditions: [] });
       const { schema } = await evaluator.evaluate('z.cidrv4()');
       assert.equal(schema.format, 'cidrv4');
-      assert.ok(
-        schema.pattern,
-        'pattern retained for consumers without cidrv4 support',
-      );
-      assert.ok(new RegExp(String(schema.pattern)).test('192.168.0.0/24'));
+      assert.match('192.168.0.0/24', readPattern(schema));
     });
   });
 
@@ -621,8 +625,7 @@ describe("ZodEvaluator writes zod's JSON Schema", () => {
       const { schema } = await evaluator.evaluate('z.string().cuid()');
       assert.equal(schema.type, 'string');
       assert.equal(schema.format, 'cuid');
-      assert.ok(schema.pattern, 'pattern preserved');
-      const re = new RegExp(String(schema.pattern));
+      const re = readPattern(schema);
       assert.ok(re.test('cjld2cjxh0000qzrmn831i7rn'), 'accepts a real cuid');
       assert.ok(!re.test('nope!'), 'rejects junk');
     });
@@ -630,14 +633,10 @@ describe("ZodEvaluator writes zod's JSON Schema", () => {
     test('z.string().ulid() and .emoji() keep their patterns too', async () => {
       using evaluator = new ZodEvaluator({ conditions: [] });
       const ulid = await evaluator.evaluate('z.string().ulid()');
-      assert.ok(ulid.schema.pattern, 'ulid pattern preserved');
-      assert.ok(
-        new RegExp(String(ulid.schema.pattern)).test(
-          '01ARZ3NDEKTSV4RRFFQ69G5FAV',
-        ),
-      );
+      assert.match('01ARZ3NDEKTSV4RRFFQ69G5FAV', readPattern(ulid.schema));
       const emoji = await evaluator.evaluate('z.string().emoji()');
-      assert.ok(emoji.schema.pattern, 'emoji pattern preserved');
+      assert.equal(typeof emoji.schema.pattern, 'string');
+      assert.notEqual(emoji.schema.pattern, '', 'emoji pattern preserved');
     });
   });
 

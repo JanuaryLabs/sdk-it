@@ -83,6 +83,7 @@ test('ignoreIfExists propagates failures other than an occupied destination', as
     writeFiles(workspace.path, {
       'parent/package.json': { content: 'generated', ignoreIfExists: true },
     }),
+    { code: 'EEXIST' },
   );
 
   assert.equal(

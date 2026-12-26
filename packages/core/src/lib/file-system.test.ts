@@ -154,12 +154,7 @@ describe('File System Utilities - Error-First Testing', () => {
         'test.txt': 'content',
       };
 
-      try {
-        await writeFiles(readOnlyPath, content);
-        assert.fail('Should have thrown an error for read-only directory');
-      } catch (error) {
-        assert.ok(Error.isError(error));
-      }
+      await assert.rejects(writeFiles(readOnlyPath, content), Error);
     });
 
     it('should handle ignoreIfExists flag correctly when file exists', async () => {
@@ -276,12 +271,13 @@ describe('File System Utilities - Error-First Testing', () => {
     // Remove notNullOrUndefined tests since it doesn't exist in the source
     describe('type safety verification', () => {
       it('should handle type coercion edge cases', () => {
-        // Test that isNullOrUndefined works as a proper type guard
-        const value: unknown = null;
-        if (isNullOrUndefined(value)) {
-          // TypeScript should narrow the type here
-          assert.ok(value === null || value === undefined);
-        }
+        // toUpperCase compiles only where the guard narrows the value to a string.
+        const label = (value: string | null | undefined) =>
+          isNullOrUndefined(value) ? 'none' : value.toUpperCase();
+        assert.deepStrictEqual(
+          [null, undefined, '', 'a'].map((value) => label(value)),
+          ['none', 'none', '', 'A'],
+        );
       });
     });
   });

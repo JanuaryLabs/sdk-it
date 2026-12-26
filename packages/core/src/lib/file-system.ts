@@ -144,7 +144,7 @@ export async function getFolderExportsV2(
 }
 
 export const getExt = (fileName?: string): string => {
-  if (!fileName) {
+  if (fileName === undefined) {
     return ''; // shouldn't happen as there will always be a file name
   }
   const lastDot = fileName.lastIndexOf('.');
@@ -177,7 +177,7 @@ export function removeTrialingSlashes(
   return path + (keepLastOne ? '/' : '');
 }
 
-export function isNullOrUndefined(value: any): value is undefined | null {
+export function isNullOrUndefined(value: unknown): value is undefined | null {
   return value === undefined || value === null;
 }
 export function notNullOrUndefined<T>(
@@ -204,8 +204,6 @@ export function createWriterProxy(
   };
 }
 
-export async function readJson<T>(path: string): Promise<T> {
-  const data = await readFile(path, 'utf-8');
-  const parsed: T = JSON.parse(data);
-  return parsed;
+export async function readJson(path: string): Promise<unknown> {
+  return JSON.parse(await readFile(path, 'utf-8'));
 }

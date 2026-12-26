@@ -13,9 +13,14 @@ import {
   sourceFiles,
 } from '@sdk-it/core/program.js';
 
-const compiler = findPackageJSON('@typescript/native', import.meta.url);
-assert.ok(compiler, '@typescript/native resolves from this test');
-const tsc = join(dirname(compiler), 'bin/tsc');
+/** The TypeScript 7.1 `tsc` bin; `tscPath()` of `@sdk-it/testing` depends on this package. */
+function tscPath(): string {
+  const compiler = findPackageJSON('@typescript/native', import.meta.url);
+  if (compiler === undefined) {
+    throw new Error('@typescript/native does not resolve from this test');
+  }
+  return join(dirname(compiler), 'bin/tsc');
+}
 
 describe('preEmitDiagnostics', () => {
   test('reports every diagnostic exactly once', async () => {
@@ -45,7 +50,10 @@ describe('preEmitDiagnostics', () => {
 
     const codes = preEmitDiagnostics(program).map(({ code }) => code);
 
-    assert.deepStrictEqual(codes.toSorted(), [1102, 2703, 5023, 5069]);
+    assert.deepStrictEqual(
+      codes.toSorted((a, b) => a - b),
+      [1102, 2703, 5023, 5069],
+    );
   });
 });
 
@@ -168,7 +176,7 @@ describe('openAnalysisProject', () => {
     // The app imports the built declarations, as after the monorepo's build.
     const build = await new Command(
       process.execPath,
-      [tsc, '--build', join(dir, 'packages/runs')],
+      [tscPath(), '--build', join(dir, 'packages/runs')],
       { env: process.env, clock: globalThis },
     ).run({ signal: t.signal });
     assert.equal(build.exitCode, 0, build.output);

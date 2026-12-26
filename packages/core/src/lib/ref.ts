@@ -18,7 +18,7 @@ import { isEmpty } from './utils.ts';
 export function isRef(obj: unknown): obj is ReferenceObject {
   return typeof obj === 'object' && obj !== null && '$ref' in obj;
 }
-export function notRef(obj: any): obj is SchemaObject {
+export function notRef(obj: unknown): obj is SchemaObject {
   return !isRef(obj);
 }
 
@@ -74,7 +74,7 @@ export function followRef<
     | ReferenceObject
     | RequestBodyObject
     | OpenAPISecuritySchemeObject = SchemaObject,
->(spec: unknown, ref: string): T {
+>(spec: unknown, ref: string): Exclude<T, ReferenceObject> {
   const followed = [ref];
   let entry = valueAtRef<T>(spec, ref);
   while (isRef(entry)) {
@@ -91,9 +91,17 @@ export function followRef<
   return entry;
 }
 
-function valueAtRef<T>(spec: unknown, ref: string): T | ReferenceObject {
-  const entry: T | ReferenceObject | undefined = valueAt(spec, ref);
-  if (entry === undefined) {
+/** What a document holds where a `T` can stand: the `T`, or a reference to it. */
+type Entry<T> = Exclude<T, ReferenceObject> | ReferenceObject;
+
+/** Whether the document holds a value; that it is a `T` is the document's word. */
+function isEntry<T>(value: unknown): value is Entry<T> {
+  return value !== undefined;
+}
+
+function valueAtRef<T>(spec: unknown, ref: string): Entry<T> {
+  const entry = valueAtPointer(spec, pointerTokens(cleanRef(ref)));
+  if (!isEntry<T>(entry)) {
     throw new Error(
       `Unresolved $ref ${ref}: the document defines nothing there.`,
     );
@@ -101,10 +109,7 @@ function valueAtRef<T>(spec: unknown, ref: string): T | ReferenceObject {
   return entry;
 }
 
-function valueAt(document: unknown, ref: string): any {
-  return valueAtPointer(document, pointerTokens(cleanRef(ref)));
-}
-
+/** What `maybeRef` points at, one step along its chain, so it can be a reference too. */
 export function tapRef<
   T extends
     | SchemaObject
@@ -115,10 +120,9 @@ export function tapRef<
 >(
   spec: OpenAPIObject | OpenAPIDocument,
   maybeRef: NoInfer<T> | ReferenceObject,
-): T {
+): T | ReferenceObject {
   if (isRef(maybeRef)) {
-    const entry: T = valueAt(spec, maybeRef.$ref);
-    return entry;
+    return valueAtRef<T>(spec, maybeRef.$ref);
   }
   return maybeRef;
 }
@@ -135,7 +139,8 @@ export function distillRef<
   maybeRef: NoInfer<T> | ReferenceObject,
 ): T {
   const def = resolveRef<T>(spec, maybeRef);
-  if (!def) {
+  // A document can hold null or a boolean schema where the reference points.
+  if (typeof def !== 'object' || isEmpty(def)) {
     return def;
   }
 
@@ -150,13 +155,13 @@ export function distillRef<
   }
   if ('items' in def) {
     if (isRef(def.items)) {
-      def.items = distillRef<SchemaObject>(spec, def.items);
+      def.items = distillRef(spec, def.items);
     }
   }
   if ('allOf' in def && !isEmpty(def.allOf)) {
     def.allOf = def.allOf.map((item) => {
       if (isRef(item)) {
-        return distillRef<SchemaObject>(spec, item);
+        return distillRef(spec, item);
       }
       return item;
     });
@@ -164,7 +169,7 @@ export function distillRef<
   if ('oneOf' in def && !isEmpty(def.oneOf)) {
     def.oneOf = def.oneOf.map((item) => {
       if (isRef(item)) {
-        return distillRef<SchemaObject>(spec, item);
+        return distillRef(spec, item);
       }
       return item;
     });
@@ -172,7 +177,7 @@ export function distillRef<
   if ('anyOf' in def && !isEmpty(def.anyOf)) {
     def.anyOf = def.anyOf.map((item) => {
       if (isRef(item)) {
-        return distillRef<SchemaObject>(spec, item);
+        return distillRef(spec, item);
       }
       return item;
     });

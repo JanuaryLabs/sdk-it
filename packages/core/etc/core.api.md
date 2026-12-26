@@ -21,6 +21,7 @@ import type { PathsObject } from 'openapi3-ts/oas31';
 import type { ReferenceObject } from 'openapi3-ts/oas31';
 import type { RequestBodyObject } from 'openapi3-ts/oas31';
 import type { SchemaObject } from 'openapi3-ts/oas31';
+import type { SchemaObjectType } from 'openapi3-ts/oas31';
 import type { SecurityRequirementObject } from 'openapi3-ts/oas31';
 import type { SecuritySchemeObject } from 'openapi3-ts/oas31';
 import { SuperExpression } from '@typescript/native/ast';
@@ -74,6 +75,105 @@ export interface DeclaredReturn {
     readonly declaration: ReturnedDeclaration;
 }
 
+// Warning: (ae-forgotten-export) The symbol "Derived" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export interface DerivedArray extends Derived {
+    [$types]: [DerivedValue | 'any'];
+    // (undocumented)
+    kind: 'array';
+}
+
+// @public (undocumented)
+export interface DerivedDate extends Derived {
+    // (undocumented)
+    [$types]: ['string'];
+    // (undocumented)
+    kind: 'date';
+}
+
+// @public (undocumented)
+export interface DerivedIntersection extends Derived {
+    // (undocumented)
+    [$types]: DerivedType[];
+    // (undocumented)
+    kind: 'intersection';
+}
+
+// @public (undocumented)
+export type DerivedLiteral = Derived & {
+    kind: 'literal';
+} & ({
+    value: string;
+    [$types]: ['string'];
+} | {
+    value: number;
+    [$types]: ['number'];
+} | {
+    value: boolean;
+    [$types]: ['boolean'];
+});
+
+// @public
+export interface DerivedName extends Derived {
+    // (undocumented)
+    [$types]: [name?: string];
+    // (undocumented)
+    kind?: never;
+}
+
+// @public
+export interface DerivedNever extends Derived {
+    // (undocumented)
+    [$types]: [];
+    // (undocumented)
+    kind: 'never';
+}
+
+// @public (undocumented)
+export interface DerivedObject extends Derived {
+    // (undocumented)
+    [$types]: [DerivedProps];
+    // (undocumented)
+    kind: 'object';
+}
+
+// @public
+export interface DerivedProps {
+    // (undocumented)
+    [name: string]: DerivedValue;
+}
+
+// @public (undocumented)
+export interface DerivedRecord extends Derived {
+    // (undocumented)
+    [$types]: [DerivedType];
+    // (undocumented)
+    kind: 'record';
+}
+
+// @public
+export interface DerivedSchema extends Derived {
+    // (undocumented)
+    [$types]: [SchemaObject];
+    // (undocumented)
+    kind: 'schema';
+}
+
+// @public
+export type DerivedType = DerivedName | DerivedLiteral | DerivedDate | DerivedNever | DerivedSchema | DerivedObject | DerivedRecord | DerivedArray | DerivedUnion | DerivedIntersection;
+
+// @public (undocumented)
+export interface DerivedUnion extends Derived {
+    // (undocumented)
+    [$types]: DerivedValue[];
+    // (undocumented)
+    kind: 'union';
+}
+
+// @public
+export type DerivedValue = DerivedType | DerivedProps | null;
+
 // @public (undocumented)
 export const deriveSymbol: unique symbol;
 
@@ -103,7 +203,7 @@ export interface FieldSelector extends Validation {
 }
 
 // @public (undocumented)
-export function followRef<T extends SchemaObject | HeaderObject | ParameterObject | PathItemObject | ReferenceObject | RequestBodyObject | OpenAPISecuritySchemeObject = SchemaObject>(spec: unknown, ref: string): T;
+export function followRef<T extends SchemaObject | HeaderObject | ParameterObject | PathItemObject | ReferenceObject | RequestBodyObject | OpenAPISecuritySchemeObject = SchemaObject>(spec: unknown, ref: string): Exclude<T, ReferenceObject>;
 
 // @public (undocumented)
 export type FunctionWithBody = FunctionLikeDeclaration & {
@@ -117,9 +217,6 @@ export interface GlobalDeclaration {
     // (undocumented)
     readonly name: string;
 }
-
-// @public (undocumented)
-export type InferRecordValue<T> = T extends Record<string, infer U> ? U : any;
 
 // @public (undocumented)
 export function isEmpty(value: unknown): value is null | undefined | '';
@@ -153,7 +250,7 @@ export interface ModuleExportDeclaration {
 }
 
 // @public (undocumented)
-export function notRef(obj: any): obj is SchemaObject;
+export function notRef(obj: unknown): obj is SchemaObject;
 
 // @public (undocumented)
 export type OpenAPIComponentsObject = Omit<ComponentsObject, 'securitySchemes'> & {
@@ -250,6 +347,16 @@ export class Paths {
 // @public
 export function pointerTokens(fragment: string): string[];
 
+// @public
+export interface PrimitiveBody {
+    // (undocumented)
+    [$types]: [SchemaObjectType];
+    // (undocumented)
+    kind: 'primitive';
+    // (undocumented)
+    optional: boolean;
+}
+
 // @public (undocumented)
 export function removeDuplicates<T>(data: T[], accessor?: (item: T) => T[keyof T] | T): T[];
 
@@ -283,7 +390,7 @@ export interface ResponseAnalyzerOptions {
 //
 // @public
 export type ResponseItem = ResponseItemBase & ({
-    response?: DateType;
+    response?: ResponseBody | undefined;
     schema?: never;
 } | {
     schema: SchemaObject;
@@ -328,16 +435,11 @@ export function sortObjectKeys<V>(obj: Record<string, V>): Record<string, V>;
 // @public (undocumented)
 export function spinalcase(value: string): string;
 
-// @public (undocumented)
-export function tapRef<T extends SchemaObject | HeaderObject | ParameterObject | ReferenceObject | RequestBodyObject = SchemaObject>(spec: OpenAPIObject | OpenAPIDocument, maybeRef: NoInfer<T> | ReferenceObject): T;
+// @public
+export function tapRef<T extends SchemaObject | HeaderObject | ParameterObject | ReferenceObject | RequestBodyObject = SchemaObject>(spec: OpenAPIObject | OpenAPIDocument, maybeRef: NoInfer<T> | ReferenceObject): T | ReferenceObject;
 
 // @public (undocumented)
-export function toLitObject<T extends Record<string, any>>(obj: T, accessor?: (value: InferRecordValue<T>) => string): string;
-
-// Warning: (ae-forgotten-export) The symbol "DerivedProps" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export function toSchema(data: DateType | DerivedProps | string | null | undefined): any;
+export function toSchema(data: ResponseBody | undefined): SchemaObject;
 
 // @public
 export function valueAtPointer(document: unknown, tokens: readonly string[]): unknown;
@@ -357,7 +459,7 @@ export class ZodEvaluator implements Disposable {
 
 // Warnings were encountered during analysis:
 //
-// src/lib/paths.ts:130:9 - (ae-forgotten-export) The symbol "DateType" needs to be exported by the entry point index.d.ts
+// src/lib/paths.ts:146:9 - (ae-forgotten-export) The symbol "ResponseBody" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

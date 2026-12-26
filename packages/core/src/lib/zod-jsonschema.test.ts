@@ -9,14 +9,13 @@ function getNonNullBranch(
 ): Record<string, unknown> {
   const anyOf = schema.anyOf;
   assert.ok(Array.isArray(anyOf), 'expected schema.anyOf to be an array');
-  const nonNullBranch = anyOf.find(
-    (candidate) =>
-      candidate &&
-      typeof candidate === 'object' &&
-      'type' in candidate &&
-      candidate.type !== 'null',
-  );
-  assert.ok(nonNullBranch && typeof nonNullBranch === 'object');
+  const nonNullBranch = anyOf
+    .filter(
+      (candidate): candidate is Record<string, unknown> =>
+        typeof candidate === 'object' && candidate !== null,
+    )
+    .find((candidate) => 'type' in candidate && candidate.type !== 'null');
+  assert.ok(nonNullBranch, 'expected a branch that is not null');
   return nonNullBranch;
 }
 

@@ -55,7 +55,7 @@ function assertZod4(schema: unknown, seen = new Set<unknown>()): void {
   if (!isObjectLike(def)) return;
   for (const key of CHILD_SCHEMA_KEYS) {
     const child = field(def, key);
-    if (child) assertZod4(child, seen);
+    if (child !== undefined && child !== null) assertZod4(child, seen);
   }
   const getter = field(def, 'getter');
   if (typeof getter === 'function') {
@@ -80,7 +80,7 @@ function definitionName(ref: unknown): string | undefined {
 }
 
 function isAnonymous(name: string): boolean {
-  return /^__schema[0-9]+$/.test(name);
+  return /^__schema\d+$/.test(name);
 }
 
 // .meta({ id }) on a schema whose cycle zod already named (z.json() is one)
@@ -91,7 +91,7 @@ function aliasedDefinition(schema: unknown): string | undefined {
     return undefined;
   }
   const name = definitionName(schema['$ref']);
-  return name && isAnonymous(name) ? name : undefined;
+  return name !== undefined && isAnonymous(name) ? name : undefined;
 }
 
 function refersTo(node: unknown, ref: string): boolean {
@@ -105,19 +105,23 @@ function refersTo(node: unknown, ref: string): boolean {
  * keeping the components its ids name.
  */
 class SchemaConversion {
-  readonly components: Record<string, Json> = Object.create(null);
+  readonly #components = new Map<string, Json>();
+
+  get components(): Record<string, Json> {
+    return Object.fromEntries(this.#components);
+  }
 
   #addComponent(name: string, schema: unknown) {
     if (!isJson(schema)) {
       throw new Error(`The schema with id "${name}" is not an object.`);
     }
-    const existing = this.components[name];
+    const existing = this.#components.get(name);
     if (existing && JSON.stringify(existing) !== JSON.stringify(schema)) {
       throw new Error(
         `Two different schemas share the id "${name}"; give each its own .meta({ id }).`,
       );
     }
-    this.components[name] = schema;
+    this.#components.set(name, schema);
   }
 
   // zod writes every schema that carries an id, and every cycle, as a $defs
@@ -137,14 +141,14 @@ class SchemaConversion {
       const anonymous = names.has(name)
         ? aliasedDefinition(definition)
         : undefined;
-      if (anonymous && !names.has(anonymous)) {
+      if (anonymous !== undefined && !names.has(anonymous)) {
         names.set(anonymous, name);
         aliases.add(name);
       }
     }
     if (
       Object.keys(definitions).some((name) => !names.has(name)) ||
-      (!rootId && refersTo(root, '#'))
+      ((rootId === undefined || rootId === '') && refersTo(root, '#'))
     ) {
       throw new Error(
         'A recursive schema has no name; give it .meta({ id }) so it becomes a named component.',
@@ -156,8 +160,9 @@ class SchemaConversion {
       const rewritten: Json = {};
       for (const [key, value] of Object.entries(node)) {
         const target = key === '$ref' ? definitionName(value) : undefined;
-        if (target) {
-          rewritten['$ref'] = `#/components/schemas/${names.get(target)}`;
+        const component = target === undefined ? undefined : names.get(target);
+        if (component !== undefined) {
+          rewritten['$ref'] = `#/components/schemas/${component}`;
         } else {
           rewritten[key] = rewrite(value);
         }
@@ -166,7 +171,7 @@ class SchemaConversion {
     };
     for (const [name, definition] of Object.entries(definitions)) {
       const component = names.get(name);
-      if (component && !aliases.has(name)) {
+      if (component !== undefined && !aliases.has(name)) {
         this.#addComponent(component, rewrite(definition));
       }
     }
@@ -183,7 +188,7 @@ class SchemaConversion {
     for (const [key, value] of Object.entries(node)) {
       lifted[key] = this.liftEmbedded(value);
     }
-    if (!lifted['x-sdkit-embedded-root']) return lifted;
+    if (lifted['x-sdkit-embedded-root'] !== true) return lifted;
     const {
       'x-sdkit-embedded-root': _root,
       'x-sdkit-embedded-id': id,
@@ -198,9 +203,14 @@ class SchemaConversion {
 function convertEmbedded(schema: unknown): Json {
   const { $schema: _ignored, ...doc } = toJsonSchema(schema);
   const id = isZodSchema(schema) ? z.globalRegistry.get(schema)?.id : undefined;
-  if (id || doc['$defs'] || JSON.stringify(doc).includes('"$ref"')) {
+  const named = id !== undefined && id !== '';
+  if (
+    named ||
+    doc['$defs'] !== undefined ||
+    JSON.stringify(doc).includes('"$ref"')
+  ) {
     doc['x-sdkit-embedded-root'] = true;
-    if (id) doc['x-sdkit-embedded-id'] = id;
+    if (named) doc['x-sdkit-embedded-id'] = id;
   }
   return doc;
 }
@@ -281,7 +291,7 @@ function toJsonSchema(schema: unknown): Json {
     override(ctx) {
       const def = ctx.zodSchema._zod.def;
       const json: Json = ctx.jsonSchema;
-      if (field(def, 'coerce')) {
+      if (field(def, 'coerce') === true) {
         json['x-zod-type'] = `coerce-${def.type}`;
       }
       // A bigint default (handed back above) or .catch() value fails zod's
@@ -291,7 +301,7 @@ function toJsonSchema(schema: unknown): Json {
       }
       // zod writes no OpenAPI discriminator keyword.
       const discriminator = field(def, 'discriminator');
-      if (def.type === 'union' && discriminator) {
+      if (def.type === 'union' && discriminator !== undefined) {
         json['discriminator'] = { propertyName: discriminator };
       }
       // zod's io 'input' writes only a pipe's input side; sdk-it keeps both,
@@ -311,7 +321,9 @@ function toJsonSchema(schema: unknown): Json {
             inJson['type'] === outJson['type'] ||
             (numeric.has(inJson['type']) && numeric.has(outJson['type']));
           if (compatible) {
-            for (const key of Object.keys(json)) delete json[key];
+            for (const key of Object.keys(json)) {
+              Reflect.deleteProperty(json, key);
+            }
             json['allOf'] = [inJson, outJson];
           }
         }

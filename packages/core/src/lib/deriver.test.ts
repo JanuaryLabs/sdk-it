@@ -14,12 +14,20 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SchemaObject } from 'openapi3-ts/oas31';
 
-import { $types, deriveSymbol, toSchema } from '@sdk-it/core';
+import { $types, deriveSymbol, toSchema, valueAtPointer } from '@sdk-it/core';
 import {
   type ModuleExportResolver,
   TypeDeriver,
 } from '@sdk-it/core/deriver.js';
 import { openAnalysisProject } from '@sdk-it/core/program.js';
+
+/** The schema of the property that `names` reach below `schema`, one object per name. */
+function propertySchema(schema: unknown, ...names: string[]): unknown {
+  return valueAtPointer(
+    schema,
+    names.flatMap((name) => ['properties', name]),
+  );
+}
 
 /** These tests derive types that import no module, so no export resolves. */
 const noModules: ModuleExportResolver = { resolve: () => undefined };
@@ -372,7 +380,7 @@ describe('Type Derivation', () => {
         ),
       );
 
-      assert.deepStrictEqual(result.items.properties.role, {
+      assert.deepStrictEqual(propertySchema(result.items, 'role'), {
         anyOf: [
           { enum: ['admin'], type: 'string' },
           { enum: ['member'], type: 'string' },
@@ -664,11 +672,13 @@ describe('Type Derivation', () => {
         export const payload = { messages: [] satisfies UIMessage[] };
       `;
 
-      const result = await deriveExpressionFromCode(code, 'payload', {
-        UIMessage: { $ref: '#/components/schemas/JsonObject' },
-      });
+      const result = toSchema(
+        await deriveExpressionFromCode(code, 'payload', {
+          UIMessage: { $ref: '#/components/schemas/JsonObject' },
+        }),
+      );
 
-      assert.deepStrictEqual(toSchema(result.messages), {
+      assert.deepStrictEqual(propertySchema(result, 'messages'), {
         type: 'array',
         items: { $ref: '#/components/schemas/JsonObject' },
       });
@@ -745,7 +755,7 @@ describe('Type Derivation', () => {
       ).run({ signal: t.signal });
 
       assert.equal(exitCode, 0, stderr);
-      assert.deepStrictEqual(JSON.parse(stdout).properties.messages, {
+      assert.deepStrictEqual(propertySchema(JSON.parse(stdout), 'messages'), {
         type: 'array',
         items: { $ref: '#/components/schemas/JsonObject' },
       });
@@ -861,7 +871,7 @@ describe('Type Derivation', () => {
         ),
       );
 
-      assert.deepStrictEqual(result.properties.data.properties.messages, {
+      assert.deepStrictEqual(propertySchema(result, 'data', 'messages'), {
         type: 'array',
         items: { $ref: '#/components/schemas/JsonObject' },
       });
@@ -880,7 +890,7 @@ describe('Type Derivation', () => {
         ),
       );
 
-      assert.deepStrictEqual(result.properties.messages, {
+      assert.deepStrictEqual(propertySchema(result, 'messages'), {
         type: 'array',
         items: { $ref: '#/components/schemas/JsonObject' },
       });
@@ -898,7 +908,9 @@ describe('Type Derivation', () => {
         ),
       );
 
-      assert.deepStrictEqual(result.properties.status, { type: 'string' });
+      assert.deepStrictEqual(propertySchema(result, 'status'), {
+        type: 'string',
+      });
     });
 
     test('uses the current type of mutable shorthand satisfies variables', async () => {
@@ -913,7 +925,9 @@ describe('Type Derivation', () => {
         ),
       );
 
-      assert.deepStrictEqual(result.properties.status, { type: 'string' });
+      assert.deepStrictEqual(propertySchema(result, 'status'), {
+        type: 'string',
+      });
     });
 
     test('keeps explicit types on shorthand satisfies variables', async () => {
@@ -927,7 +941,9 @@ describe('Type Derivation', () => {
         ),
       );
 
-      assert.deepStrictEqual(result.properties.status, { type: 'string' });
+      assert.deepStrictEqual(propertySchema(result, 'status'), {
+        type: 'string',
+      });
     });
 
     test('derives satisfies expressions through parentheses', async () => {
@@ -936,11 +952,13 @@ describe('Type Derivation', () => {
         export const payload = { shares: ([] satisfies ChatShare[]) };
       `;
 
-      const result = await deriveExpressionFromCode(code, 'payload', {
-        ChatShare: { $ref: '#/components/schemas/ChatShare' },
-      });
+      const result = toSchema(
+        await deriveExpressionFromCode(code, 'payload', {
+          ChatShare: { $ref: '#/components/schemas/ChatShare' },
+        }),
+      );
 
-      assert.deepStrictEqual(toSchema(result.shares), {
+      assert.deepStrictEqual(propertySchema(result, 'shares'), {
         type: 'array',
         items: { $ref: '#/components/schemas/ChatShare' },
       });
@@ -982,6 +1000,34 @@ describe('Type Derivation', () => {
       });
     });
 
+    test('requires a property whose returned object has a field named optional', async () => {
+      const result = toSchema(
+        await deriveExpressionFromCode(
+          `
+            function flags() {
+              return { optional: 'x' };
+            }
+            export const payload = { user: flags() };
+          `,
+          'payload',
+        ),
+      );
+
+      assert.deepStrictEqual(result, {
+        type: 'object',
+        properties: {
+          user: {
+            type: 'object',
+            properties: { optional: { type: 'string', enum: ['x'] } },
+            required: ['optional'],
+            additionalProperties: false,
+          },
+        },
+        required: ['user'],
+        additionalProperties: false,
+      });
+    });
+
     test('emits component references for recursive message parts', async () => {
       const { checker, sourceFile, cleanup } = await createTestProject(`
         type UIMessagePart<D, T> =
@@ -996,9 +1042,13 @@ describe('Type Derivation', () => {
         const deriver = new TypeDeriver(checker, noModules, {});
         deriver.serializeType(checker.getTypeAtLocation(declaration));
         const messagePart = toSchema(deriver.collector.UIMessagePart);
-        assert.deepStrictEqual(messagePart.anyOf[1].properties.parts.items, {
-          $ref: '#/components/schemas/UIMessagePart',
-        });
+        assert.deepStrictEqual(
+          propertySchema(messagePart.anyOf?.[1], 'parts'),
+          {
+            type: 'array',
+            items: { $ref: '#/components/schemas/UIMessagePart' },
+          },
+        );
       } finally {
         await cleanup();
       }
@@ -1020,8 +1070,8 @@ describe('Type Derivation', () => {
         deriver.serializeType(checker.getTypeAtLocation(declaration));
         assert.deepStrictEqual(
           {
-            x: toSchema(deriver.collector.Tree_x).properties.value,
-            y: toSchema(deriver.collector.Tree_y).properties.value,
+            x: propertySchema(toSchema(deriver.collector.Tree_x), 'value'),
+            y: propertySchema(toSchema(deriver.collector.Tree_y), 'value'),
           },
           {
             x: { type: 'string', enum: ['x'] },

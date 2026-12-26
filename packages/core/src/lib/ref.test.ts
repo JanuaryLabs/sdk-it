@@ -124,3 +124,19 @@ void test('tapRef reads an RFC 6901 encoded reference', () => {
 
   assert.deepEqual(schema, { type: 'number' });
 });
+
+void test('tapRef refuses a reference the document does not define and names it', () => {
+  const document = {
+    openapi: '3.1.0',
+    info: { title: 'Pets', version: '1' },
+    paths: {},
+  };
+
+  assert.throws(
+    () => tapRef(document, { $ref: '#/components/schemas/Missing' }),
+    {
+      name: 'Error',
+      message: /^Unresolved \$ref #\/components\/schemas\/Missing:/,
+    },
+  );
+});

@@ -10,10 +10,26 @@ import type {
   SecurityRequirementObject,
 } from 'openapi3-ts/oas31';
 
-import { $types } from './derived-type.ts';
+import {
+  $types,
+  type DerivedProps,
+  type DerivedType,
+  type DerivedValue,
+  type PrimitiveBody,
+} from './derived-type.ts';
 import { isRef } from './ref.ts';
-import { sortArray, sortObjectKeys } from './utils.ts';
+import { isEmpty, sortArray, sortObjectKeys } from './utils.ts';
 import type { ZodEvaluator } from './zod-jsonschema.ts';
+
+/** What a response sends: what its source derives to, or a body its analyzer names. */
+type ResponseBody = DerivedValue | PrimitiveBody;
+
+/** Whether `body` is one type and not the properties of an object. */
+function isType(
+  body: DerivedType | PrimitiveBody | DerivedProps,
+): body is DerivedType | PrimitiveBody {
+  return $types in body;
+}
 
 export type OperationInfo = {
   tool?: string;
@@ -127,7 +143,7 @@ interface ResponseItemBase {
 /** A response body is either derived from source or given as an OpenAPI schema, never both. */
 export type ResponseItem = ResponseItemBase &
   (
-    | { response?: DateType; schema?: never }
+    | { response?: ResponseBody | undefined; schema?: never }
     | { schema: SchemaObject; response?: never }
   );
 
@@ -177,13 +193,12 @@ export class Paths {
     const responsesObject: Record<string, ResponseObject> = {};
     for (const item of responses) {
       const ct = item.contentType;
-      let schema =
-        item.schema ?? (item.response ? toSchema(item.response) : {});
+      let schema = item.schema ?? toSchema(item.response);
 
       // Every route points at one shared schema per middleware, status and
       // content type; each distinct body the middleware sends joins its oneOf,
       // as the merge below does for one route's responses.
-      if (item.middlewareName) {
+      if (item.middlewareName !== undefined) {
         const sanitizedCt = ct.replace(/\//g, '_');
         const sharedKey = `${item.middlewareName}${item.statusCode}_${sanitizedCt}`;
         const shared = this.#sharedResponses.get(sharedKey);
@@ -389,27 +404,27 @@ export class Paths {
         operationId: operation.name,
         parameters,
         ...(info.tags === undefined ? {} : { tags: info.tags }),
-        ...(info.description ? { description: info.description } : {}),
-        ...(info.summary ? { summary: info.summary } : {}),
+        ...(isEmpty(info.description) ? {} : { description: info.description }),
+        ...(isEmpty(info.summary) ? {} : { summary: info.summary }),
         ...(info.security === undefined ? {} : { security: info.security }),
-        ...(info.tool
-          ? {
+        ...(isEmpty(info.tool)
+          ? {}
+          : {
               'x-tool': {
                 name: info.tool,
-                ...(info.toolDescription
-                  ? { description: info.toolDescription }
-                  : {}),
+                ...(isEmpty(info.toolDescription)
+                  ? {}
+                  : { description: info.toolDescription }),
               },
-            }
-          : {}),
+            }),
         ...(body
           ? {
               requestBody: {
                 required: body.required,
                 content: {
-                  [operation.contentType || 'application/json']: {
-                    schema: body.schema,
-                  },
+                  [isEmpty(operation.contentType)
+                    ? 'application/json'
+                    : operation.contentType]: { schema: body.schema },
                 },
               },
             }
@@ -418,9 +433,7 @@ export class Paths {
           ? {}
           : { responses: operation.responses }),
       };
-      if (!operations[path]) {
-        operations[path] = {};
-      }
+      operations[path] ??= {};
       operations[path][method] = operationObject;
     }
     return operations;
@@ -434,88 +447,93 @@ export class Paths {
   }
 }
 
-interface DateType {
-  [$types]: any[];
-  kind: string;
-  optional: boolean;
-  value?: string;
-}
-
-type DerivedProps = Record<string, DateType>;
-
-function isDateType(data: DateType | DerivedProps): data is DateType {
-  return $types in data;
-}
-
-export function toSchema(
-  data: DateType | DerivedProps | string | null | undefined,
-): any {
+/** The JSON Schema of a type that TypeScript or JSON Schema names. */
+function namedSchema(name: string | undefined): SchemaObject {
   // JSON Schema has no type 'any'; the empty schema accepts any value, and it is
   // the schema OpenAPI 3.2 gives a raw binary body.
-  if (data === null || data === undefined || data === 'any') {
+  if (name === undefined || name === 'any') {
     return {};
-  } else if (typeof data === 'string') {
-    const isRef = data.startsWith('#');
-    if (isRef) {
-      return { $ref: data };
+  }
+  if (name.startsWith('#')) {
+    return { $ref: name };
+  }
+  // Not always a JSON Schema type: the deriver warns about a type it has no
+  // form for, such as a symbol, and keeps TypeScript's name for it.
+  const schema: Record<string, string> = { type: name };
+  return schema;
+}
+
+function propertiesSchema(properties: DerivedProps): SchemaObject {
+  const schemas: Record<string, SchemaObject> = {};
+  const required: string[] = [];
+  for (const [key, value] of Object.entries(sortObjectKeys(properties))) {
+    schemas[key] = toSchema(value);
+    if (value === null || !isType(value) || !value.optional) {
+      required.push(key);
     }
-    return { type: data };
-  } else if (!isDateType(data)) {
-    const props: Record<string, unknown> = {};
-    const required: string[] = [];
-    const sortedEntries = Object.entries(sortObjectKeys(data));
-    for (const [key, value] of sortedEntries) {
-      props[key] = toSchema(value);
-      if (!value.optional) {
-        required.push(key);
+  }
+  return {
+    type: 'object',
+    properties: schemas,
+    required: sortArray(required),
+    additionalProperties: false,
+  };
+}
+
+export function toSchema(data: ResponseBody | undefined): SchemaObject {
+  if (data === null || data === undefined) {
+    return {};
+  }
+  if (!isType(data)) {
+    return propertiesSchema(data);
+  }
+  switch (data.kind) {
+    case 'schema':
+      return structuredClone(data[$types][0]);
+    case 'date':
+      return { type: 'string', format: 'date-time' };
+    case 'never':
+      return { not: {} };
+    case 'literal':
+      return { enum: [data.value], type: data[$types][0] };
+    case 'object':
+      return propertiesSchema(data[$types][0]);
+    case 'record':
+      return {
+        type: 'object',
+        additionalProperties: toSchema(data[$types][0]),
+      };
+    case 'array': {
+      const [item] = data[$types];
+      return {
+        type: 'array',
+        items: item === 'any' ? {} : toSchema(item),
+      };
+    }
+    case 'union': {
+      const schemas = new Map<string, SchemaObject>();
+      for (const member of data[$types]) {
+        const schema = toSchema(member);
+        schemas.set(JSON.stringify(schema), schema);
       }
+      const [only, ...others] = schemas.values();
+      return only !== undefined && others.length === 0
+        ? only
+        : { anyOf: [...schemas.values()] };
     }
-    return {
-      type: 'object',
-      properties: props,
-      required: sortArray(required),
-      additionalProperties: false,
-    };
-  } else if (data.kind === 'schema') {
-    return structuredClone(data[$types][0]);
-  } else if (data.kind === 'date') {
-    return { type: 'string', format: 'date-time' };
-  } else if (data.kind === 'never') {
-    return { not: {} };
-  } else if (data.kind === 'literal') {
-    return { enum: [data.value], type: data[$types][0] };
-  } else if (data.kind === 'record') {
-    return {
-      type: 'object',
-      additionalProperties: toSchema(data[$types][0]),
-    };
-  } else if (data.kind === 'array') {
-    const items = data[$types].map(toSchema);
-    return { type: 'array', items: data[$types].length ? items[0] : {} };
-  } else if (data.kind === 'union') {
-    const schemas = data[$types].map(toSchema);
-    const unique = [
-      ...new Map(
-        schemas.map((schema) => [JSON.stringify(schema), schema]),
-      ).values(),
-    ];
-    return unique.length === 1 ? unique[0] : { anyOf: unique };
-  } else if (data.kind === 'intersection') {
-    // An empty object (the `& {}` autocomplete-trick wrapper) adds no
-    // constraint, so `(string & {})` emits as plain `{type:'string'}`.
-    const meaningful = data[$types].filter(
-      (m) =>
-        !(
-          m?.kind === 'object' &&
-          m[$types].length === 1 &&
-          Object.keys(m[$types][0]).length === 0
-        ),
-    );
-    if (meaningful.length === 0) return {};
-    if (meaningful.length === 1) return toSchema(meaningful[0]);
-    return { allOf: meaningful.map((m) => toSchema(m)) };
-  } else {
-    return data[$types].map(toSchema)[0] ?? {};
+    case 'intersection': {
+      // An empty object (the `& {}` autocomplete-trick wrapper) adds no
+      // constraint, so `(string & {})` emits as plain `{type:'string'}`.
+      const [first, ...others] = data[$types].filter(
+        (member) =>
+          member.kind !== 'object' || Object.keys(member[$types][0]).length > 0,
+      );
+      return others.length === 0
+        ? toSchema(first)
+        : { allOf: [first, ...others].map((member) => toSchema(member)) };
+    }
+    default:
+      return namedSchema(data[$types][0]);
   }
 }
 

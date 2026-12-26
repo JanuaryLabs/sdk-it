@@ -1,5 +1,6 @@
 import {
   type CallExpression,
+  type ClassDeclaration,
   type Expression,
   type NewExpression,
   type Node,
@@ -11,6 +12,7 @@ import {
   SyntaxKind,
 } from '@typescript/native/ast';
 import {
+  findAncestor,
   isArrayLiteralExpression,
   isArrowFunction,
   isAsExpression,
@@ -61,7 +63,16 @@ import {
 import { hash } from 'node:crypto';
 import type { SchemaObject } from 'openapi3-ts/oas31';
 
-import { $types, deriveSymbol } from './derived-type.ts';
+import {
+  $types,
+  type DerivedLiteral,
+  type DerivedProps,
+  type DerivedSchema,
+  type DerivedType,
+  type DerivedUnion,
+  type DerivedValue,
+  deriveSymbol,
+} from './derived-type.ts';
 import {
   OuterExpressionKinds,
   skipOuterExpressions,
@@ -71,7 +82,8 @@ import type { ModuleExportDeclaration } from './response-analyzer.ts';
 import type { ThrownBinding } from './thrown.ts';
 import { sortObjectKeys } from './utils.ts';
 
-type Collector = Record<string, any>;
+/** What each component name derives to: a type, or the members of an interface or a class. */
+type Collector = Record<string, DerivedType | DerivedProps>;
 
 /** Resolves a module export as the analyzed app would import it. */
 export interface ModuleExportResolver {
@@ -163,7 +175,6 @@ function declarationOf(symbol: TsSymbol | undefined): Node | undefined {
 export function nodeLocation(node: Node): string | undefined {
   try {
     const sourceFile = node.getSourceFile();
-    if (!sourceFile) return undefined;
     const { line, character } = sourceFile.getLineAndCharacterOfPosition(
       node.getStart(),
     );
@@ -181,24 +192,22 @@ function returnedExpressions(body: Node): Expression[] | undefined {
   if (!isBlock(body)) {
     return isExpression(body) ? [body] : undefined;
   }
-  const returned: Expression[] = [];
-  let bare = false;
+  const returned: (Expression | undefined)[] = [];
   const visit = (node: Node): void => {
     if (isFunctionLikeDeclaration(node) || isClassLikeDeclaration(node)) {
       return;
     }
     if (isReturnStatement(node)) {
-      if (node.expression) {
-        returned.push(node.expression);
-      } else {
-        bare = true;
-      }
+      returned.push(node.expression);
       return;
     }
     node.forEachChild(visit);
   };
   body.forEachChild(visit);
-  return bare || returned.length === 0 ? undefined : returned;
+  return returned.length > 0 &&
+    returned.every((expression) => expression !== undefined)
+    ? returned
+    : undefined;
 }
 
 /** The symbol `node` names, through an import alias to the declaration it imports. */
@@ -245,7 +254,10 @@ function aliasTarget(
 }
 
 /** A union of serialized values. */
-function serializeUnion(types: unknown[], optional: boolean) {
+function serializeUnion(
+  types: DerivedValue[],
+  optional: boolean,
+): DerivedUnion {
   return {
     [deriveSymbol]: true,
     kind: 'union',
@@ -255,14 +267,18 @@ function serializeUnion(types: unknown[], optional: boolean) {
 }
 
 /** A literal value, serialized as a literal type of it serializes. */
-function serializeLiteral(value: string | number) {
-  return {
-    [deriveSymbol]: true,
-    optional: false,
-    kind: 'literal',
-    value,
-    [$types]: [typeof value],
-  };
+function serializeLiteral(value: string | number | boolean): DerivedLiteral {
+  const literal: Pick<
+    DerivedLiteral,
+    typeof deriveSymbol | 'optional' | 'kind'
+  > = { [deriveSymbol]: true, optional: false, kind: 'literal' };
+  if (typeof value === 'string') {
+    return { ...literal, value, [$types]: ['string'] };
+  }
+  if (typeof value === 'number') {
+    return { ...literal, value, [$types]: ['number'] };
+  }
+  return { ...literal, value, [$types]: ['boolean'] };
 }
 
 /**
@@ -274,7 +290,7 @@ export class UnresolvedTypeError extends Error {
   readonly location: string | undefined;
   constructor(operation: string | undefined, location: string | undefined) {
     super(
-      `${operation ? `${operation}: ` : ''}the response${location ? ` at ${location}` : ''} has a type that does not resolve, so its schema would be any`,
+      `${operation === undefined ? '' : `${operation}: `}the response${location === undefined ? '' : ` at ${location}`} has a type that does not resolve, so its schema would be any`,
     );
     this.name = 'UnresolvedTypeError';
     this.operation = operation;
@@ -354,7 +370,7 @@ export class TypeDeriver {
    * property's own metadata (`describe()`, `meta()`) wins over its JSDoc,
    * since it is what `z.toJSONSchema` writes for the schema.
    */
-  #documented(property: TsSymbol, value: any) {
+  #documented(property: TsSymbol, value: DerivedType): DerivedType {
     const roots = this.checker.getRootSymbols(property);
     const zod = roots.map((root) => this.#zodMetadata(root));
     const description =
@@ -440,7 +456,7 @@ export class TypeDeriver {
             deprecated.site,
             '.meta() deprecated',
           );
-      } else if (!method || !zodTransparentWrappers.has(method)) {
+      } else if (method === undefined || !zodTransparentWrappers.has(method)) {
         break;
       }
       expression = expression.expression.expression;
@@ -541,12 +557,12 @@ export class TypeDeriver {
   #zodUnknown(type: Type, site: Node, what: string, kind: string): Error {
     const location = nodeLocation(site);
     return new Error(
-      `${this.trace.operation ? `${this.trace.operation}: ` : ''}zod's ${what}${location ? ` at ${location}` : ''} is ${this.checker.typeToString(type, undefined, TypeFormatFlags.NoTruncation)}, not one ${kind} literal, so the document cannot carry it; pass a ${kind} literal or an as const value.`,
+      `${this.#operationPrefix()}zod's ${what}${location === undefined ? '' : ` at ${location}`} is ${this.checker.typeToString(type, undefined, TypeFormatFlags.NoTruncation)}, not one ${kind} literal, so the document cannot carry it; pass a ${kind} literal or an as const value.`,
     );
   }
 
   /** The derived form of a mapped type: its schema, written as given. */
-  #mapped(schema: SchemaObject) {
+  #mapped(schema: SchemaObject): DerivedSchema {
     return {
       [deriveSymbol]: true,
       kind: 'schema',
@@ -557,6 +573,12 @@ export class TypeDeriver {
 
   setTrace(ctx: { file?: string; operation?: string }): void {
     this.trace = { ...ctx };
+  }
+
+  /** The operation under analysis, as a message starts with it. */
+  #operationPrefix(): string {
+    const { operation } = this.trace;
+    return operation === undefined ? '' : `${operation}: `;
   }
 
   /**
@@ -652,7 +674,7 @@ export class TypeDeriver {
       return false;
     }
     const typeArguments = [
-      ...(type.getAliasTypeArguments() ?? []),
+      ...type.getAliasTypeArguments(),
       ...(type.isTypeReference() ? this.checker.getTypeArguments(type) : []),
     ];
     if (typeArguments.length > 0) {
@@ -698,7 +720,7 @@ export class TypeDeriver {
       return false;
     }
     const typeArguments = [
-      ...(type.getAliasTypeArguments() ?? []),
+      ...type.getAliasTypeArguments(),
       ...(type.isTypeReference() ? this.checker.getTypeArguments(type) : []),
     ];
     if (typeArguments.length > 0) {
@@ -808,7 +830,9 @@ export class TypeDeriver {
    * returns the same whatever the arguments; for any other, the checker's
    * resolution of the call stands.
    */
-  private serializeUnionReceiverCall(node: CallExpression): unknown {
+  private serializeUnionReceiverCall(
+    node: CallExpression,
+  ): DerivedUnion | undefined {
     if (!isPropertyAccessExpression(node.expression)) {
       return undefined;
     }
@@ -857,7 +881,10 @@ export class TypeDeriver {
    * since anything else is typed by unbound type parameters; a parameter
    * bound to the call's argument reads that argument.
    */
-  private flowValue(expression: Expression, strict: boolean): unknown {
+  private flowValue(
+    expression: Expression,
+    strict: boolean,
+  ): DerivedValue | undefined {
     const value = skipOuterExpressions(
       expression,
       OuterExpressionKinds.Parentheses,
@@ -866,9 +893,9 @@ export class TypeDeriver {
       const branches = [value.whenTrue, value.whenFalse].map((branch) =>
         strict ? this.flowValue(branch, true) : this.serializeNode(branch),
       );
-      return branches.includes(undefined)
-        ? undefined
-        : serializeUnion(branches, false);
+      return branches.every((branch) => branch !== undefined)
+        ? serializeUnion(branches, false)
+        : undefined;
     }
     if (isCallExpression(value)) {
       return (
@@ -916,7 +943,7 @@ export class TypeDeriver {
     symbol: TsSymbol | undefined,
     location: Node,
     strict: boolean,
-  ): unknown {
+  ): DerivedValue | undefined {
     const declaration = declarationOf(symbol);
     if (
       !declaration ||
@@ -947,7 +974,7 @@ export class TypeDeriver {
   private serializeReturnedValues(
     call: CallExpression,
     strict: boolean,
-  ): unknown {
+  ): DerivedValue | undefined {
     const callee = isPropertyAccessExpression(call.expression)
       ? call.expression.name
       : call.expression;
@@ -1017,7 +1044,7 @@ export class TypeDeriver {
           ? this.flowValue(expression, true)
           : this.serializeNode(expression),
       );
-      if (values.includes(undefined)) {
+      if (!values.every((value) => value !== undefined)) {
         return undefined;
       }
       return values.length === 1 ? values[0] : serializeUnion(values, false);
@@ -1040,7 +1067,7 @@ export class TypeDeriver {
   private serializeCallbackReturns(
     call: CallExpression,
     strict: boolean,
-  ): unknown {
+  ): DerivedValue | undefined {
     const target = this.checker.getResolvedSignature(call).getTarget();
     if (!target) {
       return undefined;
@@ -1113,11 +1140,14 @@ export class TypeDeriver {
         ? this.flowValue(expression, true)
         : this.serializeNode(expression),
     );
-    if (values.includes(undefined)) {
+    if (!values.every((value) => value !== undefined)) {
       return undefined;
     }
+    const [only] = values;
     const value =
-      values.length === 1 ? values[0] : serializeUnion(values, false);
+      only !== undefined && values.length === 1
+        ? only
+        : serializeUnion(values, false);
     return element.id === returned.id
       ? value
       : {
@@ -1140,19 +1170,15 @@ export class TypeDeriver {
     let node = literal;
     let parent = node.parent;
     while (
-      parent &&
-      (isParenthesizedExpression(parent) ||
-        isSatisfiesExpression(parent) ||
-        (isPropertyAssignment(parent) && parent.initializer === node) ||
-        (isObjectLiteralExpression(parent) && isPropertyAssignment(node)) ||
-        ((isAsExpression(parent) || isTypeAssertion(parent)) &&
-          !isConstTypeReference(parent.type)))
+      isParenthesizedExpression(parent) ||
+      isSatisfiesExpression(parent) ||
+      (isPropertyAssignment(parent) && parent.initializer === node) ||
+      (isObjectLiteralExpression(parent) && isPropertyAssignment(node)) ||
+      ((isAsExpression(parent) || isTypeAssertion(parent)) &&
+        !isConstTypeReference(parent.type))
     ) {
       node = parent;
       parent = node.parent;
-    }
-    if (!parent) {
-      return false;
     }
     if (isArrayLiteralExpression(parent)) {
       return true;
@@ -1177,14 +1203,9 @@ export class TypeDeriver {
     if (!isReturnStatement(parent)) {
       return false;
     }
-    let scope: Node | undefined = parent.parent;
-    while (scope && !isFunctionLikeDeclaration(scope)) {
-      scope = scope.parent;
-    }
+    const scope = findAncestor(parent, isFunctionLikeDeclaration);
     return (
-      scope !== undefined &&
-      isFunctionLikeDeclaration(scope) &&
-      scope.body !== undefined &&
+      scope?.body !== undefined &&
       (returnedExpressions(scope.body)?.length ?? 0) > 1
     );
   }
@@ -1232,12 +1253,12 @@ export class TypeDeriver {
   private warn(message: string, node?: Node) {
     const parts = [`\x1b[33m\u26a0 ${message}\x1b[0m`];
     const location = node ? nodeLocation(node) : undefined;
-    if (location) {
+    if (location !== undefined) {
       parts.push(`  at \x1b[36m${location}\x1b[0m`);
-    } else if (this.trace.file) {
+    } else if (this.trace.file !== undefined) {
       parts.push(`  at \x1b[36m${this.trace.file}\x1b[0m`);
     }
-    if (this.trace.operation) {
+    if (this.trace.operation !== undefined) {
       parts.push(`  in \x1b[2m${this.trace.operation}\x1b[0m`);
     }
     console.warn(parts.join('\n'));
@@ -1301,7 +1322,7 @@ export class TypeDeriver {
       return this.claim(symbol.name, declaration);
     }
     const known = this.instantiationNames.get(type.id);
-    if (known) {
+    if (known !== undefined) {
       return known;
     }
     const defaulted = typeArguments.every(
@@ -1321,7 +1342,7 @@ export class TypeDeriver {
         ),
       ),
     ].join('_');
-    let base = spelling.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    let base = spelling.replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '');
     if (base.length > maxComponentNameLength) {
       const digest = hash('sha256', spelling).slice(0, 8);
       const room = maxComponentNameLength - digest.length - 1;
@@ -1366,7 +1387,7 @@ export class TypeDeriver {
       return name;
     }
     throw new Error(
-      `${this.trace.operation ? `${this.trace.operation}: ` : ''}two different declarations share the component name "${name}": ${this.describe(holder)} and ${this.describe(owner)}; rename one of them.`,
+      `${this.#operationPrefix()}two different declarations share the component name "${name}": ${this.describe(holder)} and ${this.describe(owner)}; rename one of them.`,
     );
   }
 
@@ -1382,14 +1403,14 @@ export class TypeDeriver {
             undefined,
             TypeFormatFlags.NoTruncation,
           );
-    return location ? `${name} at ${location}` : name;
+    return location === undefined ? name : `${name} at ${location}`;
   }
 
-  serializeType(type: Type): any {
+  serializeType(type: Type): DerivedType {
     return this.serialize(type, 'none');
   }
 
-  private serialize(type: Type, widening: LiteralWidening): unknown {
+  private serialize(type: Type, widening: LiteralWidening): DerivedType {
     const aliasSymbol = type.getAliasSymbol();
     if (!aliasSymbol) {
       return this.serializeResolved(type, widening);
@@ -1417,10 +1438,14 @@ export class TypeDeriver {
     }
   }
 
-  private serializeResolved(type: Type, widening: LiteralWidening): unknown {
+  private serializeResolved(
+    type: Type,
+    widening: LiteralWidening,
+  ): DerivedType {
     const symbol = type.getSymbol();
-    const typeName = type.getAliasSymbol()?.name || symbol?.name;
-    const mappedType = typeName ? this.#types[typeName] : undefined;
+    const typeName = type.getAliasSymbol()?.name ?? symbol?.name;
+    const mappedType =
+      typeName === undefined ? undefined : this.#types[typeName];
     if (mappedType) {
       return this.#mapped(mappedType);
     }
@@ -1459,29 +1484,19 @@ export class TypeDeriver {
         [$types]: [],
       };
     }
-    if (type.isStringLiteralType()) {
-      return {
-        [deriveSymbol]: true,
-        optional: false,
-        ...(widening === 'all' ? {} : { kind: 'literal', value: type.value }),
-        [$types]: ['string'],
-      };
-    }
-    if (type.isNumberLiteralType()) {
-      return {
-        [deriveSymbol]: true,
-        optional: false,
-        ...(widening === 'all' ? {} : { kind: 'literal', value: type.value }),
-        [$types]: ['number'],
-      };
-    }
-    if (type.isBooleanLiteralType()) {
-      return {
-        [deriveSymbol]: true,
-        optional: false,
-        ...(widening === 'all' ? {} : { kind: 'literal', value: type.value }),
-        [$types]: ['boolean'],
-      };
+    if (
+      type.isStringLiteralType() ||
+      type.isNumberLiteralType() ||
+      type.isBooleanLiteralType()
+    ) {
+      const literal = serializeLiteral(type.value);
+      return widening === 'all'
+        ? {
+            [deriveSymbol]: true,
+            optional: false,
+            [$types]: literal[$types],
+          }
+        : literal;
     }
     if (type.flags & (TypeFlags.TemplateLiteral | TypeFlags.String)) {
       return {
@@ -1513,7 +1528,7 @@ export class TypeDeriver {
     }
     if (type.isIntersectionType() && !this.intersectsObjects(type)) {
       let optional: boolean | undefined;
-      const types: any[] = [];
+      const types: DerivedType[] = [];
       for (const intersectionType of type.getTypes()) {
         if (optional === undefined) {
           optional = (intersectionType.flags & TypeFlags.Undefined) !== 0;
@@ -1527,13 +1542,13 @@ export class TypeDeriver {
       return {
         [deriveSymbol]: true,
         kind: 'intersection',
-        optional,
+        optional: optional === true,
         [$types]: types,
       };
     }
     if (type.isUnionType()) {
       let optional: boolean | undefined;
-      const types: any[] = [];
+      const types: DerivedType[] = [];
       for (const unionType of type.getTypes()) {
         if (optional === undefined) {
           // ignore undefined
@@ -1553,7 +1568,7 @@ export class TypeDeriver {
         IndexKind.Number,
       );
       if (!elementType) {
-        const typeName = symbol?.name || '<unknown>';
+        const typeName = symbol?.name ?? '<unknown>';
         this.warn(
           `Could not find element type for array type ${typeName}`,
           declarationOf(symbol),
@@ -1588,16 +1603,20 @@ export class TypeDeriver {
         return {
           [deriveSymbol]: true,
           optional: false,
-          [$types]: [symbol?.name],
+          [$types]: symbol ? [symbol.name] : [],
         };
       }
-      return this.serializeNode(declaration);
+      return this.#locating(declaration, () =>
+        isClassDeclaration(declaration)
+          ? this.#serializeClass(declaration)
+          : this.serializeType(this.checker.getTypeAtLocation(declaration)),
+      );
     }
     if (symbol && symbol.flags & SymbolFlags.Interface) {
       const name = this.componentNameOf(type, symbol);
-      if (!this.collector[name]) {
+      if (this.collector[name] === undefined) {
         this.collector[name] = {};
-        const properties: Record<string, unknown> = {};
+        const properties: DerivedProps = {};
         for (const property of this.checker.getPropertiesOfType(type)) {
           if (this.writesMember(property)) {
             properties[property.name] = this.#documented(
@@ -1623,7 +1642,7 @@ export class TypeDeriver {
         .getPropertiesOfType(type)
         .filter((prop) => this.writesMember(prop));
       if (properties.length > 0) {
-        const serializedProps: Record<string, any> = {};
+        const serializedProps: DerivedProps = {};
         for (const prop of properties) {
           // A mapped type's property, such as z.infer's, carries its source
           // property's declarations, whose initializers hold the source's
@@ -1730,7 +1749,7 @@ export class TypeDeriver {
     };
   }
 
-  private serializeValue(type: Type, widening: LiteralWidening): any {
+  private serializeValue(type: Type, widening: LiteralWidening): DerivedType {
     return this.serialize(
       type,
       widening === 'values' && type.isLiteralType() ? 'all' : widening,
@@ -1848,14 +1867,24 @@ export class TypeDeriver {
    * bound throw site gives that member; only the parts that read the error
    * parameter are read by node, so everything else serializes as without one.
    */
-  serializeNode(node: Node, binding?: ThrownBinding): any {
-    try {
-      return binding?.readsError(node)
+  serializeNode(node: Node, binding?: ThrownBinding): DerivedValue {
+    return this.#locating(node, () =>
+      binding?.readsError(node)
         ? this.serializeBound(node, binding)
-        : this.serializeNodeType(node);
+        : this.serializeNodeType(node),
+    );
+  }
+
+  /** What `read` gives, where a type that does not resolve is reported at `node`. */
+  #locating<T>(node: Node, read: () => T): T {
+    try {
+      return read();
     } catch (error) {
       // The innermost node whose type does not resolve names the place.
-      if (error instanceof UnresolvedTypeError && !error.location) {
+      if (
+        error instanceof UnresolvedTypeError &&
+        error.location === undefined
+      ) {
         throw new UnresolvedTypeError(
           error.operation,
           nodeLocation(node) ?? this.trace.file,
@@ -1865,7 +1894,7 @@ export class TypeDeriver {
     }
   }
 
-  private serializeBound(node: Node, binding: ThrownBinding): any {
+  private serializeBound(node: Node, binding: ThrownBinding): DerivedValue {
     const local = binding.localConst(node);
     if (local) {
       return this.serializeNode(local.initializer, local.binding);
@@ -1913,7 +1942,7 @@ export class TypeDeriver {
   private propertyValue(
     initializer: Expression,
     binding: ThrownBinding | undefined,
-  ): { type: Type } | { serialized: unknown } {
+  ): { type: Type } | { serialized: DerivedValue } {
     if (!binding?.readsError(initializer)) {
       const value = skipOuterExpressions(
         initializer,
@@ -1984,7 +2013,7 @@ export class TypeDeriver {
   private boundSpread(
     expression: Expression,
     binding: ThrownBinding,
-  ): { props: Record<string, unknown>; dropped: string[] } | undefined {
+  ): { props: DerivedProps; dropped: string[] } | undefined {
     const spread = skipOuterExpressions(
       expression,
       OuterExpressionKinds.Parentheses,
@@ -2028,14 +2057,14 @@ export class TypeDeriver {
   private serializeObjectLiteral(
     node: ObjectLiteralExpression,
     binding?: ThrownBinding,
-  ): Record<string, any> {
+  ): DerivedProps {
     const symbolType = this.checker.getTypeAtLocation(node);
-    const props: Record<string, any> = {};
+    const props: DerivedProps = {};
 
     const dropped = new Set<string>();
     const assign = (
       name: string,
-      value: { type: Type } | { serialized: unknown },
+      value: { type: Type } | { serialized: DerivedValue },
     ) => {
       if ('serialized' in value) {
         props[name] = value.serialized;
@@ -2099,7 +2128,7 @@ export class TypeDeriver {
         const source = this.serializeType(
           this.typeOfExpression(prop.expression),
         );
-        if (source?.kind === 'object') {
+        if (source.kind === 'object') {
           for (const [name, value] of Object.entries(source[$types][0])) {
             dropped.delete(name);
             props[name] = value;
@@ -2124,7 +2153,7 @@ export class TypeDeriver {
     return sortObjectKeys(props);
   }
 
-  private serializeNodeType(node: Node): any {
+  private serializeNodeType(node: Node): DerivedValue {
     if (isExpression(node) && this.listsConstExpression(node)) {
       return this.serialize(this.typeOfExpression(node), 'all');
     }
@@ -2150,59 +2179,7 @@ export class TypeDeriver {
       return this.serializeType(type);
     }
     if (isClassDeclaration(node)) {
-      if (!node.name?.text) {
-        throw new Error('Class has no name');
-      }
-      const mappedClass = this.#types[node.name.text];
-      if (mappedClass) {
-        return this.#mapped(mappedClass);
-      }
-
-      // An instance is what JSON.stringify writes: what its toJSON returns,
-      // else its own enumerable fields, inherited ones and parameter
-      // properties included; an accessor lives on the prototype, and a
-      // #private field is no property.
-      const instance = this.checker.getTypeAtLocation(node);
-      const toJSON = this.checker.getPropertyOfType(instance, 'toJSON');
-      const [serializer, ...overloads] = toJSON
-        ? this.checker.getTypeOfSymbol(toJSON).getCallSignatures()
-        : [];
-      if (serializer && overloads.length === 0) {
-        return this.serializeType(
-          this.checker.getReturnTypeOfSignature(serializer),
-        );
-      }
-      const classSymbol = instance.getSymbol();
-      if (!classSymbol) {
-        throw new Error(`Class ${node.name.text} has no symbol`);
-      }
-      const name = this.claim(node.name.text, {
-        kind: 'declaration',
-        symbol: classSymbol,
-      });
-      if (!this.collector[name]) {
-        this.collector[name] = {};
-        const members: Record<string, unknown> = {};
-        for (const symbol of this.checker.getPropertiesOfType(instance)) {
-          if (
-            symbol.flags & SymbolFlags.Accessor ||
-            symbol.name.startsWith('#') ||
-            !this.writesMember(symbol)
-          ) {
-            continue;
-          }
-          members[symbol.name] = this.#documented(
-            symbol,
-            this.serializeType(this.checker.getTypeOfSymbol(symbol)),
-          );
-        }
-        this.collector[name] = sortObjectKeys(members);
-      }
-      return {
-        [deriveSymbol]: true,
-        optional: false,
-        [$types]: [`#/components/schemas/${name}`],
-      };
+      return this.#serializeClass(node);
     }
     if (isIdentifier(node)) {
       const symbol = this.checker.getSymbolAtLocation(node);
@@ -2287,6 +2264,65 @@ export class TypeDeriver {
       [deriveSymbol]: true,
       optional: false,
       [$types]: ['any'],
+    };
+  }
+
+  /**
+   * An instance is what JSON.stringify writes: what its toJSON returns, else
+   * its own enumerable fields, inherited ones and parameter properties
+   * included; an accessor lives on the prototype, and a #private field is no
+   * property.
+   */
+  #serializeClass(node: ClassDeclaration): DerivedType {
+    const className = node.name?.text;
+    if (className === undefined || className === '') {
+      throw new Error('Class has no name');
+    }
+    const mappedClass = this.#types[className];
+    if (mappedClass) {
+      return this.#mapped(mappedClass);
+    }
+
+    const instance = this.checker.getTypeAtLocation(node);
+    const toJSON = this.checker.getPropertyOfType(instance, 'toJSON');
+    const [serializer, ...overloads] = toJSON
+      ? this.checker.getTypeOfSymbol(toJSON).getCallSignatures()
+      : [];
+    if (serializer && overloads.length === 0) {
+      return this.serializeType(
+        this.checker.getReturnTypeOfSignature(serializer),
+      );
+    }
+    const classSymbol = instance.getSymbol();
+    if (!classSymbol) {
+      throw new Error(`Class ${className} has no symbol`);
+    }
+    const name = this.claim(className, {
+      kind: 'declaration',
+      symbol: classSymbol,
+    });
+    if (this.collector[name] === undefined) {
+      this.collector[name] = {};
+      const members: DerivedProps = {};
+      for (const symbol of this.checker.getPropertiesOfType(instance)) {
+        if (
+          symbol.flags & SymbolFlags.Accessor ||
+          symbol.name.startsWith('#') ||
+          !this.writesMember(symbol)
+        ) {
+          continue;
+        }
+        members[symbol.name] = this.#documented(
+          symbol,
+          this.serializeType(this.checker.getTypeOfSymbol(symbol)),
+        );
+      }
+      this.collector[name] = sortObjectKeys(members);
+    }
+    return {
+      [deriveSymbol]: true,
+      optional: false,
+      [$types]: [`#/components/schemas/${name}`],
     };
   }
 }

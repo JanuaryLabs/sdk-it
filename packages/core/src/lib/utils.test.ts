@@ -9,13 +9,6 @@ describe('Utils - Error-First Testing', () => {
     void test.todo('handles single element array');
   });
 
-  describe('toLitObject', () => {
-    void test.todo('handles empty object');
-    void test.todo('converts object to literal string');
-    void test.todo('uses custom accessor function');
-    void test.todo('handles nested values');
-  });
-
   describe('isEmpty', () => {
     void test.todo('returns true for null');
     void test.todo('returns true for undefined');

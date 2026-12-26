@@ -20,17 +20,6 @@ export function removeDuplicates<T>(
   return [...new Map(data.map((x) => [accessor(x), x])).values()];
 }
 
-export type InferRecordValue<T> = T extends Record<string, infer U> ? U : any;
-
-export function toLitObject<T extends Record<string, any>>(
-  obj: T,
-  accessor: (value: InferRecordValue<T>) => string = (value) => value,
-) {
-  return `{${Object.keys(obj)
-    .map((key) => `${key}: ${accessor(obj[key])}`)
-    .join(', ')}}`;
-}
-
 export type FunctionWithBody = FunctionLikeDeclaration & {
   body: Block | Expression;
 };
@@ -75,7 +64,7 @@ export function camelcase(value: string): string {
   return _camelcase(removeSpecialCharsBeforeDigits(value));
 }
 function removeSpecialCharsBeforeDigits(value: string): string {
-  return value.replace(/[^A-Za-z0-9]+(?=\d)/g, '');
+  return value.replace(/[^a-z0-9]+(?=\d)/gi, '');
 }
 
 /**
