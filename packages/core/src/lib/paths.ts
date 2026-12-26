@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type {
   HeaderObject,
   OperationObject,
@@ -17,7 +18,8 @@ import {
   type DerivedValue,
   type PrimitiveBody,
 } from './derived-type.ts';
-import { isRef } from './ref.ts';
+import { pointerTokens, valueAtPointer } from './json-pointer.ts';
+import { cleanRef, followRef, isRef } from './ref.ts';
 import { isEmpty, sortArray, sortObjectKeys } from './utils.ts';
 import type { ZodEvaluator } from './zod-jsonschema.ts';
 
@@ -147,9 +149,18 @@ export type ResponseItem = ResponseItemBase &
     | { schema: SchemaObject; response?: never }
   );
 
+/** What the component of a middleware's response is named after. */
+interface SharedResponse {
+  middlewareName: string;
+  statusCode: string;
+  contentType: string;
+}
+
 export class Paths {
   #evaluator: ZodEvaluator;
   #sharedResponses = new Map<string, SchemaObject>();
+  /** The response that each key of `#sharedResponses` stands for. */
+  #sharedKeys = new Map<string, SharedResponse>();
   /** The schemas zod names with `.meta({ id })`, by id, across every operation. */
   #components = new Map<string, SchemaObject>();
   #operations: Array<{
@@ -189,6 +200,31 @@ export class Paths {
     return this;
   }
 
+  /**
+   * The component key of `response`. OpenAPI's Components Object takes only
+   * `^[a-zA-Z0-9\.\-_]+$` as a key, so `_` stands for any other character, and
+   * two responses that this gives one key fail.
+   */
+  #sharedKey(response: SharedResponse): string {
+    const { middlewareName, statusCode, contentType } = response;
+    const key = `${middlewareName}${statusCode}_${contentType}`.replace(
+      /[^\w.-]/gu,
+      '_',
+    );
+    const holder = this.#sharedKeys.get(key);
+    if (holder && !isDeepStrictEqual(holder, response)) {
+      const responses = [holder, response].map(
+        (it) =>
+          `the ${it.statusCode} ${it.contentType} response of the middleware "${it.middlewareName}"`,
+      );
+      throw new Error(
+        `Two responses share the component key "${key}": ${responses.join(' and ')}. A component key holds only a-z, A-Z, 0-9, ".", "_" and "-", and "_" stands for any other character; rename a middleware or change a media type.`,
+      );
+    }
+    this.#sharedKeys.set(key, response);
+    return key;
+  }
+
   #responseItemToResponses(responses: ResponseItem[]): ResponsesObject {
     const responsesObject: Record<string, ResponseObject> = {};
     for (const item of responses) {
@@ -196,22 +232,17 @@ export class Paths {
       let schema = item.schema ?? toSchema(item.response);
 
       // Every route points at one shared schema per middleware, status and
-      // content type; each distinct body the middleware sends joins its oneOf,
-      // as the merge below does for one route's responses.
+      // content type, which holds each distinct body the middleware sends.
       if (item.middlewareName !== undefined) {
-        const sanitizedCt = ct.replace(/\//g, '_');
-        const sharedKey = `${item.middlewareName}${item.statusCode}_${sanitizedCt}`;
-        const shared = this.#sharedResponses.get(sharedKey);
-        const incoming = JSON.stringify(schema);
-        if (!shared) {
-          this.#sharedResponses.set(sharedKey, schema);
-        } else if (shared.oneOf) {
-          if (!shared.oneOf.some((it) => JSON.stringify(it) === incoming)) {
-            shared.oneOf.push(schema);
-          }
-        } else if (JSON.stringify(shared) !== incoming) {
-          this.#sharedResponses.set(sharedKey, { oneOf: [shared, schema] });
-        }
+        const sharedKey = this.#sharedKey({
+          middlewareName: item.middlewareName,
+          statusCode: item.statusCode,
+          contentType: ct,
+        });
+        this.#sharedResponses.set(
+          sharedKey,
+          this.#withBody(this.#sharedResponses.get(sharedKey), schema),
+        );
         schema = { $ref: `#/components/schemas/${sharedKey}` };
       }
 
@@ -257,28 +288,59 @@ export class Paths {
         continue;
       }
       existingResponse.content ??= {};
-      const media = existingResponse.content[ct];
-      if (!media) {
-        existingResponse.content[ct] = { schema: contentSchema };
-        continue;
-      }
-      const existing = media.schema;
-      if (!existing) {
-        media.schema = contentSchema;
-        continue;
-      }
-      // Different bodies for one status and content type become a oneOf; the
-      // shared middleware schemas above repeat this rule.
-      const incoming = JSON.stringify(contentSchema);
-      if (!isRef(existing) && existing.oneOf) {
-        if (!existing.oneOf.some((it) => JSON.stringify(it) === incoming)) {
-          existing.oneOf.push(contentSchema);
-        }
-      } else if (JSON.stringify(existing) !== incoming) {
-        media.schema = { oneOf: [existing, contentSchema] };
-      }
+      existingResponse.content[ct] = {
+        schema: this.#withBody(
+          existingResponse.content[ct]?.schema,
+          contentSchema,
+        ),
+      };
     }
     return responsesObject;
+  }
+
+  /**
+   * The schema of one status and content type that sends `body` beside what
+   * `documented` holds: different bodies become a oneOf, and a reference
+   * stays in place of an inline copy of its target, which oneOf would refuse
+   * as a second match.
+   */
+  #withBody<T extends SchemaObject | ReferenceObject>(
+    documented: T | undefined,
+    body: T,
+  ): T | SchemaObject {
+    if (documented === undefined) {
+      return body;
+    }
+    const union: SchemaObject =
+      !isRef(documented) && documented.oneOf ? documented : {};
+    const bodies = union.oneOf ?? [documented];
+    if (bodies.some((it) => this.#leadsTo(it, body))) {
+      return documented;
+    }
+    const others = bodies.filter((it) => !this.#leadsTo(body, it));
+    return others.length === 0 ? body : { ...union, oneOf: [...others, body] };
+  }
+
+  /** Whether `schema` is `target`, or a reference whose chain reaches it. */
+  #leadsTo(schema: unknown, target: SchemaObject | ReferenceObject): boolean {
+    const followed = new Set<string>();
+    let entry = schema;
+    while (!isDeepStrictEqual(entry, target)) {
+      // The keywords beside a schema's `$ref` apply too (OpenAPI 3.1), so a
+      // reference that has some is not its target.
+      if (!isRef(entry) || Object.keys(entry).length > 1) {
+        return false;
+      }
+      const document = { components: { schemas: this.getSharedSchemas() } };
+      if (followed.has(entry.$ref)) {
+        // A cycle has no end to compare: followRef fails and names it.
+        return isDeepStrictEqual(followRef(document, entry.$ref), target);
+      }
+      followed.add(entry.$ref);
+      // followRef also fails on a component that the deriver holds, not Paths.
+      entry = valueAtPointer(document, pointerTokens(cleanRef(entry.$ref)));
+    }
+    return true;
   }
 
   /** Converts a selector's zod schema, keeping the components it names. */

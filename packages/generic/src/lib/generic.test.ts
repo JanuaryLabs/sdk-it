@@ -923,7 +923,7 @@ app.post('/users', authenticate(), validate((p) => ({
     });
 
     // Shared middleware schema should exist once in components
-    const sharedKey = 'authenticate401_application_problem+json';
+    const sharedKey = 'authenticate401_application_problem_json';
     assert.ok(
       document.componentNames().includes(sharedKey),
       'Should have shared schema for authenticate 401',

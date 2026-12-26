@@ -144,7 +144,7 @@ app.onError((error, c) => {
   if (error instanceof LlmError) {
     return c.json({ error: error.message }, 502);
   }
-  return c.json({ error: { code: 'internal' } }, 500);
+  return c.json({ error: error.message }, 500);
 });
 `);
 
@@ -154,12 +154,38 @@ app.onError((error, c) => {
     'QuotaError is not an LlmError',
   );
   assert.deepStrictEqual(
-    document
-      .branches(document.body('POST /reports', 500))
-      .map((body) => document.propertyNames(body)),
-    [['error'], ['error']],
-    "the fallthrough 500 is documented for the QuotaError beside validate()'s",
+    document.members(document.body('POST /reports', 500), 'oneOf'),
+    [
+      { $ref: '#/components/schemas/validate500_application_json' },
+      {
+        type: 'object',
+        properties: { error: { type: 'string', enum: ['Over quota'] } },
+        required: ['error'],
+        additionalProperties: false,
+      },
+    ],
+    "the fallthrough's body for the QuotaError is documented beside validate()'s",
   );
+});
+
+test("a fallthrough of app.onError that sends the same body for the route's throw as for validate()'s is documented once, as the reference to validate()'s", async () => {
+  const document = await documented(`import { Hono } from 'hono';
+import { validate } from '@sdk-it/hono/runtime';
+export const app = new Hono();
+class QuotaError extends Error {}
+/** @openapi createReport */
+app.post('/reports', validate(() => ({})), (c) => {
+  if (Math.random() > 0.5) {
+    throw new QuotaError('Over quota');
+  }
+  return c.json({ id: 'r1' }, 201);
+});
+app.onError((error, c) => c.json({ error: { code: 'internal' } }, 500));
+`);
+
+  assert.deepStrictEqual(document.body('POST /reports', 500), {
+    $ref: '#/components/schemas/validate500_application_json',
+  });
 });
 
 test("a route whose only throws are validate()'s documents the fallthrough app.onError sends for them, and no branch for a class nothing throws", async () => {
@@ -327,7 +353,7 @@ app.onError((error, c) =>
     .filter(notRef);
   assert.deepStrictEqual(
     thrown.map((body) => document.propertyNames(body)),
-    [['error', 'hint'], ['error']],
+    [['error'], ['error', 'hint']],
     'the LlmError has hint and the QuotaError has none',
   );
 });
@@ -390,15 +416,11 @@ app.onError((error, c) => {
 });
 `);
 
-  const google = document
+  const [google, ...others] = document
     .members(document.body('POST /auth/google', 400), 'oneOf')
-    .filter(notRef)
-    .find((body) =>
-      document
-        .literals(document.property(body, 'cause', 'code'))
-        .includes('google/invalid-grant'),
-    );
-  assert.ok(google, 'the 400 carries the cause the throw gives');
+    .filter(notRef);
+  assert.ok(google, 'the 400 documents the body of the thrown HTTPException');
+  assert.deepStrictEqual(others, [], 'the 400 has no other inline body');
   assert.deepStrictEqual(document.property(google, 'cause', 'code'), {
     type: 'string',
     enum: ['google/invalid-grant'],
@@ -929,11 +951,9 @@ app.post('/items', validate('application/json', (payload) => ({
   );
   assert.deepStrictEqual(
     bodies.map((sent) =>
-      sent
-        .flatMap((body) =>
-          document.literals(document.property(body, 'problem')),
-        )
-        .sort((left, right) => String(left).localeCompare(String(right))),
+      sent.flatMap((body) =>
+        document.literals(document.property(body, 'problem')),
+      ),
     ),
     [
       ['Invalid JSON body', 'Invalid request body', 'Validation failed'],
@@ -1867,7 +1887,7 @@ test("a let that app.onError's branch declares from the error is documented by i
   );
 });
 
-const refusalOf = (body: string) => `import { Hono } from 'hono';
+const bookingRefusedWith = (body: string) => `import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 class Refusal extends Error {
@@ -1894,7 +1914,7 @@ app.onError((error, c) => {
 
 test('a code that app.onError reads only through a const that another const names documents one body for each code the throw may give, as the same read written in place does', async () => {
   const document = await documented(
-    refusalOf(`const code = error.code;
+    bookingRefusedWith(`const code = error.code;
     const cause = { code };
     return c.json({ cause }, 409);`),
   );
@@ -1912,7 +1932,7 @@ test('a code that app.onError reads only through a const that another const name
 
 test("a const that app.onError's branch declares from the error and names inside its own initializer documents one body for each code, its own name read by its type", async () => {
   const document = await documented(
-    refusalOf(`const cause = { retry: () => cause, code: error.code };
+    bookingRefusedWith(`const cause = { retry: () => cause, code: error.code };
     return c.json({ cause }, 409);`),
   );
 
@@ -1947,7 +1967,7 @@ void test.each(
   ]) =>
     test(`a const that app.onError's branch declares from the error and sends ${form} documents one body for each code the throw may give`, async () => {
       const document = await documented(
-        refusalOf(`const cause = { code: error.code };
+        bookingRefusedWith(`const cause = { code: error.code };
     ${body}`),
       );
 
@@ -1995,13 +2015,14 @@ app.onError((error, c) => {
 
 /** The schema of the cause the route's own throw sends in its 500, through a `$ref` into components. */
 function routeCause(document: AnalyzedDocument) {
-  const route = document
+  const [route, ...others] = document
     .members(document.body('GET /quota', 500), 'oneOf')
-    .find(
+    .filter(
       (member) =>
         member.$ref !== '#/components/schemas/validate500_application_json',
     );
   assert.ok(route, "the 500 documents the body of the route's own throw");
+  assert.deepStrictEqual(others, [], 'the 500 has no other body');
   return document.resolve(document.property(route, 'cause'));
 }
 
