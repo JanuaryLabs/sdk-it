@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import { analysisWorkspace, analyzedDocument } from '@sdk-it/testing';
 
 const rule =
   'An against may read only z, the import * as <name> namespaces of its route file (such as inputs.*) and the named imports analyze() allows (allowedNamedImports). Write the schema inline.';
@@ -67,7 +67,7 @@ app.post('/tags', validate('application/json', (payload) => ({
 
 void test('an against reads its own callback parameters and JavaScript globals', async () => {
   // Arrange
-  await using workspace = await analysisWorkspace('against-globals-', {
+  const files = {
     'route.ts': `import { Hono } from 'hono';
 import { z } from 'zod';
 import { validate } from '@sdk-it/hono/runtime';
@@ -81,18 +81,16 @@ app.post('/events', validate('application/json', (payload) => ({
   size: payload.body('size', z.number().max(Number.MAX_SAFE_INTEGER)),
 })), (c) => c.json({ ok: true }));
 `,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
+  };
 
   // Act
-  const { paths } = await analyze(project, { responseAnalyzer });
+  const document = await analyzedDocument(files, (project) =>
+    analyze(project, { responseAnalyzer }),
+  );
 
   // Assert
-  const body = paths['/events']?.post?.requestBody;
-  assert.ok(body && 'content' in body);
-  const schema = body.content['application/json']?.schema;
-  assert.ok(schema && 'properties' in schema);
-  const { day, ...rest } = schema.properties ?? {};
+  const body = document.inline(document.requestBody('POST /events'));
+  const { day, ...rest } = body.properties ?? {};
   assert.partialDeepStrictEqual(day, { type: 'string', format: 'date' });
   assert.deepStrictEqual(rest, {
     size: { type: 'number', maximum: Number.MAX_SAFE_INTEGER },
@@ -102,7 +100,7 @@ app.post('/events', validate('application/json', (payload) => ({
 
 void test('an against reads a named import, under its local name, whose export allowedNamedImports names', async () => {
   // Arrange
-  await using workspace = await analysisWorkspace('against-allowed-named-', {
+  const files = {
     'status.ts': `export const Status = { draft: 'draft', published: 'published' } as const;
 `,
     'route.ts': `import { Hono } from 'hono';
@@ -117,21 +115,16 @@ app.post('/posts', validate('application/json', (payload) => ({
   status: payload.body('status', z.enum(PostStatus)),
 })), (c) => c.json({ ok: true }));
 `,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
+  };
 
   // Act
-  const { paths } = await analyze(project, {
-    responseAnalyzer,
-    allowedNamedImports: ['Status'],
-  });
+  const document = await analyzedDocument(files, (project) =>
+    analyze(project, { responseAnalyzer, allowedNamedImports: ['Status'] }),
+  );
 
   // Assert
-  const body = paths['/posts']?.post?.requestBody;
-  assert.ok(body && 'content' in body);
-  const schema = body.content['application/json']?.schema;
-  assert.ok(schema && 'properties' in schema);
-  assert.deepStrictEqual(schema.properties?.['status'], {
+  const body = document.requestBody('POST /posts');
+  assert.deepStrictEqual(document.property(body, 'status'), {
     type: 'string',
     enum: ['draft', 'published'],
   });

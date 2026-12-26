@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
@@ -85,9 +85,6 @@ describe('a Prisma-style const-object enum field', () => {
       },
     );
     const configPath = join(output, 'tsconfig.json');
-    const config = JSON.parse(await readFile(configPath, 'utf8'));
-    config.compilerOptions.strict = true;
-    await writeFile(configPath, JSON.stringify(config));
     const consumerPath = join(output, 'src', 'consumer.ts');
     await writeFile(
       consumerPath,

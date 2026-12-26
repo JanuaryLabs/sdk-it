@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import { AnalyzedDocument, analysisWorkspace } from '@sdk-it/testing';
 
 function route(importLine: string, against: string) {
   return `import { Hono } from 'hono';
@@ -24,12 +24,10 @@ app.post('/posts', validate('application/json', (payload) => ({
 
 async function slugSchema(tsconfig: string) {
   using project = openAnalysisProject(tsconfig);
-  const { paths } = await analyze(project, { responseAnalyzer });
-  const body = paths['/posts']?.post?.requestBody;
-  assert.ok(body && 'content' in body);
-  const schema = body.content['application/json']?.schema;
-  assert.ok(schema && 'properties' in schema);
-  return schema.properties?.['slug'];
+  const document = new AnalyzedDocument(
+    await analyze(project, { responseAnalyzer }),
+  );
+  return document.property(document.requestBody('POST /posts'), 'slug');
 }
 
 void test('an against reads a namespace from an ESM-only package that exports only import and types', async () => {
