@@ -28,7 +28,7 @@ returns one field per input: `payload.<source>(name, schema)` reads the value
 `name` of `params`, `query`, `queries`, `headers` or `body`, and
 `payload.body(schema)` reads the whole body. Each call returns its schema, so
 `c.var.input` is typed by the schemas alone, as Zod's parsed output of the
-object of fields. A schema that no `payload` method returned is a type error.
+object of fields. A schema without the `selection` that a `payload` method adds is a type error.
 A `payload` call returns no zod methods, so a refinement or any chained call
 goes inside the schema argument: `payload.query('q', z.string().min(1))`, not
 `payload.query('q', z.string()).min(1)`. A header is read by its name in any

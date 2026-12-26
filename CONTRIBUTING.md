@@ -10,7 +10,7 @@ SDK-IT is built as a TypeScript monorepo using Nx for package management and bui
 
 - **TypeScript AST Manipulation**: Uses the [TypeScript Compiler API](https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API) to analyze and transform TypeScript code. The toolkit traverses the Abstract Syntax Tree to extract type information, function signatures, and other metadata needed for SDK generation.
 
-- **Symbol-based Type Serialization**: Implements a custom type derivation system using [JavaScript Symbols](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Symbol) for type metadata.
+- **Derived types**: Implements a custom type derivation system. A derived type is a plain object that holds its types under the key `types` and is told apart by its `kind`.
 
 - **JSDoc Parsing**: Extracts API metadata from [JSDoc comments](https://jsdoc.app/) to enhance generated documentation, making the resulting SDK more developer-friendly.
 

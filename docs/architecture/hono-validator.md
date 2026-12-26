@@ -16,7 +16,7 @@ entry this document compares is gone, with no compatibility path. Each field is
 `body`) or `payload.body(against)` for the whole body, and each call returns a
 copy of `against` that carries the value it reads. So `c.var.input` is
 `z.output<z.ZodObject<T>>` of the returned fields, set with no type assertion
-(#3745), and a schema that no `payload` method returned is a type error. The
+(#3745), and a schema without the `selection` that a `payload` method adds is a type error. The
 `InferIn`/`ValidationTargets` input metadata for Hono's client is deleted
 (#2406). Parsing, content-type checks, error causes and the per-request selector
 below are unchanged; the analyzer in `@sdk-it/generic` reads the call form. Read
