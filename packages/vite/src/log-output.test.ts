@@ -116,6 +116,6 @@ await createServer({
 
   assert.match(
     stderr,
-    /^SDKIT: SDK generation failed\. DocumentParseError: [^]*\[cause\]: SyntaxError: /,
+    /^SDKIT: SDK generation failed\. DocumentParseError: .*\[cause\]: SyntaxError: /s,
   );
 });

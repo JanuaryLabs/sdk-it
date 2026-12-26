@@ -57,7 +57,7 @@ export class DiskSdk {
       },
       async configureServer(server) {
         const watchPath = await serve(server.watcher);
-        if (watchPath) {
+        if (watchPath !== undefined) {
           console.log(`${sdkit}: Watching for spec changes in`, watchPath);
         }
       },

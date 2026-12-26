@@ -12,10 +12,11 @@ import sdkIt from '@sdk-it/vite';
 
 // The test has its own file, so its process holds no other test's heap.
 setFlagsFromString('--expose-gc');
-const gc: () => void = runInNewContext('gc');
+const gc: unknown = runInNewContext('gc');
 
 const heapMegabytes = () => {
-  gc();
+  if (typeof gc !== 'function') throw new Error('V8 exposes no gc()');
+  Reflect.apply(gc, undefined, []);
   return process.memoryUsage().heapUsed / 1024 / 1024;
 };
 

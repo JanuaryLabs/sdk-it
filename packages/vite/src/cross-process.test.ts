@@ -68,7 +68,10 @@ test('two processes that build into one SDK folder at once generate one after th
     ),
   );
 
-  for (const { exitCode, stderr } of runs) assert.equal(exitCode, 0, stderr);
+  assert.deepEqual(
+    runs.map(({ exitCode, stderr }) => ({ exitCode, stderr })),
+    runs.map(({ stderr }) => ({ exitCode: 0, stderr })),
+  );
   const [first, firstEnd, second, secondEnd] = (await readFile(log, 'utf8'))
     .trim()
     .split('\n');

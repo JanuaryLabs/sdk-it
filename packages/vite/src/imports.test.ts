@@ -62,6 +62,20 @@ async function devServer(root: string) {
   });
 }
 
+/** Calls the function `name` of a module that the test loaded, or of one of its exports. */
+async function callOn(
+  target: unknown,
+  name: string,
+  ...args: unknown[]
+): Promise<unknown> {
+  const method: unknown =
+    typeof target === 'object' && target !== null
+      ? Reflect.get(target, name)
+      : undefined;
+  if (typeof method !== 'function') throw new TypeError(`no function ${name}`);
+  return Reflect.apply(method, target, args);
+}
+
 test('the dev server runs the SDK of an imported OpenAPI document', async () => {
   await using pets = await petServer('Rex');
   await using app = await workspaceDirectory('vite-imports-');
@@ -72,9 +86,12 @@ test('the dev server runs the SDK of an imported OpenAPI document', async () => 
   await writeFile(join(app.path, 'main.ts'), main);
   await using server = await devServer(app.path);
 
-  const { getPet } = await server.ssrLoadModule('/main.ts');
+  const loaded = await server.ssrLoadModule('/main.ts');
 
-  assert.deepEqual(await getPet('p1'), { name: 'Rex', path: '/pets/p1' });
+  assert.deepEqual(await callOn(loaded, 'getPet', 'p1'), {
+    name: 'Rex',
+    path: '/pets/p1',
+  });
 });
 
 test('a build bundles the SDK of an imported OpenAPI document', async () => {
@@ -94,9 +111,14 @@ test('a build bundles the SDK of an imported OpenAPI document', async () => {
     plugins: [sdkIt.imports()],
     build: { ssr: 'main.ts', outDir, emptyOutDir: true },
   });
-  const { getPet } = await import(pathToFileURL(join(outDir, 'main.js')).href);
+  const built: unknown = await import(
+    pathToFileURL(join(outDir, 'main.js')).href
+  );
 
-  assert.deepEqual(await getPet('p1'), { name: 'Rex', path: '/pets/p1' });
+  assert.deepEqual(await callOn(built, 'getPet', 'p1'), {
+    name: 'Rex',
+    path: '/pets/p1',
+  });
 });
 
 test('the dev server reloads the module when the imported document changes', async (t) => {
@@ -108,7 +130,7 @@ test('the dev server reloads the module when the imported document changes', asy
   await writeFile(join(app.path, 'main.ts'), main);
   await using server = await devServer(app.path);
   const first = await server.ssrLoadModule('/main.ts');
-  assert.deepEqual(await first.getPet('p1'), {
+  assert.deepEqual(await callOn(first, 'getPet', 'p1'), {
     name: 'Rex',
     path: '/pets/p1',
   });
@@ -117,8 +139,8 @@ test('the dev server reloads the module when the imported document changes', asy
 
   await waitFor(
     async () => {
-      const { getPet } = await server.ssrLoadModule('/main.ts');
-      assert.deepEqual(await getPet('p1'), {
+      const reloaded = await server.ssrLoadModule('/main.ts');
+      assert.deepEqual(await callOn(reloaded, 'getPet', 'p1'), {
         name: 'Fido',
         path: '/pets/p1',
       });
@@ -141,13 +163,8 @@ test('a document whose $ref does not resolve fails the import with the $ref and 
 
   await assert.rejects(server.ssrLoadModule('/main.ts'), (error: Error) => {
     assert.match(error.message, /Could not resolve \$ref \.\/missing\.yaml/);
-    assert.deepEqual(
-      {
-        line: Reflect.get(error, 'loc')?.line,
-        column: Reflect.get(error, 'loc')?.column,
-      },
-      { line: 15, column: 30 },
-    );
+    const location: unknown = Reflect.get(error, 'loc');
+    assert.partialDeepStrictEqual(location, { line: 15, column: 30 });
     return true;
   });
 });
@@ -171,8 +188,10 @@ test('the dev server reloads the module when a file outside its root that the do
   );
   await writeFile(join(web, 'main.ts'), main);
   await using server = await devServer(web);
-  const { getPet } = await server.ssrLoadModule('/main.ts');
-  await assert.rejects(getPet('x1'));
+  const loaded = await server.ssrLoadModule('/main.ts');
+  await assert.rejects(callOn(loaded, 'getPet', 'x1'), {
+    name: 'ParseError',
+  });
 
   await waitFor(
     async () => {
@@ -180,8 +199,11 @@ test('the dev server reloads the module when a file outside its root that the do
       // returns, and a write before the watcher is running is lost, so each
       // attempt writes again.
       await writeFile(parameters, petId('^x'));
-      const { getPet } = await server.ssrLoadModule('/main.ts');
-      assert.deepEqual(await getPet('x1'), { name: 'Rex', path: '/pets/x1' });
+      const reloaded = await server.ssrLoadModule('/main.ts');
+      assert.deepEqual(await callOn(reloaded, 'getPet', 'x1'), {
+        name: 'Rex',
+        path: '/pets/x1',
+      });
     },
     { signal: t.signal },
   );
@@ -225,9 +247,12 @@ test('a JSON document imported with the .openapi extension runs its SDK', async 
   );
   await using server = await devServer(app.path);
 
-  const { getPet } = await server.ssrLoadModule('/main.ts');
+  const loaded = await server.ssrLoadModule('/main.ts');
 
-  assert.deepEqual(await getPet('p1'), { name: 'Rex', path: '/pets/p1' });
+  assert.deepEqual(await callOn(loaded, 'getPet', 'p1'), {
+    name: 'Rex',
+    path: '/pets/p1',
+  });
 });
 
 test("a cold dev server pre-bundles the packages that the SDK of an imported document imports, and logs nothing but Vite's scan progress", async () => {
@@ -346,9 +371,11 @@ test("the dev server runs a derived document's client, generated from the backen
   await derivedWorkspace(app.path, '/books');
   await using server = await devServer(join(app.path, 'web'));
 
-  const { call } = await server.ssrLoadModule('/main.ts');
+  const loaded = await server.ssrLoadModule('/main.ts');
 
-  assert.deepEqual(await call('GET /books'), { path: '/books' });
+  assert.deepEqual(await callOn(loaded, 'call', 'GET /books'), {
+    path: '/books',
+  });
   assert.equal(
     await readFile(join(app.path, 'web/backend.openapi'), 'utf8'),
     '{}\n',
@@ -360,8 +387,10 @@ test('the dev server reloads a derived document when a backend file changes', as
   await using app = await workspaceDirectory('vite-derived-reload-');
   await derivedWorkspace(app.path, '/books');
   await using server = await devServer(join(app.path, 'web'));
-  const { call } = await server.ssrLoadModule('/main.ts');
-  await assert.rejects(call('GET /novels'));
+  const loaded = await server.ssrLoadModule('/main.ts');
+  await assert.rejects(callOn(loaded, 'call', 'GET /novels'), {
+    message: "The api has no endpoint 'GET /novels'",
+  });
 
   await waitFor(
     async () => {
@@ -371,8 +400,10 @@ test('the dev server reloads a derived document when a backend file changes', as
         join(app.path, 'backend/src/app.ts'),
         backendRoute('/novels'),
       );
-      const { call } = await server.ssrLoadModule('/main.ts');
-      assert.deepEqual(await call('GET /novels'), { path: '/novels' });
+      const reloaded = await server.ssrLoadModule('/main.ts');
+      assert.deepEqual(await callOn(reloaded, 'call', 'GET /novels'), {
+        path: '/novels',
+      });
     },
     { signal: t.signal },
   );
@@ -388,12 +419,12 @@ test("a document's module loads by its own URL, which a module from Vitest's fil
   );
   await using server = await devServer(app.path);
 
-  const { store } = await server.ssrLoadModule('/src/store.openapi.yaml.ts');
+  const loaded = await server.ssrLoadModule('/src/store.openapi.yaml.ts');
 
-  assert.deepEqual(await store.request('GET /pets/{petId}', { petId: 'p1' }), {
-    name: 'Rex',
-    path: '/pets/p1',
-  });
+  assert.deepEqual(
+    await callOn(loaded.store, 'request', 'GET /pets/{petId}', { petId: 'p1' }),
+    { name: 'Rex', path: '/pets/p1' },
+  );
 });
 
 test('the dev server runs the SDK of a document imported through a package.json subpath import (#store)', async () => {
@@ -417,9 +448,12 @@ test('the dev server runs the SDK of a document imported through a package.json 
   );
   await using server = await devServer(app.path);
 
-  const { getPet } = await server.ssrLoadModule('/main.ts');
+  const loaded = await server.ssrLoadModule('/main.ts');
 
-  assert.deepEqual(await getPet('p1'), { name: 'Rex', path: '/pets/p1' });
+  assert.deepEqual(await callOn(loaded, 'getPet', 'p1'), {
+    name: 'Rex',
+    path: '/pets/p1',
+  });
 });
 
 test('a subpath import of a module that is not a document loads that module unchanged', async () => {

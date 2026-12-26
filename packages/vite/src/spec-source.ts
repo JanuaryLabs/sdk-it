@@ -86,5 +86,5 @@ export class LazySpecSource implements SpecSource {
 }
 
 function startsWithProtocol(url: string): boolean {
-  return /^[a-zA-Z][a-zA-Z0-9+\-.]*:\/\//.test(url);
+  return /^[a-z][a-z0-9+\-.]*:\/\//i.test(url);
 }

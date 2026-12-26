@@ -83,7 +83,7 @@ function generatedModels() {
       await writeFiles(dir, contents);
       for (const [file, content] of Object.entries(contents)) {
         const model = /(?:models|outputs)\/([\w-]+)\.ts$/.exec(file)?.[1];
-        if (model && typeof content === 'string') {
+        if (model !== undefined && typeof content === 'string') {
           latest.set(model, content);
           written.emit('model', model, content);
         }
@@ -91,8 +91,13 @@ function generatedModels() {
     },
     /** Resolves when a generated `model` next contains `text`. */
     async next(model: string, text: string, signal: AbortSignal) {
-      for await (const [name, content] of on(written, 'model', { signal })) {
-        if (name === model && content.includes(text)) {
+      const events: AsyncIterable<unknown[]> = on(written, 'model', { signal });
+      for await (const [name, content] of events) {
+        if (
+          name === model &&
+          typeof content === 'string' &&
+          content.includes(text)
+        ) {
           return;
         }
       }

@@ -167,7 +167,7 @@ test('concurrent different specs serialize writes and formatting for one output'
   );
   const client = await readFile(join(output, 'api', 'example.ts'), 'utf8');
   const last = completed[2];
-  assert.ok(last !== undefined);
+  if (last === undefined) throw new Error('fewer than three generations ran');
   assert.ok(
     client.includes(last),
     'final client must match the last complete generation',
@@ -181,8 +181,8 @@ void test.each([false, true], (failFirst) =>
     );
     await writeFile(join(workspace.path, 'main.js'), '');
     const output = join(workspace.path, 'sdk');
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
     const formatted: string[] = [];
     const firstFailure = new Error('first formatter failed');
     const alpha = sdkIt.document(spec('getAlpha'), {
@@ -193,7 +193,7 @@ void test.each([false, true], (failFirst) =>
       async formatCode() {
         formatted.push('A');
         if (formatted.length === 1) {
-          entered.resolve();
+          entered.resolve(undefined);
           await release.promise;
           if (failFirst) throw firstFailure;
         }
@@ -215,10 +215,10 @@ void test.each([false, true], (failFirst) =>
     try {
       await untilAborted(entered.promise, t.signal);
       for (const plugin of [beta, beta, alpha]) {
-        const queued = Promise.withResolvers<void>();
+        const queued = Promise.withResolvers<undefined>();
         builds.push(
           buildWith(
-            entering(plugin, () => queued.resolve()),
+            entering(plugin, () => queued.resolve(undefined)),
             workspace.path,
           ),
         );
@@ -226,7 +226,7 @@ void test.each([false, true], (failFirst) =>
         await untilAborted(queued.promise, t.signal);
       }
     } finally {
-      release.resolve();
+      release.resolve(undefined);
       await settled;
     }
     const results = await settled;
@@ -239,8 +239,9 @@ void test.each([false, true], (failFirst) =>
         'fulfilled',
       ],
     );
-    if (results[0]?.status === 'rejected')
-      assert.match(results[0].reason.message, /first formatter failed/);
+    if (failFirst) {
+      await assert.rejects(first, /first formatter failed/);
+    }
     await buildWith(alpha, workspace.path);
     assert.deepEqual(
       formatted,

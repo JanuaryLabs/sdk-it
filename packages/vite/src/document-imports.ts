@@ -66,7 +66,8 @@ export class DocumentImports {
           ...options,
           skipSelf: true,
         });
-        if (!resolved || resolved.external) return null;
+        // Vite's dev server leaves `external` out, and passes on 'relative'.
+        if (!resolved || Boolean(resolved.external)) return null;
         if (subpath && !isDocument(resolved.id)) return resolved;
         return `${resolved.id}.ts`;
       },
