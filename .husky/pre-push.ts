@@ -15,7 +15,7 @@ await prePush([
   new MergeUpstream(),
   new NewestRelease({ scopes: ['@zukhruf'] }),
   new Build({
-    targets: ['build', 'api-report'],
+    targets: ['lint', 'typecheck', 'build', 'api-report'],
     env: { VITE_SPEC: './openapi.ci.json' },
   }),
 ]);
