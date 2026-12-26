@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import { AnalyzedDocument, analysisWorkspace } from '@sdk-it/testing';
 
 void test('two routes that return different interfaces with one name fail analysis, naming both declarations', async () => {
   // Arrange
@@ -101,9 +101,7 @@ app.get('/matches/first', validate(() => ({})), (c) => {
     properties: { code: { type: 'string' } },
   });
   assert.deepStrictEqual(
-    spec.paths['/matches/first']?.get?.responses?.['200']?.content?.[
-      'application/json'
-    ]?.schema,
+    new AnalyzedDocument(spec).body('GET /matches/first', 200),
     { $ref: '#/components/schemas/Match' },
   );
 });

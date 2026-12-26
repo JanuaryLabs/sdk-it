@@ -1,14 +1,18 @@
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, typecheck } from '@sdk-it/testing';
+import {
+  AnalyzedDocument,
+  analysisWorkspace,
+  typecheck,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 function route(against: string, imports = '') {
@@ -32,7 +36,7 @@ function refs(value: unknown): string[] {
   if (Array.isArray(value)) {
     return value.flatMap(refs);
   }
-  if (value && typeof value === 'object') {
+  if (typeof value === 'object' && value !== null) {
     return Object.entries(value).flatMap(([key, child]) =>
       key === '$ref' && typeof child === 'string' ? [child] : refs(child),
     );
@@ -86,16 +90,14 @@ void client.request('POST /shortcuts', {
 `,
   );
   const configPath = join(output, 'tsconfig.json');
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  config.compilerOptions.strict = true;
-  await writeFile(configPath, JSON.stringify(config));
 
   const { files, diagnostics } = typecheck(configPath);
 
-  assert.ok(spec.components.schemas?.JsonValue);
+  const components = new AnalyzedDocument(spec).componentNames();
+  assert.ok(components.includes('JsonValue'));
   for (const ref of refs(spec.paths)) {
     const name = ref.replace('#/components/schemas/', '');
-    assert.ok(spec.components.schemas?.[name], `${ref} resolves`);
+    assert.ok(components.includes(name), `${ref} resolves`);
   }
   assert.ok(files.includes(consumerPath));
   assert.deepStrictEqual(diagnostics, []);
@@ -140,10 +142,12 @@ export const leaf = z.object({
     'route.ts': route('inputs.leaf', `import * as inputs from './inputs';`),
   });
 
-  const leaf = spec.components.schemas?.Leaf;
-  assert.ok(leaf && !('$ref' in leaf));
-  assert.deepStrictEqual(leaf.properties?.label, { type: 'string' });
-  assert.deepStrictEqual(leaf.properties?.next, {
+  const document = new AnalyzedDocument(spec);
+  const component = spec.components.schemas?.Leaf;
+  assert.ok(component, 'the document has the component Leaf');
+  const leaf = document.inline(component);
+  assert.deepStrictEqual(document.property(leaf, 'label'), { type: 'string' });
+  assert.deepStrictEqual(document.property(leaf, 'next'), {
     $ref: '#/components/schemas/Leaf',
   });
   assert.deepStrictEqual(leaf.required, ['label']);

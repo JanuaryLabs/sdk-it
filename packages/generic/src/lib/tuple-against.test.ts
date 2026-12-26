@@ -2,12 +2,16 @@ import { describe, test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, parseErrorFor, typecheck } from '@sdk-it/testing';
+import {
+  analysisWorkspace,
+  loadGeneratedModule,
+  parseErrorFor,
+  typecheck,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const route = `import { Hono } from 'hono';
@@ -56,19 +60,18 @@ describe('a z.tuple against', () => {
       'route.ts': route,
     });
     const output = await generated(workspace);
-    const { createPairs } = await import(
-      pathToFileURL(join(output, 'src/index.ts')).href
-    );
-    const client = createPairs({
+    const sdk = await loadGeneratedModule(join(output, 'src/index.ts'));
+    const client = sdk.createClient('createPairs', {
       baseUrl: 'https://api.test',
       fetch: async () => new Response(null, { status: 204 }),
     });
     const valid = { pair: ['a', 1], head: ['a', 1, 2] };
 
     // Act and assert
-    await assert.doesNotReject(client.request('POST /pairs', valid));
-    await assert.doesNotReject(
-      client.request('POST /pairs', { ...valid, head: ['a'] }),
+    assert.equal(await client.request('POST /pairs', valid), null);
+    assert.equal(
+      await client.request('POST /pairs', { ...valid, head: ['a'] }),
+      null,
     );
   });
 
@@ -88,10 +91,8 @@ describe('a z.tuple against', () => {
           { 'route.ts': route },
         );
         const output = await generated(workspace);
-        const { createPairs } = await import(
-          pathToFileURL(join(output, 'src/index.ts')).href
-        );
-        const client = createPairs({
+        const sdk = await loadGeneratedModule(join(output, 'src/index.ts'));
+        const client = sdk.createClient('createPairs', {
           baseUrl: 'https://api.test',
           fetch: async () => new Response(null, { status: 204 }),
         });

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, typecheck } from '@sdk-it/testing';
+import {
+  AnalyzedDocument,
+  analysisWorkspace,
+  typecheck,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 test('UIMessage from ai becomes one shared model that compiles in the generated client', async () => {
@@ -38,35 +42,18 @@ app.get('/second', validate(() => ({})), (c) => {
 
   using project = openAnalysisProject(dir.tsconfig);
   const { paths, components } = await analyze(project, { responseAnalyzer });
-  const document = JSON.stringify({ paths, components });
-  assert.doesNotMatch(document, /"type":"undefined"/);
-  const {
-    paths: documented,
-  }: {
-    paths: Record<
-      string,
-      {
-        get: {
-          responses: {
-            200: {
-              content: {
-                'application/json': {
-                  schema: { properties: { messages: { items: unknown } } };
-                };
-              };
-            };
-          };
-        };
-      }
-    >;
-  } = JSON.parse(document);
-  for (const path of ['/first', '/second']) {
-    assert.deepStrictEqual(
-      documented[path]?.get.responses[200].content['application/json'].schema
-        .properties.messages.items,
-      { $ref: '#/components/schemas/UIMessage' },
-    );
-  }
+  assert.doesNotMatch(
+    JSON.stringify({ paths, components }),
+    /"type":"undefined"/,
+  );
+  const document = new AnalyzedDocument({ paths, components });
+  const messages = (['GET /first', 'GET /second'] as const).map((endpoint) =>
+    document.items(document.property(document.body(endpoint, 200), 'messages')),
+  );
+  assert.deepStrictEqual(messages, [
+    { $ref: '#/components/schemas/UIMessage' },
+    { $ref: '#/components/schemas/UIMessage' },
+  ]);
   const output = join(dir.path, 'client');
   await generate(
     {
@@ -84,9 +71,6 @@ app.get('/second', validate(() => ({})), (c) => {
     },
   );
   const configPath = join(output, 'tsconfig.json');
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  config.compilerOptions.strict = true;
-  await writeFile(configPath, JSON.stringify(config));
   const consumerPath = join(output, 'src', 'consumer.ts');
   await writeFile(
     consumerPath,

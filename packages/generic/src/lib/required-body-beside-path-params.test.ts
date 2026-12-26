@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, parseErrorFor, typecheck } from '@sdk-it/testing';
+import {
+  analysisWorkspace,
+  loadGeneratedModule,
+  parseErrorFor,
+  typecheck,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const routes = `import { Hono } from 'hono';
@@ -65,9 +69,6 @@ test('required body fields beside path params stay required in the generated cli
     },
   );
   const configPath = join(output, 'tsconfig.json');
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  config.compilerOptions.strict = true;
-  await writeFile(configPath, JSON.stringify(config));
   const consumerPath = join(output, 'src', 'consumer.ts');
   await writeFile(
     consumerPath,
@@ -116,11 +117,9 @@ test('generated client rejects a request missing a required body field before fe
       mode: 'full',
     },
   );
-  const { createChats } = await import(
-    pathToFileURL(join(output, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(output, 'src/index.ts'));
   const requests: Request[] = [];
-  const client = createChats({
+  const client = sdk.createClient('createChats', {
     baseUrl: 'https://example.test',
     fetch: async (request: Request) => {
       requests.push(request);

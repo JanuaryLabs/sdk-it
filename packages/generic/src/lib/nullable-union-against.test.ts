@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { operationInputs, toIR } from '@sdk-it/spec';
-import { analysisWorkspace } from '@sdk-it/testing';
+import {
+  type ProcessedSchemaObject,
+  operationInputs,
+  toIR,
+} from '@sdk-it/spec';
+import { analysisWorkspace, loadGeneratedModule } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 // text2sql's inputs.stringBoolean: zod writes the coerced union as a union of
@@ -65,8 +68,9 @@ void test('a nullish coerced union against keeps its union and null in the IR ev
   const operation = ir.paths['/providers']?.get;
   assert.ok(operation, 'GET /providers');
   const [input] = operationInputs(ir, operation);
+  const schema: ProcessedSchemaObject = input.schema;
   assert.equal(
-    shape(input?.schema['x-properties']?.enabledOnly),
+    shape(schema['x-properties']?.enabledOnly),
     'anyOf(anyOf(string,boolean),null)',
   );
 });
@@ -105,10 +109,8 @@ app.post('/providers', validate((payload) => ({
       mode: 'full',
     },
   );
-  const { createProviders } = await import(
-    pathToFileURL(join(output, 'src/index.ts')).href
-  );
-  const client = createProviders({
+  const sdk = await loadGeneratedModule(join(output, 'src/index.ts'));
+  const client = sdk.createClient('createProviders', {
     baseUrl: 'https://api.test',
     fetch: async () => new Response(null, { status: 204 }),
   });
@@ -117,5 +119,7 @@ app.post('/providers', validate((payload) => ({
   const prepared = await client.prepare('POST /providers', { enabled: null });
 
   // Assert
-  assert.deepEqual(JSON.parse(String(prepared.init.body)), { enabled: null });
+  assert.deepEqual(await new Response(prepared.init.body).json(), {
+    enabled: null,
+  });
 });

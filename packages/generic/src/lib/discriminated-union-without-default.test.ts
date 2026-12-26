@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, parseErrorFor } from '@sdk-it/testing';
+import {
+  analysisWorkspace,
+  loadGeneratedModule,
+  parseErrorFor,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 test('a discriminated union validated by a Hono route refuses an input without its discriminator', async () => {
@@ -49,10 +52,8 @@ app.post(
       mode: 'full',
     },
   );
-  const { createPatients } = await import(
-    pathToFileURL(join(output, 'src/index.ts')).href
-  );
-  const client = createPatients({
+  const sdk = await loadGeneratedModule(join(output, 'src/index.ts'));
+  const client = sdk.createClient('createPatients', {
     baseUrl: 'https://api.test',
     fetch: async () => new Response(null, { status: 204 }),
   });
@@ -75,7 +76,8 @@ app.post(
       return true;
     },
   );
-  await assert.doesNotReject(
-    client.request('POST /patients', { medications: { answer: 'none' } }),
+  assert.equal(
+    await client.request('POST /patients', { medications: { answer: 'none' } }),
+    null,
   );
 });

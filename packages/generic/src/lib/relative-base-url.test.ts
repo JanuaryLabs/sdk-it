@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import { analysisWorkspace, loadGeneratedModule } from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const routes = `import { Hono } from 'hono';
@@ -121,13 +120,11 @@ test('a relative baseUrl without location rejects the request with a TypeError n
       mode: 'full',
     },
   );
-  const { createItems } = await import(
-    pathToFileURL(join(output, 'src/index.ts')).href
-  );
+  const sdk = await loadGeneratedModule(join(output, 'src/index.ts'));
   assert.equal('location' in globalThis, false);
   const fetch = async () => Response.json({ items: ['a'] });
 
-  const client = createItems({ baseUrl: '/api', fetch });
+  const client = sdk.createClient('createItems', { baseUrl: '/api', fetch });
 
   await assert.rejects(client.request('GET /items', {}), {
     name: 'TypeError',

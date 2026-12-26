@@ -1,16 +1,21 @@
-import type { Hono } from 'hono';
+import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createRequire, findPackageJSON } from 'node:module';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
+import { valueAtPointer } from '@sdk-it/core/json-pointer.js';
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, typecheck } from '@sdk-it/testing';
+import {
+  AnalyzedDocument,
+  analysisWorkspace,
+  loadGeneratedModule,
+  typecheck,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 test('published middleware preserves source error responses through client generation', async () => {
@@ -31,7 +36,9 @@ app.post('/items', validate('application/json', (payload) => ({
 `,
   });
   const manifest = findPackageJSON('@sdk-it/hono', import.meta.url);
-  assert.ok(manifest, '@sdk-it/hono resolves from this test');
+  if (manifest === undefined) {
+    throw new Error('@sdk-it/hono does not resolve from this test');
+  }
   const packageRoot = dirname(manifest);
   const installed = join(dir.path, 'node_modules/@sdk-it/hono');
   // npm pack prints only the tarball's file name on stdout; its --json shape differs between npm 11 and 12.
@@ -56,34 +63,46 @@ app.post('/items', validate('application/json', (payload) => ({
     createRequire(join(dir.path, 'route.ts')).resolve('@sdk-it/hono/runtime'),
     join(installed, 'dist/lib/runtime/index.js'),
   );
-  const { app }: { app: Hono } = await import(
-    pathToFileURL(join(dir.path, 'route.ts')).href
-  );
-  for (const [contentType, body, status, code] of [
-    ['application/json', '{"name":"Ada"}', 200, undefined],
-    ['application/json', '{', 400, 'api/invalid-json'],
-    ['application/json', 'null', 400, 'api/invalid-body'],
-    ['application/json', '{"name":1}', 400, 'api/validation-failed'],
-    ['text/plain', 'Ada', 415, 'api/unsupported-media-type'],
-    ['', '', 415, 'api/unsupported-media-type'],
-  ] as const) {
+  const route = await loadGeneratedModule(join(dir.path, 'route.ts'));
+  const app = route.value('app');
+  assert.ok(app instanceof Hono, 'route.ts exports its Hono app');
+  const send = async (contentType: string, body: string) => {
     const response = await app.request('/items', {
       method: 'POST',
       headers: { 'content-type': contentType },
       body,
     });
-    assert.equal(response.status, status);
-    const payload: {
-      cause: { code: string; detail: string };
-    } = await response.json();
-    if (code) {
-      assert.equal(payload.cause.code, code);
-      assert.equal(typeof payload.cause.detail, 'string');
-      assert.ok(!('details' in payload.cause));
-    } else {
-      assert.deepEqual(payload, { name: 'Ada' });
-    }
+    const payload: unknown = await response.json();
+    return { status: response.status, payload };
+  };
+  assert.deepEqual(await send('application/json', '{"name":"Ada"}'), {
+    status: 200,
+    payload: { name: 'Ada' },
+  });
+  const refusals = [];
+  for (const [contentType, body] of [
+    ['application/json', '{'],
+    ['application/json', 'null'],
+    ['application/json', '{"name":1}'],
+    ['text/plain', 'Ada'],
+    ['', ''],
+  ] as const) {
+    const { status, payload } = await send(contentType, body);
+    refusals.push({
+      status,
+      code: valueAtPointer(payload, ['cause', 'code']),
+      detail: typeof valueAtPointer(payload, ['cause', 'detail']),
+      details: valueAtPointer(payload, ['cause', 'details']),
+    });
   }
+  const explained = { detail: 'string', details: undefined };
+  assert.deepEqual(refusals, [
+    { status: 400, code: 'api/invalid-json', ...explained },
+    { status: 400, code: 'api/invalid-body', ...explained },
+    { status: 400, code: 'api/validation-failed', ...explained },
+    { status: 415, code: 'api/unsupported-media-type', ...explained },
+    { status: 415, code: 'api/unsupported-media-type', ...explained },
+  ]);
   const configPath = dir.tsconfig;
   const compilerOptions = {
     target: 'ESNext',
@@ -113,10 +132,13 @@ app.post('/items', validate('application/json', (payload) => ({
     '@sdk-it/source',
     'consumer-condition',
   ]);
-  const responses = published.paths['/items']?.post?.responses;
-  assert.ok(responses);
-  assert.deepEqual(Object.keys(responses), ['200', '400', '415']);
+  assert.deepEqual(new AnalyzedDocument(published).statuses('POST /items'), [
+    '200',
+    '400',
+    '415',
+  ]);
   assert.deepEqual(published, source);
+  const resolvedByNode = [];
   for (const module of ['Node16', 'NodeNext']) {
     await writeFile(
       configPath,
@@ -130,14 +152,12 @@ app.post('/items', validate('application/json', (payload) => ({
       }),
     );
     using project = openAnalysisProject(configPath);
-    assert.deepEqual(await analyze(project, { responseAnalyzer }), source);
+    resolvedByNode.push(await analyze(project, { responseAnalyzer }));
   }
+  assert.deepEqual(resolvedByNode, [source, source]);
 
   // Ordinary consumers still compile against declarations, and execute built JS.
-  const consumer = typecheck({
-    tsconfig: JSON.parse(await readFile(configPath, 'utf8')),
-    directory: dir.path,
-  });
+  const consumer = typecheck(configPath);
   assert.ok(
     consumer.files.includes(join(installed, 'dist/lib/runtime/validator.d.ts')),
   );
@@ -163,28 +183,28 @@ app.post('/items', validate('application/json', (payload) => ({
       mode: 'full',
     },
   );
-  const { createItems, BadRequest, UnsupportedMediaType } = await import(
-    pathToFileURL(join(output, 'src/index.ts')).href
+  const sdk = await loadGeneratedModule(join(output, 'src/index.ts'));
+  const requestSentAs = (contentType: string, body: string) =>
+    sdk
+      .createClient('createItems', {
+        baseUrl: 'http://localhost',
+        fetch: (request: Request) =>
+          app.fetch(
+            new Request(request, {
+              headers: { 'content-type': contentType },
+              body,
+            }),
+          ),
+      })
+      .request('POST /items', { name: 'Ada' });
+  await assert.rejects(
+    requestSentAs('application/json', '{'),
+    sdk.errorClass('BadRequest'),
   );
-  for (const [contentType, body, ErrorClass] of [
-    ['application/json', '{', BadRequest],
-    ['text/plain', 'Ada', UnsupportedMediaType],
-  ] as const) {
-    const client = createItems({
-      baseUrl: 'http://localhost',
-      fetch: (request: Request) =>
-        app.fetch(
-          new Request(request, {
-            headers: { 'content-type': contentType },
-            body,
-          }),
-        ),
-    });
-    await assert.rejects(
-      client.request('POST /items', { name: 'Ada' }),
-      ErrorClass,
-    );
-  }
+  await assert.rejects(
+    requestSentAs('text/plain', 'Ada'),
+    sdk.errorClass('UnsupportedMediaType'),
+  );
   await writeFile(
     join(output, 'src/consumer.ts'),
     `import type { ItemsEndpoints } from './index.ts';
@@ -196,17 +216,5 @@ function describe(error: ErrorResponse): string {
 void [statuses, describe];
 `,
   );
-  const clientConfig = JSON.parse(
-    await readFile(join(output, 'tsconfig.json'), 'utf8'),
-  );
-  assert.deepEqual(
-    typecheck({
-      tsconfig: {
-        ...clientConfig,
-        compilerOptions: { strict: true, ...clientConfig.compilerOptions },
-      },
-      directory: output,
-    }).diagnostics,
-    [],
-  );
+  assert.deepEqual(typecheck(join(output, 'tsconfig.json')).diagnostics, []);
 });

@@ -1,7 +1,7 @@
 import { test } from '@zukhruf/parameterized-test';
 import { Command } from '@zukhruf/process';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
@@ -9,6 +9,7 @@ import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
 import {
   type AnalysisWorkspace,
+  AnalyzedDocument,
   analysisWorkspace,
   typecheck,
 } from '@sdk-it/testing';
@@ -131,12 +132,8 @@ export function issues(error: Rejected) {
 }
 `,
   );
-  const configPath = join(output, 'tsconfig.json');
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  config.compilerOptions.strict = true;
-  await writeFile(configPath, JSON.stringify(config));
 
-  const { files, diagnostics } = typecheck(configPath);
+  const { files, diagnostics } = typecheck(join(output, 'tsconfig.json'));
 
   assert.doesNotMatch(JSON.stringify(spec), /"type":"any"/);
   assert.ok(files.includes(consumer));
@@ -198,12 +195,8 @@ export function issues(error: Rejected) {
 }
 `,
   );
-  const configPath = join(output, 'tsconfig.json');
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  config.compilerOptions.strict = true;
-  await writeFile(configPath, JSON.stringify(config));
 
-  const { files, diagnostics } = typecheck(configPath);
+  const { files, diagnostics } = typecheck(join(output, 'tsconfig.json'));
 
   assert.ok(files.includes(consumer));
   assert.deepStrictEqual(diagnostics, []);
@@ -219,47 +212,44 @@ const dataOnly = (properties: Record<string, unknown>) => ({
 void test.each(
   [
     {
-      route: '/widget',
+      endpoint: 'GET /widget',
       shape: 'an object literal with a method, an arrow and a class',
       expected: dataOnly({ id: { type: 'string', enum: ['w1'] } }),
     },
     {
-      route: '/shorthand',
+      endpoint: 'GET /shorthand',
       shape: 'an object literal with a shorthand function',
       expected: dataOnly({ id: { type: 'string', enum: ['s1'] } }),
     },
     {
-      route: '/typed',
+      endpoint: 'GET /typed',
       shape:
         'a value typed by an object type with required and optional functions',
       expected: dataOnly({ id: { type: 'string' } }),
     },
     {
-      route: '/gauge',
+      endpoint: 'GET /gauge',
       shape: 'a class instance with a function field and a method',
       component: 'Gauge',
       expected: dataOnly({ id: { type: 'string' } }),
     },
     {
-      route: '/gadget',
+      endpoint: 'GET /gadget',
       shape: 'an interface with a method and an optional callback',
       component: 'Gadget',
       expected: dataOnly({ id: { type: 'string' } }),
     },
-  ],
-  ({ route, shape, component, expected }) =>
+  ] as const,
+  ({ endpoint, shape, component, expected }) =>
     test(`a response that is ${shape} derives only its data`, async () => {
       await using workspace = await analysisWorkspace('derived-callables-', {
         'route.ts': routes,
       });
       const spec = await analyzeRoutes(workspace);
 
-      const schema =
-        spec.paths[route]?.get?.responses?.['200']?.content?.[
-          'application/json'
-        ]?.schema;
+      const schema = new AnalyzedDocument(spec).body(endpoint, 200);
 
-      if (component) {
+      if (component !== undefined) {
         assert.deepStrictEqual(schema, {
           $ref: `#/components/schemas/${component}`,
         });

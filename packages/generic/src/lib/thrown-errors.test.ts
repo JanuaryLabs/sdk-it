@@ -1,14 +1,18 @@
 import { test } from '@zukhruf/parameterized-test';
-import type { Hono } from 'hono';
+import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, typecheck } from '@sdk-it/testing';
+import {
+  AnalyzedDocument,
+  analysisWorkspace,
+  loadGeneratedModule,
+  typecheck,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 void test.each(
@@ -83,9 +87,11 @@ app.onError((error, c) => c.json({ message: error.message }, error instanceof HT
 ${['/first', '/second'].map((path) => `app.get('${path}', validate(() => ({})), (c) => { ${body} return c.json({ ok: true }); });`).join('\n')}
 `,
       });
-      const { app }: { app: Hono } = await import(
-        pathToFileURL(join(workspace.path, 'route.ts')).href
+      const module = await loadGeneratedModule(
+        join(workspace.path, 'route.ts'),
       );
+      const app = module.value('app');
+      assert.ok(app instanceof Hono, 'route.ts exports its Hono app');
       for (const path of ['/first', '/second']) {
         assert.equal((await app.request(path)).status, status);
       }
@@ -164,12 +170,14 @@ app.get('/items', validate((payload) => ({
 });
 `,
         });
-        const { app }: { app: Hono } = await import(
-          pathToFileURL(join(workspace.path, 'route.ts')).href
+        const module = await loadGeneratedModule(
+          join(workspace.path, 'route.ts'),
         );
+        const app = module.value('app');
+        assert.ok(app instanceof Hono, 'route.ts exports its Hono app');
         const response = await app.request('/items?conflict=yes');
         assert.equal(response.status, status);
-        const payload = await response.json();
+        const payload: unknown = await response.json();
         if (form === 'runtime parse') {
           assert.partialDeepStrictEqual(payload, {
             message: 'Validation failed',
@@ -189,7 +197,9 @@ app.get('/items', validate((payload) => ({
           responseAnalyzer,
         });
         assert.ok(
-          spec.paths['/items']?.get?.responses?.[status],
+          new AnalyzedDocument(spec)
+            .statuses('GET /items')
+            .includes(String(status)),
           `The real HTTP ${status} must be documented`,
         );
         const output = join(workspace.path, 'client');
@@ -270,9 +280,12 @@ export async function exercise(fetch: typeof globalThis.fetch, expected: unknown
           directory: source,
         });
         assert.deepEqual(diagnostics, []);
-        await (
-          await import(pathToFileURL(join(source, 'consumer.ts')).href)
-        ).exercise((request: Request) => app.fetch(request), payload);
+        const consumer = await loadGeneratedModule(join(source, 'consumer.ts'));
+        await consumer.call(
+          'exercise',
+          (request: Request) => app.fetch(request),
+          payload,
+        );
       }),
   ),
 );

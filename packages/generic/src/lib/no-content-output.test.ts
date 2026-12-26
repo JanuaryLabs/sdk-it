@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, typecheck } from '@sdk-it/testing';
+import {
+  analysisWorkspace,
+  loadGeneratedModule,
+  typecheck,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const routes = `import { Hono } from 'hono';
@@ -51,9 +54,6 @@ test('a 204 route is typed null in the Endpoints output', async () => {
     },
   );
   const configPath = join(output, 'tsconfig.json');
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  config.compilerOptions.strict = true;
-  await writeFile(configPath, JSON.stringify(config));
   const consumerPath = join(output, 'src', 'consumer.ts');
   await writeFile(
     consumerPath,
@@ -95,12 +95,13 @@ test('a 204 response resolves without throwing', async () => {
       mode: 'full',
     },
   );
-  const { createAccount } = await import(
-    pathToFileURL(join(output, 'src/index.ts')).href
-  );
-  const client = createAccount({
+  const sdk = await loadGeneratedModule(join(output, 'src/index.ts'));
+  const client = sdk.createClient('createAccount', {
     baseUrl: 'https://example.test',
     fetch: async () => new Response(null, { status: 204 }),
   });
-  await client.request('POST /me/password', { password: 'secret' });
+  assert.equal(
+    await client.request('POST /me/password', { password: 'secret' }),
+    null,
+  );
 });
