@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { inspect, isDeepStrictEqual } from 'node:util';
 import type {
   ContentObject,
   OperationObject,
@@ -15,8 +16,70 @@ import { valueAtPointer } from '@sdk-it/core/json-pointer.js';
 import { type Method, methods } from '@sdk-it/core/paths.js';
 import { followRef, isRef } from '@sdk-it/core/ref.js';
 import type { OpenAPIComponentsObject } from '@sdk-it/core/security.js';
+import { sortObjectKeys } from '@sdk-it/core/utils.js';
 
 type Schema = SchemaObject | ReferenceObject;
+
+/** A schema that a read gives, and how the union that holds it writes it. */
+interface Part<T extends Schema> {
+  schema: T;
+  written: Schema;
+}
+
+/** The JSON text of a value, the same for every order of its keys. */
+function jsonText(value: unknown): string {
+  return JSON.stringify(value, (_key, held: unknown) =>
+    typeof held === 'object' && held !== null && !Array.isArray(held)
+      ? sortObjectKeys<unknown>({ ...held })
+      : held,
+  );
+}
+
+/** By code unit, which no locale changes. */
+function byText(one: string, other: string): number {
+  if (one === other) {
+    return 0;
+  }
+  return one < other ? -1 : 1;
+}
+
+function kindRank(value: unknown): number {
+  const kind = value === null ? 'null' : typeof value;
+  return ['null', 'boolean', 'number', 'string', 'object'].indexOf(kind);
+}
+
+function byValue(one: unknown, other: unknown): number {
+  if (typeof one === 'number' && typeof other === 'number') {
+    return one - other;
+  }
+  if (typeof one === 'string' && typeof other === 'string') {
+    return byText(one, other);
+  }
+  return (
+    kindRank(one) - kindRank(other) || byText(jsonText(one), jsonText(other))
+  );
+}
+
+function partRank({ schema, written }: Part<Schema>): number {
+  if (!isRef(schema) && schema.type === 'null') {
+    return 0;
+  }
+  return isRef(written) ? 1 : 2;
+}
+
+function byPart(one: Part<Schema>, other: Part<Schema>): number {
+  const name = ({ written }: Part<Schema>) =>
+    isRef(written) ? written.$ref : '';
+  return (
+    partRank(one) - partRank(other) ||
+    byText(name(one), name(other)) ||
+    byText(jsonText(one.schema), jsonText(other.schema))
+  );
+}
+
+function inOrder<T extends Schema>(parts: Part<T>[]): T[] {
+  return parts.toSorted(byPart).map(({ schema }) => schema);
+}
 
 /** An operation as a generated client names it, such as `GET /items/{id}`. */
 export type Endpoint = `${Uppercase<Method>} /${string}`;
@@ -34,6 +97,47 @@ function read<T>(
   const value = entries.get(key);
   assert.ok(value !== undefined, `${missing}; ${thereIs([...entries.keys()])}`);
   return value;
+}
+
+/** The keys that lead to the first value that `written` holds in another way. */
+function firstChange(value: unknown, written: unknown): string[] {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    typeof written !== 'object' ||
+    written === null
+  ) {
+    return [];
+  }
+  const members: [string, unknown][] = Object.entries(value);
+  for (const [key, member] of members) {
+    const copy = valueAtPointer(written, [key]);
+    if (!Object.hasOwn(written, key) || !isDeepStrictEqual(member, copy)) {
+      return [key, ...firstChange(member, copy)];
+    }
+  }
+  return [];
+}
+
+/** The members as they are, after a check that none of them is there twice. */
+function distinct<T>(
+  members: T[],
+  owner: string,
+  same: (one: T, other: T) => boolean = isDeepStrictEqual,
+): T[] {
+  const place = (index: number) => {
+    const member = members[index];
+    return isRef(member) ? `${String(index)} (${member.$ref})` : String(index);
+  };
+  for (const [index, member] of members.entries()) {
+    const first = members.findIndex((other) => same(other, member));
+    if (first !== index) {
+      assert.fail(
+        `${owner} repeat ${JSON.stringify(member)}, at ${place(first)} and ${place(index)}`,
+      );
+    }
+  }
+  return members;
 }
 
 function readSchema(
@@ -68,7 +172,6 @@ function isResponse(value: unknown): value is ResponseObject {
   return (
     typeof value === 'object' &&
     value !== null &&
-    !isRef(value) &&
     'description' in value &&
     typeof value.description === 'string'
   );
@@ -81,16 +184,38 @@ export interface Analysis {
 }
 
 /**
- * The OpenAPI document that `analyze()` gives. A read fails when the document
- * holds nothing there, and names what it holds. A read into a schema refuses a
- * `$ref`, so a test says where it follows one: with `resolve`, or with
- * `branches` and `literals`, which read through each reference.
+ * The OpenAPI document that `analyze()` gives, which JSON must hold as it is: a
+ * key whose value is undefined would be lost in openapi.json. A value that JSON
+ * changes or drops fails, and the error names the first path that differs. A
+ * value that JSON cannot write, such as a cycle, fails with JSON's own error. A
+ * read fails when the document holds nothing there, and names what it holds.
+ *
+ * `resolve`, `branches`, `literals`, `requestBody` and `parameter` follow a
+ * `$ref`. `component`, `inline`, `property`, `propertyNames`, `items` and
+ * `members` refuse one where they read, so a test says where it follows it. A
+ * schema that a read gives can be a `$ref` itself. A response that is a `$ref`
+ * is refused, and no read follows it.
+ *
+ * A union has no order, so `members`, `branches` and `literals` give its parts in
+ * a fixed one: null, then what the document writes as a `$ref`, by that `$ref`,
+ * then the schemas written in place, by their JSON text with sorted keys. The
+ * values of `literals` are null, false, true, the numbers, the strings by code
+ * unit, then any other value by that text. A test compares the list: a `Set`
+ * hides a part that two members share.
  */
 export class AnalyzedDocument {
   readonly #document: Analysis;
   readonly #operations: Record<string, OperationObject> = {};
 
   constructor(document: Analysis) {
+    const json = JSON.stringify(document);
+    const written: unknown = JSON.parse(json);
+    if (!isDeepStrictEqual(document, written)) {
+      const path = firstChange(document, written);
+      assert.fail(
+        `JSON does not hold the document: ${path.join(' > ')} is ${inspect(valueAtPointer(document, path))}`,
+      );
+    }
     this.#document = document;
     for (const [path, item] of Object.entries(document.paths)) {
       for (const method of methods) {
@@ -124,6 +249,11 @@ export class AnalyzedDocument {
       `${endpoint} documents no ${key}; it documents ${statuses.join(', ') || 'none'}`,
     );
     const response = valueAtPointer(this.operation(endpoint).responses, [key]);
+    if (isRef(response)) {
+      assert.fail(
+        `${endpoint} documents ${key} as a reference to ${response.$ref}, which is not read`,
+      );
+    }
     assert.ok(
       isResponse(response),
       `${endpoint} documents ${key} with no response object`,
@@ -164,7 +294,12 @@ export class AnalyzedDocument {
       const parameter = isRef(entry)
         ? followRef<ParameterObject>(this.#document, entry.$ref)
         : entry;
-      parameters[`${parameter.in} ${parameter.name}`] = parameter;
+      const id = `${parameter.in} ${parameter.name}`;
+      assert.ok(
+        !Object.hasOwn(parameters, id),
+        `${endpoint} has the parameter ${id} twice`,
+      );
+      parameters[id] = parameter;
     }
     const key = `${location} ${name}`;
     return read(parameters, key, `${endpoint} has no parameter ${key}`);
@@ -174,10 +309,12 @@ export class AnalyzedDocument {
     return Object.keys(this.#document.components.schemas ?? {});
   }
 
+  /** The schema of a component, which must be written in place: a `$ref` fails. */
   component(name: string): SchemaObject {
     const { schemas } = this.#document.components;
-    return this.resolve(
+    return inline(
       read(schemas ?? {}, name, `the document has no component ${name}`),
+      `the component ${name}`,
     );
   }
 
@@ -219,7 +356,11 @@ export class AnalyzedDocument {
     return array.items;
   }
 
-  /** The members of a union as the document writes them, references included. */
+  /**
+   * The members of a union, each as the document writes it, references included.
+   * Two members that are written the same fail; a reference beside a copy of its
+   * target passes, which `branches` and `literals` refuse.
+   */
   members(schema: Schema, keyword: 'oneOf' | 'anyOf'): Schema[] {
     const union = this.inline(schema);
     const members = union[keyword];
@@ -227,34 +368,69 @@ export class AnalyzedDocument {
       members,
       `the schema has no ${keyword}; ${thereIs(Object.keys(union))}`,
     );
-    return members;
+    return inOrder(
+      distinct(members, `the ${keyword} members of the schema`).map(
+        (member) => ({ schema: member, written: member }),
+      ),
+    );
   }
 
   /**
    * Every schema that a value can match: the members of a union, with
    * references followed and inner unions flattened, one schema for each type
-   * of a type array, or the schema itself.
+   * of a type array, or the schema itself. A member that is there twice in one
+   * union fails, and so does a type that is there twice in one type array. Two
+   * different members can give equal branches.
    */
   branches(schema: Schema): SchemaObject[] {
-    const resolved = this.resolve(schema);
-    const members = resolved.oneOf ?? resolved.anyOf;
-    if (members) {
-      return members.flatMap((member) => this.branches(member));
-    }
-    return Array.isArray(resolved.type)
-      ? resolved.type.map((type) => ({ ...resolved, type }))
-      : [resolved];
+    return inOrder(
+      this.#leaves(schema).flatMap((leaf) => {
+        const { type: types } = leaf.schema;
+        return Array.isArray(types)
+          ? distinct(types, 'the types of a type array in the schema').map(
+              (type) => ({ ...leaf, schema: { ...leaf.schema, type } }),
+            )
+          : [leaf];
+      }),
+    );
   }
 
-  /** The enum values of each branch, in order. */
+  /**
+   * The enum values of the schema, or of each member of a union, with
+   * references followed and inner unions flattened. A member that is there twice
+   * in one union fails, and so does a value that is there twice in one enum. A
+   * value that two different members share is there once for each.
+   */
   literals(schema: Schema): unknown[] {
-    return this.branches(schema).flatMap((branch) => {
-      const values: unknown[] | undefined = branch.enum;
-      assert.ok(
-        values,
-        `a branch of the schema has no enum; ${thereIs(Object.keys(branch))}`,
-      );
-      return values;
-    });
+    return this.#leaves(schema)
+      .flatMap(({ schema: leaf }) => {
+        const values: unknown[] | undefined = leaf.enum;
+        assert.ok(
+          values,
+          `a branch of the schema has no enum; ${thereIs(Object.keys(leaf))}`,
+        );
+        return distinct(values, 'the values of an enum in the schema');
+      })
+      .toSorted(byValue);
+  }
+
+  #leaves(schema: Schema): Part<SchemaObject>[] {
+    const resolved = this.resolve(schema);
+    const members = resolved.oneOf ?? resolved.anyOf;
+    if (!members) {
+      return [{ schema: resolved, written: schema }];
+    }
+    return distinct(
+      members,
+      'the members of a union in the schema',
+      (one, other) => this.#isSameMember(one, other),
+    ).flatMap((member) => this.#leaves(member));
+  }
+
+  // Two components can have one shape, so two references are the same by name.
+  #isSameMember(one: Schema, other: Schema): boolean {
+    return isRef(one) && isRef(other)
+      ? one.$ref === other.$ref
+      : isDeepStrictEqual(this.resolve(one), this.resolve(other));
   }
 }

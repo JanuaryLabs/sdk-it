@@ -1,25 +1,19 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import {
-  type ReferenceObject,
-  type SchemaObject,
-  isReferenceObject,
-  isSchemaObject,
-} from 'openapi3-ts/oas31';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze, responseAnalyzer } from '@sdk-it/generic';
-import { analysisWorkspace } from '@sdk-it/testing';
+import {
+  AnalyzedDocument,
+  analysisWorkspace,
+  analyzedDocument,
+} from '@sdk-it/testing';
 
-function getNonNullBranch(schema: any) {
-  if (Array.isArray(schema.anyOf)) {
-    return schema.anyOf.find((candidate: any) => candidate.type !== 'null');
-  }
-  if (Array.isArray(schema.oneOf)) {
-    return schema.oneOf.find((candidate: any) => candidate.type !== 'null');
-  }
-  return schema;
+function documented(files: Record<string, string>): Promise<AnalyzedDocument> {
+  return analyzedDocument(files, (project) =>
+    analyze(project, { responseAnalyzer }),
+  );
 }
 
 const uiMessageSource = `
@@ -96,41 +90,27 @@ app.post('/users/:id/profile', validate((payload) => ({
       '/users/{id}/profile' in result1.paths,
       'Should have user profile path',
     );
+    const document = new AnalyzedDocument(result1);
+    const profile = document.operation('POST /users/{id}/profile');
     assert.strictEqual(
-      result1.paths['/users/{id}/profile']?.post?.operationId,
+      profile.operationId,
       'getUserProfile',
       'Should have correct operation ID',
     );
     assert.ok(result1.tags.includes('user'), 'Should include user tag');
-    const {
-      paths,
-    }: {
-      paths: Record<
-        string,
-        {
-          post: {
-            parameters: { in: string; name: string; required: boolean }[];
-            requestBody: {
-              content: Record<string, { schema: { properties: unknown } }>;
-            };
-          };
-        }
-      >;
-    } = JSON.parse(JSON.stringify(result1));
-    const profile = paths['/users/{id}/profile']?.post;
+    assert.strictEqual(profile.parameters?.length, 2);
+    assert.partialDeepStrictEqual(profile.parameters, [
+      { in: 'path', name: 'id', required: true, schema: { type: 'string' } },
+      {
+        in: 'query',
+        name: 'email',
+        required: false,
+        schema: { type: 'string', format: 'email' },
+      },
+    ]);
     assert.deepStrictEqual(
-      profile?.parameters.map(({ in: location, name, required }) => [
-        location,
-        name,
-        required,
-      ]),
-      [
-        ['path', 'id', true],
-        ['query', 'email', false],
-      ],
-    );
-    assert.deepStrictEqual(
-      profile?.requestBody.content['application/json']?.schema.properties,
+      document.inline(document.requestBody('POST /users/{id}/profile'))
+        .properties,
       { name: { type: 'string' } },
     );
   });
@@ -184,14 +164,11 @@ app.get('/resource/:id', validate((payload) => ({
       1,
       'Should have one path',
     );
-    assert.ok(
-      result2.paths['/resource/{id}']?.get?.responses?.['404'] !== undefined,
-      'Should have 404 error response',
+    const statuses = new AnalyzedDocument(result2).statuses(
+      'GET /resource/{id}',
     );
-    assert.ok(
-      result2.paths['/resource/{id}']?.get?.responses?.['200'] !== undefined,
-      'Should have 200 success response',
-    );
+    assert.ok(statuses.includes('404'), 'Should have 404 error response');
+    assert.ok(statuses.includes('200'), 'Should have 200 success response');
   });
 
   it('should handle multiple HTTP methods and content types', async () => {
@@ -306,15 +283,13 @@ app.post(
       'Should have one path',
     );
 
-    const vendorPath = result.paths['/vendor']?.post;
-    assert.ok(vendorPath, 'Should have vendor POST endpoint');
-    // Should have responses from all middlewares
+    const statuses = new AnalyzedDocument(result).statuses('POST /vendor');
     assert.ok(
-      vendorPath.responses?.['202'] !== undefined,
+      statuses.includes('202'),
       'Should have 202 response from earlyReturn middleware',
     );
     assert.ok(
-      vendorPath.responses?.['200'] !== undefined,
+      statuses.includes('200'),
       'Should have 200 response from main handler',
     );
   });
@@ -694,12 +669,8 @@ app.post(
       'Should have one path',
     );
 
-    const itemPath = result.paths['/items']?.post;
-    assert.ok(itemPath, 'Should have item POST endpoint');
-
-    // Should have responses from helper functions
     assert.ok(
-      itemPath.responses?.['200'] !== undefined,
+      new AnalyzedDocument(result).statuses('POST /items').includes('200'),
       'Should have 200 response from main handler',
     );
   });
@@ -739,37 +710,27 @@ app.post('/events', validate((payload) => ({
       'Should have one path',
     );
 
-    const operation = result.paths['/events']?.post;
-    assert.ok(operation, 'Should have POST /events');
+    const document = new AnalyzedDocument(result);
+    const body = document.requestBody('POST /events');
 
-    const requestBody = operation.requestBody;
-    const body =
-      requestBody && 'content' in requestBody
-        ? requestBody.content?.['application/json']?.schema
-        : undefined;
-    assert.ok(body && 'properties' in body, 'Should have request body schema');
-
-    const props = body.properties;
-    assert.ok(props, 'Should have properties');
-
-    assert.partialDeepStrictEqual(props.scheduledAt, {
+    assert.partialDeepStrictEqual(document.property(body, 'scheduledAt'), {
       type: 'string',
       format: 'date-time',
     });
-    assert.partialDeepStrictEqual(props.dateOnly, {
+    assert.partialDeepStrictEqual(document.property(body, 'dateOnly'), {
       type: 'string',
       format: 'date',
     });
 
     // z.date() => { type: "string", format: "date-time", "x-zod-type": "date" }
-    assert.deepStrictEqual(props.nativeDate, {
+    assert.deepStrictEqual(document.property(body, 'nativeDate'), {
       type: 'string',
       format: 'date-time',
       'x-zod-type': 'date',
     });
 
     // z.coerce.date() => { type: "string", format: "date-time", "x-zod-type": "coerce-date" }
-    assert.deepStrictEqual(props.coercedDate, {
+    assert.deepStrictEqual(document.property(body, 'coercedDate'), {
       type: 'string',
       format: 'date-time',
       'x-zod-type': 'coerce-date',
@@ -777,7 +738,7 @@ app.post('/events', validate((payload) => ({
   });
 
   it('should handle optional date validators', async () => {
-    await using workspace = await analysisWorkspace('generic-', {
+    const document = await documented({
       'index.ts': `
 import { validate } from '@sdk-it/hono/runtime';
 import { Hono } from 'hono';
@@ -799,26 +760,10 @@ app.post('/events/:id', validate((payload) => ({
 `,
     });
 
-    using project = openAnalysisProject(workspace.tsconfig);
-    const result = await analyze(project, {
-      responseAnalyzer: responseAnalyzer,
-    });
-
-    const operation = result.paths['/events/{id}']?.post;
-    assert.ok(operation, 'Should have POST /events/{id}');
-
-    const requestBody = operation.requestBody;
-    const body =
-      requestBody && 'content' in requestBody
-        ? requestBody.content?.['application/json']?.schema
-        : undefined;
-    assert.ok(body && 'properties' in body, 'Should have request body schema');
-
-    const props = body.properties;
-    assert.ok(props, 'Should have properties');
+    const body = document.inline(document.requestBody('POST /events/{id}'));
 
     // optional z.date() preserves x-zod-type and is not required
-    assert.deepStrictEqual(props.scheduledAt, {
+    assert.deepStrictEqual(document.property(body, 'scheduledAt'), {
       type: 'string',
       format: 'date-time',
       'x-zod-type': 'date',
@@ -829,7 +774,7 @@ app.post('/events/:id', validate((payload) => ({
     );
 
     // optional z.coerce.date() preserves x-zod-type and is not required
-    assert.deepStrictEqual(props.coercedDate, {
+    assert.deepStrictEqual(document.property(body, 'coercedDate'), {
       type: 'string',
       format: 'date-time',
       'x-zod-type': 'coerce-date',
@@ -841,7 +786,7 @@ app.post('/events/:id', validate((payload) => ({
   });
 
   it('should handle date validators in query params', async () => {
-    await using workspace = await analysisWorkspace('generic-', {
+    const document = await documented({
       'index.ts': `
 import { validate } from '@sdk-it/hono/runtime';
 import { Hono } from 'hono';
@@ -862,32 +807,14 @@ app.get('/events', validate((payload) => ({
 `,
     });
 
-    using project = openAnalysisProject(workspace.tsconfig);
-    const result = await analyze(project, {
-      responseAnalyzer: responseAnalyzer,
-    });
-
-    const operation = result.paths['/events']?.get;
-    assert.ok(operation, 'Should have GET /events');
-
-    const params = (operation.parameters ?? []).flatMap((parameter) =>
-      isReferenceObject(parameter) ? [] : [parameter],
+    assert.partialDeepStrictEqual(
+      document.parameter('GET /events', 'query', 'since'),
+      { required: false, schema: { type: 'string', format: 'date-time' } },
     );
-    const since = params.find((p) => p.name === 'since');
-    assert.ok(since, 'Should have since parameter');
-    assert.equal(since.required, false);
-    assert.partialDeepStrictEqual(since.schema, {
-      type: 'string',
-      format: 'date-time',
-    });
-
-    const before = params.find((p) => p.name === 'before');
-    assert.ok(before, 'Should have before parameter');
-    assert.equal(before.required, true);
-    assert.partialDeepStrictEqual(before.schema, {
-      type: 'string',
-      format: 'date',
-    });
+    assert.partialDeepStrictEqual(
+      document.parameter('GET /events', 'query', 'before'),
+      { required: true, schema: { type: 'string', format: 'date' } },
+    );
   });
 
   it('should respect depth limits when following call expressions', async () => {
@@ -954,7 +881,7 @@ app.get(
   });
 
   it('should deduplicate named middleware responses across operations', async () => {
-    await using workspace = await analysisWorkspace('generic-', {
+    const document = await documented({
       'test.ts': `
 import { validate } from '@sdk-it/hono/runtime';
 import { Hono, type MiddlewareHandler } from 'hono';
@@ -995,37 +922,26 @@ app.post('/users', authenticate(), validate((p) => ({
 `,
     });
 
-    using project = openAnalysisProject(workspace.tsconfig);
-    const result = await analyze(project, {
-      responseAnalyzer: responseAnalyzer,
-    });
-
     // Shared middleware schema should exist once in components
     const sharedKey = 'authenticate401_application_problem+json';
     assert.ok(
-      result.components.schemas?.[sharedKey],
+      document.componentNames().includes(sharedKey),
       'Should have shared schema for authenticate 401',
     );
 
     // Both operations should reference the shared schema via $ref
-    const listUsers = result.paths['/users']?.get;
-    const createUser = result.paths['/users']?.post;
-    const listRef =
-      listUsers?.responses?.['401']?.content?.['application/problem+json']
-        ?.schema;
-    const createRef =
-      createUser?.responses?.['401']?.content?.['application/problem+json']
-        ?.schema;
-    assert.deepStrictEqual(listRef, {
-      $ref: `#/components/schemas/${sharedKey}`,
-    });
-    assert.deepStrictEqual(createRef, {
-      $ref: `#/components/schemas/${sharedKey}`,
-    });
+    assert.deepStrictEqual(
+      document.body('GET /users', 401, 'application/problem+json'),
+      { $ref: `#/components/schemas/${sharedKey}` },
+    );
+    assert.deepStrictEqual(
+      document.body('POST /users', 401, 'application/problem+json'),
+      { $ref: `#/components/schemas/${sharedKey}` },
+    );
   });
 
   it('should not deduplicate anonymous middleware responses', async () => {
-    await using workspace = await analysisWorkspace('generic-', {
+    const document = await documented({
       'test.ts': `
 import { validate } from '@sdk-it/hono/runtime';
 import { Hono } from 'hono';
@@ -1058,24 +974,29 @@ app.get('/items',
 `,
     });
 
-    using project = openAnalysisProject(workspace.tsconfig);
-    const result = await analyze(project, {
-      responseAnalyzer: responseAnalyzer,
-    });
-
     // No shared schemas should exist since there are no named middlewares
-    const sharedSchemaKeys = Object.keys(result.components.schemas ?? {});
     assert.ok(
-      !sharedSchemaKeys.some((k) => k.includes('401') || k.includes('403')),
+      !document
+        .componentNames()
+        .some((k) => k.includes('401') || k.includes('403')),
       'Should not have any shared middleware schemas',
     );
 
-    // Responses should be inlined, not $ref
-    const getItem = result.paths['/items/{id}']?.get;
-    const schema200 =
-      getItem?.responses?.['200']?.content?.['application/json']?.schema;
-    assert.ok(
-      schema200 && !('$ref' in schema200),
+    assert.deepStrictEqual(
+      document.body('GET /items/{id}', 200),
+      {
+        type: 'object',
+        properties: {
+          item: {
+            type: 'object',
+            properties: {},
+            required: [],
+            additionalProperties: false,
+          },
+        },
+        required: ['item'],
+        additionalProperties: false,
+      },
       '200 response should be inlined',
     );
   });
@@ -1118,68 +1039,48 @@ app.get('/users/:userId', validate((payload) => ({
       responseAnalyzer: responseAnalyzer,
     });
 
-    // Check getUsers parameters
-    const getUsers = result.paths['/users']?.get;
-    assert.ok(getUsers, 'Should have GET /users');
-
-    const params = (getUsers.parameters ?? []).flatMap((parameter) =>
-      isReferenceObject(parameter) ? [] : [parameter],
+    const document = new AnalyzedDocument(result);
+    assert.deepStrictEqual(
+      document.parameter('GET /users', 'query', 'page').schema,
+      {
+        anyOf: [
+          {
+            type: 'integer',
+            exclusiveMinimum: 0,
+            maximum: Number.MAX_SAFE_INTEGER,
+            default: 1,
+            'x-zod-type': 'coerce-number',
+          },
+          { type: 'null' },
+        ],
+      },
+      'page keeps "integer" (from .int()) and x-zod-type on the non-null branch',
     );
-
-    const pageParam = params.find((p) => p.name === 'page');
-    assert.ok(pageParam, 'Should have page parameter');
-
-    // The anyOf wrapper from .nullish() should contain type: "integer"
-    const pageInnerSchema = getNonNullBranch(pageParam.schema);
-    assert.strictEqual(
-      pageInnerSchema.type,
-      'integer',
-      'page parameter should have type "integer" (from .int())',
+    assert.deepStrictEqual(
+      document.parameter('GET /users', 'query', 'limit').schema,
+      {
+        anyOf: [
+          {
+            type: 'integer',
+            minimum: 1,
+            maximum: 1000,
+            default: 50,
+            'x-zod-type': 'coerce-number',
+          },
+          { type: 'null' },
+        ],
+      },
+      'limit keeps "integer" (from .int()) and x-zod-type on the non-null branch',
     );
-    assert.strictEqual(
-      pageInnerSchema['x-zod-type'],
-      'coerce-number',
-      'page parameter should preserve x-zod-type on the non-null branch',
-    );
-
-    const limitParam = params.find((p) => p.name === 'limit');
-    assert.ok(limitParam, 'Should have limit parameter');
-
-    const limitInnerSchema = getNonNullBranch(limitParam.schema);
-    assert.strictEqual(
-      limitInnerSchema.type,
-      'integer',
-      'limit parameter should have type "integer" (from .int())',
-    );
-    assert.strictEqual(
-      limitInnerSchema['x-zod-type'],
-      'coerce-number',
-      'limit parameter should preserve x-zod-type on the non-null branch',
-    );
-
-    // Check getUserById path parameter
-    const getUserById = result.paths['/users/{userId}']?.get;
-    assert.ok(getUserById, 'Should have GET /users/{userId}');
-
-    const byIdParams = (getUserById.parameters ?? []).flatMap((parameter) =>
-      isReferenceObject(parameter) ? [] : [parameter],
-    );
-    const userIdParam = byIdParams.find((p) => p.name === 'userId');
-    assert.ok(userIdParam, 'Should have userId parameter');
-    const userIdSchema = userIdParam.schema;
-    assert.ok(
-      userIdSchema && isSchemaObject(userIdSchema),
-      'userId parameter should have an inline schema',
-    );
-    assert.strictEqual(
-      userIdSchema.type,
-      'integer',
-      'userId parameter should have type "integer" (from .int())',
-    );
-    assert.strictEqual(
-      userIdSchema['x-zod-type'],
-      'coerce-number',
-      'userId parameter should preserve x-zod-type',
+    assert.deepStrictEqual(
+      document.parameter('GET /users/{userId}', 'path', 'userId').schema,
+      {
+        type: 'integer',
+        exclusiveMinimum: 0,
+        maximum: Number.MAX_SAFE_INTEGER,
+        'x-zod-type': 'coerce-number',
+      },
+      'userId keeps "integer" (from .int()) and x-zod-type',
     );
 
     // Full pipeline: analyze → render → assert .int() in the generated inputs
@@ -1197,18 +1098,18 @@ app.get('/users/:userId', validate((payload) => ({
       useTsExtension: true,
       pagination: false,
     });
-    const inputSchema = (name: string) =>
-      Object.entries(files)
+    const inputSchema = (name: string) => {
+      const match = Object.entries(files)
         .filter(([path]) => path.startsWith('inputs/'))
         .map(([, text]) =>
-          new RegExp(`^export const ${name} = ([\\s\\S]*?);$`, 'm').exec(text),
+          new RegExp(`^export const ${name} = [\\s\\S]*?;$`, 'm').exec(text),
         )
-        .find((match) => match !== null)?.[1];
+        .find((found) => found !== null);
+      assert.ok(match, `Should have generated ${name}`);
+      return match[0];
+    };
 
-    // Find getUsers schema in generated output
     const getUsersZod = inputSchema('getUsersSchema');
-
-    assert.ok(getUsersZod, 'Should have generated getUsers schema');
     assert.ok(
       getUsersZod.includes("'page': z.coerce.number().int().gt(0)"),
       `Generated getUsers schema should preserve coerce for page but got: ${getUsersZod}`,
@@ -1218,10 +1119,7 @@ app.get('/users/:userId', validate((payload) => ({
       `Generated getUsers schema should preserve coerce for limit but got: ${getUsersZod}`,
     );
 
-    // Find getUserById schema in generated output
     const getUserByIdZod = inputSchema('getUserByIdSchema');
-
-    assert.ok(getUserByIdZod, 'Should have generated getUserById schema');
     assert.ok(
       getUserByIdZod.includes('z.coerce.number().int().gt(0)'),
       `Generated getUserById Zod schema should preserve coerce but got: ${getUserByIdZod}`,
@@ -1285,66 +1183,48 @@ app.get('/users/:userId', validate((payload) => ({
     using project = openAnalysisProject(workspace.tsconfig);
     const result = await analyze(project, { responseAnalyzer });
 
-    // Check getUsers parameters
-    const getUsers = result.paths['/users']?.get;
-    assert.ok(getUsers, 'Should have GET /users');
-
-    const params = (getUsers.parameters ?? []).flatMap((parameter) =>
-      isReferenceObject(parameter) ? [] : [parameter],
+    const document = new AnalyzedDocument(result);
+    assert.deepStrictEqual(
+      document.parameter('GET /users', 'query', 'page').schema,
+      {
+        anyOf: [
+          {
+            type: 'integer',
+            exclusiveMinimum: 0,
+            maximum: Number.MAX_SAFE_INTEGER,
+            default: 1,
+            'x-zod-type': 'coerce-number',
+          },
+          { type: 'null' },
+        ],
+      },
+      'page keeps "integer" and x-zod-type when using external import',
     );
-
-    const pageParam = params.find((p) => p.name === 'page');
-    assert.ok(pageParam, 'Should have page parameter');
-
-    const pageInnerSchema = getNonNullBranch(pageParam.schema);
-    assert.strictEqual(
-      pageInnerSchema.type,
-      'integer',
-      'page parameter should have type "integer" when using external import',
+    assert.deepStrictEqual(
+      document.parameter('GET /users', 'query', 'limit').schema,
+      {
+        anyOf: [
+          {
+            type: 'integer',
+            minimum: 1,
+            maximum: 1000,
+            default: 50,
+            'x-zod-type': 'coerce-number',
+          },
+          { type: 'null' },
+        ],
+      },
+      'limit keeps "integer" and x-zod-type when using external import',
     );
-    assert.strictEqual(
-      pageInnerSchema['x-zod-type'],
-      'coerce-number',
-      'page parameter should preserve x-zod-type when using external import',
-    );
-
-    const limitParam = params.find((p) => p.name === 'limit');
-    assert.ok(limitParam, 'Should have limit parameter');
-
-    const limitInnerSchema = getNonNullBranch(limitParam.schema);
-    assert.strictEqual(
-      limitInnerSchema.type,
-      'integer',
-      'limit parameter should have type "integer" when using external import',
-    );
-    assert.strictEqual(
-      limitInnerSchema['x-zod-type'],
-      'coerce-number',
-      'limit parameter should preserve x-zod-type when using external import',
-    );
-
-    const getUserById = result.paths['/users/{userId}']?.get;
-    assert.ok(getUserById, 'Should have GET /users/{userId}');
-
-    const byIdParams = (getUserById.parameters ?? []).flatMap((parameter) =>
-      isReferenceObject(parameter) ? [] : [parameter],
-    );
-    const userIdParam = byIdParams.find((p) => p.name === 'userId');
-    assert.ok(userIdParam, 'Should have userId parameter');
-    const userIdSchema = userIdParam.schema;
-    assert.ok(
-      userIdSchema && isSchemaObject(userIdSchema),
-      'userId parameter should have an inline schema',
-    );
-    assert.strictEqual(
-      userIdSchema.type,
-      'integer',
-      'userId parameter should have type "integer" when using external import',
-    );
-    assert.strictEqual(
-      userIdSchema['x-zod-type'],
-      'coerce-number',
-      'userId parameter should preserve x-zod-type when using external import',
+    assert.deepStrictEqual(
+      document.parameter('GET /users/{userId}', 'path', 'userId').schema,
+      {
+        type: 'integer',
+        exclusiveMinimum: 0,
+        maximum: Number.MAX_SAFE_INTEGER,
+        'x-zod-type': 'coerce-number',
+      },
+      'userId keeps "integer" and x-zod-type when using external import',
     );
 
     // Full pipeline check
@@ -1362,17 +1242,18 @@ app.get('/users/:userId', validate((payload) => ({
       useTsExtension: true,
       pagination: false,
     });
-    const inputSchema = (name: string) =>
-      Object.entries(files)
+    const inputSchema = (name: string) => {
+      const match = Object.entries(files)
         .filter(([path]) => path.startsWith('inputs/'))
         .map(([, text]) =>
-          new RegExp(`^export const ${name} = ([\\s\\S]*?);$`, 'm').exec(text),
+          new RegExp(`^export const ${name} = [\\s\\S]*?;$`, 'm').exec(text),
         )
-        .find((match) => match !== null)?.[1];
+        .find((found) => found !== null);
+      assert.ok(match, `Should have generated ${name}`);
+      return match[0];
+    };
 
     const getUsersZod = inputSchema('getUsersSchema');
-
-    assert.ok(getUsersZod, 'Should have generated getUsers schema');
     assert.ok(
       getUsersZod.includes("'page': z.coerce.number().int().gt(0)"),
       `Generated getUsers schema from external import should preserve coerce for page but got: ${getUsersZod}`,
@@ -1383,8 +1264,6 @@ app.get('/users/:userId', validate((payload) => ({
     );
 
     const getUserByIdZod = inputSchema('getUserByIdSchema');
-
-    assert.ok(getUserByIdZod, 'Should have generated getUserById schema');
     assert.ok(
       getUserByIdZod.includes('z.coerce.number().int().gt(0)'),
       `Generated getUserById schema from external import should preserve coerce but got: ${getUserByIdZod}`,
@@ -1392,7 +1271,7 @@ app.get('/users/:userId', validate((payload) => ({
   });
 
   it('characterizes union of string and string literals in response type', async () => {
-    await using workspace = await analysisWorkspace('generic-', {
+    const document = await documented({
       'index.ts': `
 import { validate } from '@sdk-it/hono/runtime';
 import { Hono } from 'hono';
@@ -1422,23 +1301,14 @@ app.get('/employee', validate(() => ({})), (c) => {
 `,
     });
 
-    using project = openAnalysisProject(workspace.tsconfig);
-    const result = await analyze(project, {
-      responseAnalyzer: responseAnalyzer,
-    });
-
-    const schema =
-      result.paths['/employee']?.get?.responses?.['200']?.content?.[
-        'application/json'
-      ]?.schema;
-    assert.ok(schema, 'Should have 200 response schema');
-
-    const positionSchema = schema.properties?.position;
-    assert.deepStrictEqual(positionSchema, { type: 'string' });
+    assert.deepStrictEqual(
+      document.property(document.body('GET /employee', 200), 'position'),
+      { type: 'string' },
+    );
   });
 
   it('preserves literals when bare string is wrapped in (string & {})', async () => {
-    await using workspace = await analysisWorkspace('generic-', {
+    const document = await documented({
       'index.ts': `
 import { validate } from '@sdk-it/hono/runtime';
 import { Hono } from 'hono';
@@ -1468,58 +1338,37 @@ app.get('/employee', validate(() => ({})), (c) => {
 `,
     });
 
-    using project = openAnalysisProject(workspace.tsconfig);
-    const result = await analyze(project, {
-      responseAnalyzer: responseAnalyzer,
-    });
-
-    const schema =
-      result.paths['/employee']?.get?.responses?.['200']?.content?.[
-        'application/json'
-      ]?.schema;
-    assert.ok(schema, 'Should have 200 response schema');
-
-    const positionSchema = schema.properties?.position;
-    assert.ok(
-      Array.isArray(positionSchema?.anyOf),
-      'position schema should be an anyOf union',
+    const position = document.property(
+      document.body('GET /employee', 200),
+      'position',
     );
-    const members: SchemaObject[] = positionSchema.anyOf;
-    assert.ok(
-      members.some(
-        (m) => m.type === 'string' && !m.enum && !m.const && !m.format,
-      ),
-      'should preserve the bare string member',
-    );
-    const literals = members
-      .filter((m) => Array.isArray(m.enum) && m.type === 'string')
-      .flatMap((m) => m.enum);
     assert.deepStrictEqual(
-      literals.toSorted(),
+      document.members(position, 'anyOf'),
       [
-        'Analyst',
-        'Associate',
-        'Associate Director',
-        'Delivery Leader',
-        'Director',
-        'Project Leader',
-        'Unknown',
+        { type: 'string', enum: ['Analyst'] },
+        { type: 'string', enum: ['Associate Director'] },
+        { type: 'string', enum: ['Associate'] },
+        { type: 'string', enum: ['Delivery Leader'] },
+        { type: 'string', enum: ['Director'] },
+        { type: 'string', enum: ['Project Leader'] },
+        { type: 'string', enum: ['Unknown'] },
+        { type: 'string' },
       ],
-      'should preserve all 7 string literals',
+      'should preserve the bare string member and all 7 string literals',
     );
   });
 
   it('reuses UIMessage through an OpenAPI component', async () => {
-    const result = await analyzeUIMessage();
+    const document = new AnalyzedDocument(await analyzeUIMessage());
     const reference = { $ref: '#/components/schemas/UIMessage' };
-    const responseItems = ['/first', '/second'].map(
-      (path) =>
-        result.paths[path]?.get?.responses?.['200']?.content?.[
-          'application/json'
-        ]?.schema?.properties?.messages?.items,
+    const responseItems = (['GET /first', 'GET /second'] as const).map(
+      (endpoint) =>
+        document.items(
+          document.property(document.body(endpoint, 200), 'messages'),
+        ),
     );
 
-    assert.ok(result.components.schemas?.UIMessage);
+    assert.ok(document.componentNames().includes('UIMessage'));
     assert.deepStrictEqual(responseItems, [reference, reference]);
   });
 
@@ -1531,32 +1380,13 @@ app.get('/employee', validate(() => ({})), (c) => {
 });
 
 async function requestBodyField(source: string) {
-  await using workspace = await analysisWorkspace('generic-body-', {
-    'index.ts': source,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
-  const result = await analyze(project, {
-    responseAnalyzer: responseAnalyzer,
-  });
-  const op = result.paths['/x']?.post;
-  assert.ok(op, 'Should have POST /x');
-  const requestBody = op.requestBody;
-  const body =
-    requestBody && 'content' in requestBody
-      ? requestBody.content?.['application/json']?.schema
-      : undefined;
-  assert.ok(body && 'properties' in body, 'Should have request body schema');
+  const document = await documented({ 'index.ts': source });
+  const body = document.inline(document.requestBody('POST /x'));
   return {
-    field: inlineSchema(body.properties?.field),
+    document,
+    field: document.inline(document.property(body, 'field')),
     required: body.required ?? [],
   };
-}
-
-function inlineSchema(
-  schema: SchemaObject | ReferenceObject | undefined,
-): SchemaObject {
-  assert.ok(schema && isSchemaObject(schema), 'Should have an inline schema');
-  return schema;
 }
 
 function bodySource(againstExpr: string, extraImports = '') {
@@ -1843,20 +1673,13 @@ describe('zod v3 → v4 migration characterization: collections', () => {
 
 describe('zod v3 → v4 migration characterization: composition', () => {
   it('z.union([string, number]) emits a union', async () => {
-    const { field } = await requestBodyField(
+    const { document, field } = await requestBodyField(
       bodySource('z.union([z.string(), z.number()])'),
     );
-    const variants = field.anyOf ?? field.oneOf;
-    if (variants) {
-      const types = variants.map((v: any) => v.type).sort();
-      assert.deepStrictEqual(types, ['number', 'string']);
-    } else {
-      assert.ok(
-        Array.isArray(field.type),
-        'union -> anyOf, oneOf or type array',
-      );
-      assert.deepStrictEqual(field.type.toSorted(), ['number', 'string']);
-    }
+    assert.deepStrictEqual(document.branches(field), [
+      { type: 'number' },
+      { type: 'string' },
+    ]);
   });
 
   it('z.discriminatedUnion emits oneOf of object schemas with its discriminator', async () => {
@@ -1868,33 +1691,44 @@ describe('zod v3 → v4 migration characterization: composition', () => {
         ])`,
       ),
     );
-    assert.ok(Array.isArray(field.oneOf), 'discriminatedUnion -> oneOf');
-    assert.strictEqual(field.oneOf.length, 2);
-    assert.deepStrictEqual(field.discriminator, { propertyName: 'kind' });
-    assert.strictEqual(
-      inlineSchema(inlineSchema(field.oneOf[0]).properties?.kind).const,
-      'a',
-    );
-    assert.strictEqual(
-      inlineSchema(inlineSchema(field.oneOf[1]).properties?.kind).const,
-      'b',
-    );
+    assert.deepStrictEqual(field, {
+      oneOf: [
+        {
+          type: 'object',
+          properties: {
+            kind: { type: 'string', const: 'a' },
+            x: { type: 'string' },
+          },
+          required: ['kind', 'x'],
+        },
+        {
+          type: 'object',
+          properties: {
+            kind: { type: 'string', const: 'b' },
+            y: { type: 'number' },
+          },
+          required: ['kind', 'y'],
+        },
+      ],
+      discriminator: { propertyName: 'kind' },
+    });
   });
 
-  it('z.intersection emits allOf', async () => {
+  it('z.intersection of two objects emits one merged object', async () => {
     const { field } = await requestBodyField(
       bodySource(
         'z.intersection(z.object({ a: z.string() }), z.object({ b: z.number() }))',
       ),
     );
-    assert.ok(
-      Array.isArray(field.allOf) ||
-        (field.type === 'object' && field.properties),
-      'intersection -> allOf or merged object',
+    assert.deepStrictEqual(
+      field,
+      {
+        type: 'object',
+        properties: { a: { type: 'string' }, b: { type: 'number' } },
+        required: ['a', 'b'],
+      },
+      'the allOf of two objects is merged into one object',
     );
-    if (Array.isArray(field.allOf)) {
-      assert.strictEqual(field.allOf.length, 2);
-    }
   });
 });
 
@@ -1908,33 +1742,29 @@ describe('zod v3 → v4 migration characterization: modifiers', () => {
   });
 
   it('.nullable() emits anyOf with null branch', async () => {
-    const { field } = await requestBodyField(
+    const { document, field } = await requestBodyField(
       bodySource('z.string().nullable()'),
     );
-    const hasNull =
-      (Array.isArray(field.anyOf) &&
-        field.anyOf.some((c: any) => c.type === 'null')) ||
-      (Array.isArray(field.oneOf) &&
-        field.oneOf.some((c: any) => c.type === 'null')) ||
-      (Array.isArray(field.type) && field.type.includes('null'));
-    assert.ok(hasNull, 'nullable must include a null branch');
+    assert.deepStrictEqual(
+      document.branches(field),
+      [{ type: 'null' }, { type: 'string' }],
+      'nullable must include a null branch',
+    );
   });
 
   it('.nullish() makes field optional with null branch', async () => {
-    const { field, required } = await requestBodyField(
+    const { document, field, required } = await requestBodyField(
       bodySource('z.string().nullish()'),
     );
     assert.ok(
       !required.includes('field'),
       'nullish field should not be required',
     );
-    const hasNull =
-      (Array.isArray(field.anyOf) &&
-        field.anyOf.some((c: any) => c.type === 'null')) ||
-      (Array.isArray(field.oneOf) &&
-        field.oneOf.some((c: any) => c.type === 'null')) ||
-      (Array.isArray(field.type) && field.type.includes('null'));
-    assert.ok(hasNull, 'nullish must include a null branch');
+    assert.deepStrictEqual(
+      document.branches(field),
+      [{ type: 'null' }, { type: 'string' }],
+      'nullish must include a null branch',
+    );
   });
 
   it('.default(value) emits default key', async () => {
@@ -2053,7 +1883,7 @@ app.post('/x', validate((p) => ({
 
 describe('output response headers', () => {
   it('documents each header once under its name, and leaves out Content-Type', async () => {
-    await using workspace = await analysisWorkspace('generic-', {
+    const document = await documented({
       'index.ts': `
 import { validate } from '@sdk-it/hono/runtime';
 import { Hono } from 'hono';
@@ -2075,13 +1905,8 @@ app.get('/report', validate(() => ({})), () => {
 });
 `,
     });
-    using project = openAnalysisProject(workspace.tsconfig);
 
-    const { paths } = await analyze(project, { responseAnalyzer });
-
-    // Assert the document as consumers write it to openapi.json.
-    const { responses } = JSON.parse(JSON.stringify(paths['/report']?.get));
-    assert.deepStrictEqual(responses['200'].headers, {
+    assert.deepStrictEqual(document.response('GET /report', 200).headers, {
       'X-Request-Id': { schema: { type: 'string' } },
       Etag: { schema: { type: 'string' } },
     });

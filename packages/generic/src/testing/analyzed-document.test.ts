@@ -2,6 +2,7 @@ import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
+import type { OperationObject, SchemaObject } from 'openapi3-ts/oas31';
 
 import type { AnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
@@ -55,6 +56,58 @@ function slotsDocument() {
 
 const failure = (message: string) => ({ name: 'AssertionError', message });
 
+test('a value that JSON drops is refused, and the error names the path to it', () => {
+  const schemas: Record<string, SchemaObject> = { Room: { type: 'string' } };
+  Reflect.set(schemas, 'Slot', undefined);
+
+  assert.throws(
+    () =>
+      new AnalyzedDocument({
+        paths: {
+          '/slots': {
+            get: {
+              operationId: 'listSlots',
+              responses: { 200: { description: 'ok' }, 404: undefined },
+            },
+          },
+        },
+        components: {},
+      }),
+    failure(
+      'JSON does not hold the document: paths > /slots > get > responses > 404 is undefined',
+    ),
+  );
+  assert.throws(
+    () => new AnalyzedDocument({ paths: {}, components: { schemas } }),
+    failure(
+      'JSON does not hold the document: components > schemas > Slot is undefined',
+    ),
+  );
+});
+
+test("a value that JSON cannot write is refused with JSON's own error", () => {
+  const cyclic: OperationObject = {};
+  cyclic['x-self'] = cyclic;
+  const big: OperationObject = { 'x-limit': 1n };
+
+  assert.throws(
+    () =>
+      new AnalyzedDocument({
+        paths: { '/slots': { get: cyclic } },
+        components: {},
+      }),
+    /^TypeError: Converting circular structure to JSON/,
+  );
+  assert.throws(
+    () =>
+      new AnalyzedDocument({
+        paths: { '/slots': { get: big } },
+        components: {},
+      }),
+    { name: 'TypeError', message: 'Do not know how to serialize a BigInt' },
+  );
+});
+
 test('an operation is read by its method and path', async () => {
   const document = await slotsDocument();
 
@@ -104,7 +157,9 @@ test('a response is read by its status', async () => {
   );
   assert.throws(
     () => referring.response('GET /slots', 200),
-    failure('GET /slots documents 200 with no response object'),
+    failure(
+      'GET /slots documents 200 as a reference to #/components/responses/Slots, which is not read',
+    ),
   );
 });
 
@@ -189,6 +244,27 @@ test('a request body and a parameter are read through a reference', () => {
   });
 });
 
+test('a parameter that an operation lists twice is refused, and one name in two locations is not', () => {
+  const page = { name: 'page', in: 'query' } as const;
+  const document = new AnalyzedDocument({
+    paths: {
+      '/slots': {
+        get: { parameters: [page, { $ref: '#/components/parameters/Page' }] },
+        post: { parameters: [page, { name: 'page', in: 'header' }] },
+      },
+    },
+    components: {
+      parameters: { Page: { ...page, schema: { type: 'integer' } } },
+    },
+  });
+
+  assert.throws(
+    () => document.parameter('GET /slots', 'query', 'page'),
+    failure('GET /slots has the parameter query page twice'),
+  );
+  assert.deepEqual(document.parameter('POST /slots', 'query', 'page'), page);
+});
+
 test('a body without a schema is not read', () => {
   const document = new AnalyzedDocument({
     paths: {
@@ -239,6 +315,25 @@ app.get('/node', validate(() => ({})), (c) => c.json(node));
   assert.ok(document.componentNames().includes('Node'));
   assert.ok(!document.componentNames().includes('Tree'));
   assert.deepEqual(bare.componentNames(), []);
+});
+
+test('a component that is only a reference is refused', () => {
+  const document = new AnalyzedDocument({
+    paths: {},
+    components: {
+      schemas: {
+        Slot: { $ref: '#/components/schemas/Room' },
+        Room: { type: 'string' },
+      },
+    },
+  });
+
+  assert.throws(
+    () => document.component('Slot'),
+    failure(
+      'the component Slot is a reference to #/components/schemas/Room; resolve it first',
+    ),
+  );
 });
 
 test('inline gives a schema that is written in place, and refuses a reference', async () => {
@@ -339,9 +434,9 @@ test('branches are every alternative of nested unions and references, or the sch
       oneOf: [failed, { anyOf: [text, { type: 'null' }] }],
     }),
     [
+      { type: 'null' },
       document.component('validate500_application_json'),
       text,
-      { type: 'null' },
     ],
   );
   assert.deepEqual(document.branches(text), [text]);
@@ -371,22 +466,22 @@ app.post('/notes', validate('application/json', (payload) => ({
     'null',
   ]);
   assert.deepEqual(document.branches(document.property(body, 'title')), [
-    { type: 'string' },
     { type: 'null' },
+    { type: 'string' },
   ]);
   assert.deepEqual(document.branches(document.property(body, 'label')), [
-    { type: 'string' },
     { type: 'null' },
+    { type: 'string' },
   ]);
   assert.deepEqual(document.branches(document.property(body, 'rank')), [
-    { type: 'string' },
     { type: 'number' },
+    { type: 'string' },
   ]);
   assert.deepEqual(
     document.branches({ type: ['string', 'null'], description: 'A title' }),
     [
-      { type: 'string', description: 'A title' },
       { type: 'null', description: 'A title' },
+      { type: 'string', description: 'A title' },
     ],
   );
 });
@@ -404,6 +499,270 @@ test('literals are the enum values of every branch', async () => {
   assert.throws(
     () => document.literals({ anyOf: [...codes, { type: 'null' }] }),
     failure('a branch of the schema has no enum; it has type'),
+  );
+});
+
+const text = { type: 'string' } as const;
+
+void test.each(
+  Object.entries({ 'the same object': text, 'a copy': { ...text } }),
+  ([label, repeat]) =>
+    test(`a union that holds a member twice is refused (${label})`, () => {
+      const document = new AnalyzedDocument({ paths: {}, components: {} });
+      const none = { type: 'null' } as const;
+
+      assert.throws(
+        () => document.members({ oneOf: [text, none, repeat] }, 'oneOf'),
+        failure(
+          'the oneOf members of the schema repeat {"type":"string"}, at 0 and 2',
+        ),
+      );
+      assert.throws(
+        () => document.branches({ anyOf: [text, none, repeat] }),
+        failure(
+          'the members of a union in the schema repeat {"type":"string"}, at 0 and 2',
+        ),
+      );
+      assert.throws(
+        () => document.branches({ anyOf: [none, { oneOf: [text, repeat] }] }),
+        failure(
+          'the members of a union in the schema repeat {"type":"string"}, at 0 and 1',
+        ),
+      );
+    }),
+);
+
+const repeats: Record<string, { schema: SchemaObject; repeat: string }> = {
+  'one reference twice': {
+    schema: {
+      oneOf: [
+        { $ref: '#/components/schemas/Unit' },
+        { $ref: '#/components/schemas/Size' },
+        { $ref: '#/components/schemas/Unit' },
+      ],
+    },
+    repeat:
+      '{"$ref":"#/components/schemas/Unit"}, at 0 (#/components/schemas/Unit) and 2 (#/components/schemas/Unit)',
+  },
+  'a reference beside a copy of its target': {
+    schema: {
+      oneOf: [
+        { $ref: '#/components/schemas/Unit' },
+        { enum: ['kg'], type: 'string' },
+      ],
+    },
+    repeat:
+      '{"enum":["kg"],"type":"string"}, at 0 (#/components/schemas/Unit) and 1',
+  },
+  'a copy of a union beside the reference to it': {
+    schema: {
+      anyOf: [
+        { anyOf: [{ enum: ['s'] }, { enum: ['m'] }] },
+        { $ref: '#/components/schemas/Size' },
+      ],
+    },
+    repeat:
+      '{"$ref":"#/components/schemas/Size"}, at 0 and 1 (#/components/schemas/Size)',
+  },
+};
+
+void test.each(Object.entries(repeats), ([label, { schema, repeat }]) =>
+  test(`a repeat through a reference is refused, and the reference is named (${label})`, () => {
+    const document = new AnalyzedDocument({
+      paths: {},
+      components: {
+        schemas: {
+          Unit: { type: 'string', enum: ['kg'] },
+          Size: { anyOf: [{ enum: ['s'] }, { enum: ['m'] }] },
+        },
+      },
+    });
+    const refusal = failure(
+      `the members of a union in the schema repeat ${repeat}`,
+    );
+
+    assert.throws(() => document.branches(schema), refusal);
+    assert.throws(() => document.literals(schema), refusal);
+  }),
+);
+
+test('two different members that share a shape or a value are no repeat, as the analyzer writes them', async () => {
+  const document = await analyzedDocument(
+    {
+      'route.ts': `import { Hono } from 'hono';
+import { z } from 'zod';
+import { validate } from '@sdk-it/hono/runtime';
+export const app = new Hono();
+interface Cat { id: string }
+interface Dog { id: string }
+class Hen { id = '' }
+class Owl { id = '' }
+declare function pets(): { pet: Cat | Dog; bird: Hen | Owl };
+declare function cat(): Cat;
+declare function dog(): Dog;
+/** @openapi listPets */
+app.get('/pets', validate(() => ({})), (c) => c.json(pets()));
+/** @openapi getPet */
+app.get('/pet', validate((payload) => ({
+  kind: payload.query('kind', z.string()),
+})), (c) => {
+  if (c.req.header('x-cat')) return c.json(cat());
+  return c.json(dog());
+});
+/** @openapi createPet */
+app.post('/pets', validate('application/json', (payload) => ({
+  size: payload.body('size', z.union([z.enum(['s', 'm']), z.enum(['m', 'l'])])),
+  label: payload.body('label', z.union([z.string().default('a').nullable(), z.null()])),
+})), (c) => c.json({ ok: true }));
+`,
+    },
+    (project) => analyze(project, { responseAnalyzer }),
+  );
+  const list = document.body('GET /pets', 200);
+  const created = document.requestBody('POST /pets');
+  const shape = {
+    type: 'object',
+    properties: { id: { type: 'string' } },
+    required: ['id'],
+    additionalProperties: false,
+  };
+
+  assert.deepEqual(document.members(document.property(list, 'pet'), 'anyOf'), [
+    { $ref: '#/components/schemas/Cat' },
+    { $ref: '#/components/schemas/Dog' },
+  ]);
+  assert.deepEqual(document.branches(document.property(list, 'pet')), [
+    shape,
+    shape,
+  ]);
+  assert.deepEqual(document.branches(document.property(list, 'bird')), [
+    shape,
+    shape,
+  ]);
+  assert.deepEqual(document.branches(document.body('GET /pet', 200)), [
+    shape,
+    shape,
+  ]);
+  assert.deepEqual(document.literals(document.property(created, 'size')), [
+    'l',
+    'm',
+    'm',
+    's',
+  ]);
+  assert.deepEqual(document.branches(document.property(created, 'label')), [
+    { type: 'null' },
+    { type: 'null' },
+    { type: 'string', default: 'a' },
+  ]);
+});
+
+test('members and branches come in one order, however the document writes the union: null, the references by name, then the schemas in place by their JSON text', () => {
+  const cat = { type: 'string' } as const;
+  const dog = { type: 'integer' } as const;
+  const document = new AnalyzedDocument({
+    paths: {},
+    components: { schemas: { Cat: cat, Dog: dog } },
+  });
+  const none = { type: 'null' } as const;
+  const toCat = { $ref: '#/components/schemas/Cat' };
+  const toDog = { $ref: '#/components/schemas/Dog' };
+  const m: SchemaObject = { type: 'string', enum: ['m'] };
+  const s: SchemaObject = { enum: ['s'], type: 'string' };
+  const list: SchemaObject = { items: { type: 'string' }, type: 'array' };
+  const written = [list, s, toDog, m, none, toCat];
+
+  for (const oneOf of [written, written.toReversed()]) {
+    assert.deepEqual(document.members({ oneOf }, 'oneOf'), [
+      none,
+      toCat,
+      toDog,
+      m,
+      s,
+      list,
+    ]);
+    assert.deepEqual(document.branches({ oneOf }), [
+      none,
+      cat,
+      dog,
+      m,
+      s,
+      list,
+    ]);
+  }
+});
+
+test('a reference at two levels of a union is there twice in its branches, side by side', () => {
+  const session = { type: 'object', properties: {} } as const;
+  const document = new AnalyzedDocument({
+    paths: {},
+    components: { schemas: { Session: session } },
+  });
+  const none = { type: 'null' } as const;
+  const reference = { $ref: '#/components/schemas/Session' };
+
+  assert.deepEqual(
+    document.branches({
+      oneOf: [reference, { oneOf: [none, reference] }],
+    }),
+    [none, session, session],
+  );
+});
+
+test('literals come in one order, however the document writes them: null, false, true, the numbers, the strings by code unit, then the rest by its JSON text', () => {
+  const document = new AnalyzedDocument({ paths: {}, components: {} });
+  const written: SchemaObject[] = [
+    { enum: ['b', 'a b', 'B', 'a'] },
+    { enum: [{ unit: 'kg' }, 10, 9, -1] },
+    { enum: [true, null, [2], false, 9] },
+  ];
+
+  for (const anyOf of [written, written.toReversed()]) {
+    assert.deepEqual(document.literals({ anyOf }), [
+      null,
+      false,
+      true,
+      -1,
+      9,
+      9,
+      10,
+      'B',
+      'a',
+      'a b',
+      'b',
+      [2],
+      { unit: 'kg' },
+    ]);
+  }
+});
+
+test('a value that is there twice in one enum, and a type twice in one type array, are refused', () => {
+  const document = new AnalyzedDocument({ paths: {}, components: {} });
+
+  assert.throws(
+    () => document.literals({ anyOf: [{ enum: ['lb', 'kg', 'kg'] }] }),
+    failure('the values of an enum in the schema repeat "kg", at 1 and 2'),
+  );
+  assert.throws(
+    () => document.branches({ type: ['string', 'null', 'string'] }),
+    failure(
+      'the types of a type array in the schema repeat "string", at 0 and 2',
+    ),
+  );
+});
+
+test('the literals of a type array are there once, though it has a branch for each type', () => {
+  const document = new AnalyzedDocument({ paths: {}, components: {} });
+
+  assert.deepEqual(
+    document.literals({ type: ['string', 'null'], enum: ['kg', null] }),
+    [null, 'kg'],
+  );
+  assert.deepEqual(
+    document.branches({ type: ['string', 'null'], enum: ['kg', null] }),
+    [
+      { type: 'null', enum: ['kg', null] },
+      { type: 'string', enum: ['kg', null] },
+    ],
   );
 });
 

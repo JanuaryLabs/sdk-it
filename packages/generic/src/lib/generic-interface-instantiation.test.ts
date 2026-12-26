@@ -1,13 +1,25 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, typecheck } from '@sdk-it/testing';
+import {
+  AnalyzedDocument,
+  analysisWorkspace,
+  analyzedDocument,
+  typecheck,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
+
+/** Analyzes `route.ts` and returns its document. */
+function documented(route: string): Promise<AnalyzedDocument> {
+  return analyzedDocument({ 'route.ts': route }, (project) =>
+    analyze(project, { responseAnalyzer }),
+  );
+}
 
 describe('a generic interface used with different type arguments', () => {
   test('the document and the client type each instantiation with its own type argument', async () => {
@@ -33,16 +45,10 @@ app.get('/boxes', validate(() => ({})), (c) => {
     });
     using project = openAnalysisProject(workspace.tsconfig);
     const spec = await analyze(project, { responseAnalyzer });
-    const schemas = spec.components.schemas ?? {};
-    const resolve = (schema: any): any =>
-      schema.$ref
-        ? resolve(schemas[schema.$ref.replace('#/components/schemas/', '')])
-        : schema;
-    const body = resolve(
-      spec.paths['/boxes']?.get?.responses?.['200']?.content?.[
-        'application/json'
-      ]?.schema,
-    );
+    const document = new AnalyzedDocument(spec);
+    const body = document.body('GET /boxes', 200);
+    const value = (box: string) =>
+      document.property(document.resolve(document.property(body, box)), 'v');
     const output = join(workspace.path, 'client');
     await generate(
       {
@@ -59,10 +65,6 @@ app.get('/boxes', validate(() => ({})), (c) => {
         mode: 'full',
       },
     );
-    const configPath = join(output, 'tsconfig.json');
-    const config = JSON.parse(await readFile(configPath, 'utf8'));
-    config.compilerOptions.strict = true;
-    await writeFile(configPath, JSON.stringify(config));
     const consumerPath = join(output, 'src', 'consumer.ts');
     await writeFile(
       consumerPath,
@@ -77,16 +79,10 @@ void [a, b, wrong];
 `,
     );
 
-    const { files, diagnostics } = typecheck(configPath);
+    const { files, diagnostics } = typecheck(join(output, 'tsconfig.json'));
 
-    assert.deepStrictEqual(resolve(body.properties.a).properties.v, {
-      type: 'string',
-      enum: ['x'],
-    });
-    assert.deepStrictEqual(resolve(body.properties.b).properties.v, {
-      type: 'string',
-      enum: ['y'],
-    });
+    assert.deepStrictEqual(value('a'), { type: 'string', enum: ['x'] });
+    assert.deepStrictEqual(value('b'), { type: 'string', enum: ['y'] });
     assert.ok(files.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
   });
@@ -120,30 +116,16 @@ app.get('/calculator-inputs', validate(() => ({})), (c) => {
     });
     using project = openAnalysisProject(workspace.tsconfig);
     const spec = await analyze(project, { responseAnalyzer });
-    const schemas = spec.components.schemas ?? {};
-    const resolve = (schema: any): any =>
-      schema.$ref
-        ? resolve(schemas[schema.$ref.replace('#/components/schemas/', '')])
-        : schema;
-    const unitsOf = (schema: any): any[] => {
-      const resolved = resolve(schema);
-      return [
-        ...(resolved.properties?.unit ? [resolved.properties.unit] : []),
-        ...[
-          ...(resolved.allOf ?? []),
-          ...(resolved.anyOf ?? []),
-          ...(resolved.oneOf ?? []),
-        ].flatMap(unitsOf),
-      ];
-    };
-    // The checker orders a union's members, so the enum is compared as a set.
-    const enumOf = (unit: any): unknown[] =>
-      (unit.enum ?? unit.anyOf.flatMap(enumOf)).toSorted();
-    const body = resolve(
-      spec.paths['/calculator-inputs']?.get?.responses?.['200']?.content?.[
-        'application/json'
-      ]?.schema,
+    const document = new AnalyzedDocument(spec);
+    const inputs = document.resolve(
+      document.body('GET /calculator-inputs', 200),
     );
+    const units = (reading: string) =>
+      document
+        .branches(document.property(inputs, reading))
+        .filter(({ type }) => type !== 'null')
+        .map((branch) => document.property(branch, 'unit'))
+        .map((unit) => document.literals(unit));
     const output = join(workspace.path, 'client');
     await generate(
       {
@@ -160,10 +142,6 @@ app.get('/calculator-inputs', validate(() => ({})), (c) => {
         mode: 'full',
       },
     );
-    const configPath = join(output, 'tsconfig.json');
-    const config = JSON.parse(await readFile(configPath, 'utf8'));
-    config.compilerOptions.strict = true;
-    await writeFile(configPath, JSON.stringify(config));
     const consumerPath = join(output, 'src', 'consumer.ts');
     await writeFile(
       consumerPath,
@@ -190,24 +168,17 @@ void [age, mgdl, umol, creatinineKg, kg, lb, weightMgdl, cm, inch, heightKg];
 `,
     );
 
-    const { files, diagnostics } = typecheck(configPath);
+    const { files, diagnostics } = typecheck(join(output, 'tsconfig.json'));
 
-    assert.deepStrictEqual(unitsOf(body.properties.creatinine).map(enumOf), [
-      ['mg/dL', 'umol/L'].toSorted(),
-    ]);
-    assert.deepStrictEqual(unitsOf(body.properties.weight).map(enumOf), [
-      ['kg', '[lb_av]'].toSorted(),
-    ]);
-    assert.deepStrictEqual(unitsOf(body.properties.height).map(enumOf), [
-      ['cm', '[in_i]'].toSorted(),
-    ]);
+    assert.deepStrictEqual(units('creatinine'), [['mg/dL', 'umol/L']]);
+    assert.deepStrictEqual(units('weight'), [['[lb_av]', 'kg']]);
+    assert.deepStrictEqual(units('height'), [['[in_i]', 'cm']]);
     assert.ok(files.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
   });
 
   test('a non-generic interface used twice is one shared named component', async () => {
-    await using workspace = await analysisWorkspace('generic-interface-', {
-      'route.ts': `import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 
 interface Ticket {
@@ -222,21 +193,14 @@ declare function load(): { a: Ticket; b: Ticket };
 app.get('/tickets', validate(() => ({})), (c) => {
   return c.json(load());
 });
-`,
-    });
-    using project = openAnalysisProject(workspace.tsconfig);
+`);
 
-    const spec = await analyze(project, { responseAnalyzer });
-
-    const body: any =
-      spec.paths['/tickets']?.get?.responses?.['200']?.content?.[
-        'application/json'
-      ]?.schema;
+    const body = document.inline(document.body('GET /tickets', 200));
     assert.deepStrictEqual(body.properties, {
       a: { $ref: '#/components/schemas/Ticket' },
       b: { $ref: '#/components/schemas/Ticket' },
     });
-    assert.deepStrictEqual(spec.components.schemas?.Ticket, {
+    assert.deepStrictEqual(document.component('Ticket'), {
       type: 'object',
       properties: { id: { type: 'string' } },
       required: ['id'],
@@ -280,15 +244,8 @@ app.get('/trees', validate(() => ({})), (c) => {
     using projectAgain = openAnalysisProject(again.tsconfig);
     const spec = await analyze(project, { responseAnalyzer });
     const specAgain = await analyze(projectAgain, { responseAnalyzer });
-    const schemas = spec.components.schemas ?? {};
-    const body: any =
-      spec.paths['/trees']?.get?.responses?.['200']?.content?.[
-        'application/json'
-      ]?.schema;
-    const component = (ref: string): any =>
-      schemas[ref.replace('#/components/schemas/', '')];
-    const a = body.properties.a.$ref;
-    const b = body.properties.b.$ref;
+    const document = new AnalyzedDocument(spec);
+    const documentAgain = new AnalyzedDocument(specAgain);
     const output = join(workspace.path, 'client');
     await generate(
       {
@@ -305,10 +262,6 @@ app.get('/trees', validate(() => ({})), (c) => {
         mode: 'full',
       },
     );
-    const configPath = join(output, 'tsconfig.json');
-    const config = JSON.parse(await readFile(configPath, 'utf8'));
-    config.compilerOptions.strict = true;
-    await writeFile(configPath, JSON.stringify(config));
     const consumerPath = join(output, 'src', 'consumer.ts');
     await writeFile(
       consumerPath,
@@ -325,37 +278,33 @@ void [a, aChildren, b, bChildren, wrong];
 `,
     );
 
-    const { files: checked, diagnostics } = typecheck(configPath);
+    const { files: checked, diagnostics } = typecheck(
+      join(output, 'tsconfig.json'),
+    );
 
-    assert.notStrictEqual(a, b);
-    assert.deepStrictEqual(component(a).properties.value, {
-      type: 'string',
-      enum: ['x'],
+    const x = { $ref: '#/components/schemas/Tree_x' };
+    const y = { $ref: '#/components/schemas/Tree_y' };
+    const body = document.inline(document.body('GET /trees', 200));
+    assert.deepStrictEqual(body.properties, { a: x, b: y });
+    assert.deepStrictEqual(document.component('Tree_x').properties, {
+      children: { type: 'array', items: x },
+      value: { type: 'string', enum: ['x'] },
     });
-    assert.deepStrictEqual(component(a).properties.children.items, {
-      $ref: a,
+    assert.deepStrictEqual(document.component('Tree_y').properties, {
+      children: { type: 'array', items: y },
+      value: { type: 'string', enum: ['y'] },
     });
-    assert.deepStrictEqual(component(b).properties.value, {
-      type: 'string',
-      enum: ['y'],
-    });
-    assert.deepStrictEqual(component(b).properties.children.items, {
-      $ref: b,
-    });
-    const bodyAgain: any =
-      specAgain.paths['/trees']?.get?.responses?.['200']?.content?.[
-        'application/json'
-      ]?.schema;
+    const bodyAgain = documentAgain.inline(
+      documentAgain.body('GET /trees', 200),
+    );
     assert.deepStrictEqual(specAgain.components, spec.components);
-    assert.strictEqual(bodyAgain.properties.b.$ref, a);
-    assert.strictEqual(bodyAgain.properties.a.$ref, b);
+    assert.deepStrictEqual(bodyAgain.properties, { a: y, b: x });
     assert.ok(checked.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
   });
 
   test('two instantiations whose names clean to the same text stay distinct components', async () => {
-    await using workspace = await analysisWorkspace('generic-interface-', {
-      'route.ts': `import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 
 interface Box<T> {
@@ -370,34 +319,23 @@ declare function load(): { a: Box<'a-b'>; b: Box<'a_b'> };
 app.get('/boxes', validate(() => ({})), (c) => {
   return c.json(load());
 });
-`,
-    });
-    using project = openAnalysisProject(workspace.tsconfig);
-    const spec = await analyze(project, { responseAnalyzer });
-    const schemas = spec.components.schemas ?? {};
-    const body: any =
-      spec.paths['/boxes']?.get?.responses?.['200']?.content?.[
-        'application/json'
-      ]?.schema;
-    const component = (ref: string): any =>
-      schemas[ref.replace('#/components/schemas/', '')];
-    const a = body.properties.a.$ref;
-    const b = body.properties.b.$ref;
+`);
 
-    assert.notStrictEqual(a, b);
-    assert.deepStrictEqual(component(a).properties.v, {
-      type: 'string',
-      enum: ['a-b'],
+    const body = document.inline(document.body('GET /boxes', 200));
+    assert.deepStrictEqual(body.properties, {
+      a: { $ref: '#/components/schemas/Box_a_b' },
+      b: { $ref: '#/components/schemas/Box_a_b_2' },
     });
-    assert.deepStrictEqual(component(b).properties.v, {
-      type: 'string',
-      enum: ['a_b'],
+    assert.deepStrictEqual(document.component('Box_a_b').properties, {
+      v: { type: 'string', enum: ['a-b'] },
+    });
+    assert.deepStrictEqual(document.component('Box_a_b_2').properties, {
+      v: { type: 'string', enum: ['a_b'] },
     });
   });
 
   test('a generic interface that references this keeps its name when its type arguments are the defaults', async () => {
-    await using workspace = await analysisWorkspace('generic-interface-', {
-      'route.ts': `import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 
 interface Linked<T = string> {
@@ -413,26 +351,17 @@ declare function load(): { a: Linked; b: Linked<'x'> };
 app.get('/links', validate(() => ({})), (c) => {
   return c.json(load());
 });
-`,
-    });
-    using project = openAnalysisProject(workspace.tsconfig);
-    const spec = await analyze(project, { responseAnalyzer });
-    const schemas = spec.components.schemas ?? {};
-    const body: any =
-      spec.paths['/links']?.get?.responses?.['200']?.content?.[
-        'application/json'
-      ]?.schema;
-    const component = (ref: string): any =>
-      schemas[ref.replace('#/components/schemas/', '')];
-    const a = body.properties.a.$ref;
-    const b = body.properties.b.$ref;
+`);
 
-    assert.strictEqual(a, '#/components/schemas/Linked');
-    assert.notStrictEqual(b, a);
-    assert.deepStrictEqual(component(b).properties.value, {
-      type: 'string',
-      enum: ['x'],
+    const body = document.inline(document.body('GET /links', 200));
+    assert.deepStrictEqual(body.properties, {
+      a: { $ref: '#/components/schemas/Linked' },
+      b: { $ref: '#/components/schemas/Linked_x' },
     });
+    assert.deepStrictEqual(
+      document.property(document.component('Linked_x'), 'value'),
+      { type: 'string', enum: ['x'] },
+    );
   });
 
   test('an instantiation whose type arguments spell a long name gets a bounded name, and the client generates and type-checks', async () => {
@@ -464,13 +393,7 @@ app.get('/rows', validate(() => ({})), (c) => {
     });
     using project = openAnalysisProject(workspace.tsconfig);
     const spec = await analyze(project, { responseAnalyzer });
-    const schemas = spec.components.schemas ?? {};
-    const body: any =
-      spec.paths['/rows']?.get?.responses?.['200']?.content?.[
-        'application/json'
-      ]?.schema;
-    const name = body.$ref.replace('#/components/schemas/', '');
-    const component: any = schemas[name];
+    const document = new AnalyzedDocument(spec);
     const output = join(workspace.path, 'client');
     await generate(
       {
@@ -487,10 +410,6 @@ app.get('/rows', validate(() => ({})), (c) => {
         mode: 'full',
       },
     );
-    const configPath = join(output, 'tsconfig.json');
-    const config = JSON.parse(await readFile(configPath, 'utf8'));
-    config.compilerOptions.strict = true;
-    await writeFile(configPath, JSON.stringify(config));
     const consumerPath = join(output, 'src', 'consumer.ts');
     await writeFile(
       consumerPath,
@@ -505,18 +424,27 @@ void [first, cursor, wrong];
 `,
     );
 
-    const { files, diagnostics } = typecheck(configPath);
+    const { files, diagnostics } = typecheck(join(output, 'tsconfig.json'));
 
-    assert.ok(name.length <= 64, `${name} has ${name.length} characters`);
+    const [name = 'no page component'] = document
+      .componentNames()
+      .filter((component) => component.startsWith('Page'));
+    assert.deepStrictEqual(document.body('GET /rows', 200), {
+      $ref: `#/components/schemas/${name}`,
+    });
+    assert.ok(
+      name.length <= 64,
+      `${name} has ${String(name.length)} characters`,
+    );
     assert.match(
       name,
       /^Page_field0OfTheRow_string_field1OfTheRow_string_[0-9a-f]{8}$/,
     );
-    assert.deepStrictEqual(
-      Object.keys(component.properties.items.items.properties).length,
-      14,
-    );
-    assert.deepStrictEqual(component.properties.meta.properties, {
+    const page = document.component(name);
+    const row = document.items(document.property(page, 'items'));
+    const meta = document.inline(document.property(page, 'meta'));
+    assert.equal(document.propertyNames(row).length, 14);
+    assert.deepStrictEqual(meta.properties, {
       cursorForTheNextPageOfResults: { type: 'string' },
       totalNumberOfMatchingRows: { type: 'number' },
     });
@@ -560,45 +488,42 @@ app.get('/rows', validate(() => ({})), (c) => {
     using projectAgain = openAnalysisProject(again.tsconfig);
     const spec = await analyze(project, { responseAnalyzer });
     const specAgain = await analyze(projectAgain, { responseAnalyzer });
-    const schemas = spec.components.schemas ?? {};
-    const body: any =
-      spec.paths['/rows']?.get?.responses?.['200']?.content?.[
-        'application/json'
-      ]?.schema;
-    const bodyAgain: any =
-      specAgain.paths['/rows']?.get?.responses?.['200']?.content?.[
-        'application/json'
-      ]?.schema;
-    const component = (ref: string): any =>
-      schemas[ref.replace('#/components/schemas/', '')];
-    const a = body.properties.a.$ref;
-    const b = body.properties.b.$ref;
+    const document = new AnalyzedDocument(spec);
+    const documentAgain = new AnalyzedDocument(specAgain);
+    const body = document.body('GET /rows', 200);
+    const a = document.property(body, 'a');
+    const b = document.property(body, 'b');
+    const names = document
+      .componentNames()
+      .filter((name) => name.startsWith('Page'));
+    const field10 = (page: typeof a) =>
+      document.property(
+        document.items(document.property(document.resolve(page), 'items')),
+        'field10OfTheRow',
+      );
 
-    assert.notStrictEqual(a, b);
-    for (const ref of [a, b]) {
-      const name = ref.replace('#/components/schemas/', '');
-      assert.ok(name.length <= 64, `${name} has ${name.length} characters`);
-    }
+    assert.notDeepStrictEqual(a, b);
     assert.deepStrictEqual(
-      component(a).properties.items.items.properties.field10OfTheRow,
-      { type: 'string' },
+      new Set([a, b]),
+      new Set(names.map((name) => ({ $ref: `#/components/schemas/${name}` }))),
     );
     assert.deepStrictEqual(
-      component(b).properties.items.items.properties.field10OfTheRow,
-      { type: 'number' },
+      names.filter((name) => name.length > 64),
+      [],
     );
-    assert.strictEqual(bodyAgain.properties.b.$ref, a);
-    assert.strictEqual(bodyAgain.properties.a.$ref, b);
+    assert.deepStrictEqual(field10(a), { type: 'string' });
+    assert.deepStrictEqual(field10(b), { type: 'number' });
+    const bodyAgain = documentAgain.inline(
+      documentAgain.body('GET /rows', 200),
+    );
+    assert.deepStrictEqual(bodyAgain.properties, { a: b, b: a });
     assert.deepStrictEqual(specAgain.components, spec.components);
   });
 });
 
 describe('a recursive generic type alias used with different type arguments', () => {
   test('each instantiation is its own component with its own members and self $ref, and one used twice is one component', async () => {
-    await using workspace = await analysisWorkspace(
-      'recursive-generic-alias-',
-      {
-        'route.ts': `import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 
 type Tree<T> = { value: T; children: Tree<T>[] };
@@ -611,16 +536,7 @@ declare function load(): { a: Tree<'x'>; b: Tree<'y'>; c: Tree<'x'> };
 app.get('/trees', validate(() => ({})), (c) => {
   return c.json(load());
 });
-`,
-      },
-    );
-    using project = openAnalysisProject(workspace.tsconfig);
-    const spec = await analyze(project, { responseAnalyzer });
-    const schemas = spec.components.schemas ?? {};
-    const body: any =
-      spec.paths['/trees']?.get?.responses?.['200']?.content?.[
-        'application/json'
-      ]?.schema;
+`);
 
     const tree = (name: string, value: string) => ({
       type: 'object',
@@ -634,22 +550,19 @@ app.get('/trees', validate(() => ({})), (c) => {
       required: ['children', 'value'],
       additionalProperties: false,
     });
-
+    const body = document.inline(document.body('GET /trees', 200));
     assert.deepStrictEqual(body.properties, {
       a: tree('Tree_x', 'x'),
       b: tree('Tree_y', 'y'),
       c: tree('Tree_x', 'x'),
     });
-    assert.deepStrictEqual(schemas['Tree_x'], tree('Tree_x', 'x'));
-    assert.deepStrictEqual(schemas['Tree_y'], tree('Tree_y', 'y'));
-    assert.strictEqual(schemas['Tree'], undefined);
+    assert.deepStrictEqual(document.component('Tree_x'), tree('Tree_x', 'x'));
+    assert.deepStrictEqual(document.component('Tree_y'), tree('Tree_y', 'y'));
+    assert.equal(document.componentNames().includes('Tree'), false);
   });
 
   test('an instantiation whose type arguments are the defaults keeps the alias name', async () => {
-    await using workspace = await analysisWorkspace(
-      'recursive-generic-alias-',
-      {
-        'route.ts': `import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 
 type Tree<T = string> = { value: T; children: Tree<T>[] };
@@ -662,27 +575,23 @@ declare function load(): { a: Tree; b: Tree<'x'> };
 app.get('/trees', validate(() => ({})), (c) => {
   return c.json(load());
 });
-`,
-      },
-    );
-    using project = openAnalysisProject(workspace.tsconfig);
-    const spec = await analyze(project, { responseAnalyzer });
-    const body: any =
-      spec.paths['/trees']?.get?.responses?.['200']?.content?.[
-        'application/json'
-      ]?.schema;
+`);
 
+    const body = document.body('GET /trees', 200);
     assert.deepStrictEqual(
-      Object.keys(spec.components.schemas ?? {})
+      document
+        .componentNames()
         .filter((name) => name.startsWith('Tree'))
         .toSorted(),
       ['Tree', 'Tree_x'],
     );
-    assert.deepStrictEqual(body.properties.a.properties.children.items, {
-      $ref: '#/components/schemas/Tree',
-    });
-    assert.deepStrictEqual(body.properties.b.properties.children.items, {
-      $ref: '#/components/schemas/Tree_x',
-    });
+    assert.deepStrictEqual(
+      document.items(document.property(body, 'a', 'children')),
+      { $ref: '#/components/schemas/Tree' },
+    );
+    assert.deepStrictEqual(
+      document.items(document.property(body, 'b', 'children')),
+      { $ref: '#/components/schemas/Tree_x' },
+    );
   });
 });

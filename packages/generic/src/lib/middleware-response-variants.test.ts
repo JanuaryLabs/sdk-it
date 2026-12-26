@@ -1,23 +1,25 @@
 import { test } from '@zukhruf/parameterized-test';
-import type { Hono } from 'hono';
+import { Hono } from 'hono';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import type { SchemaObject } from 'openapi3-ts/oas31';
 
+import { valueAtPointer } from '@sdk-it/core/json-pointer.js';
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import {
+  AnalyzedDocument,
+  analysisWorkspace,
+  analyzedDocument,
+  loadGeneratedModule,
+} from '@sdk-it/testing';
 
-/** Analyzes `route.ts` and returns the document as consumers write it to openapi.json. */
-async function documented(route: string) {
-  await using workspace = await analysisWorkspace(
-    'middleware-response-variants-',
-    { 'route.ts': route },
+/** Analyzes `route.ts` and returns its document. */
+function documented(route: string): Promise<AnalyzedDocument> {
+  return analyzedDocument({ 'route.ts': route }, (project) =>
+    analyze(project, { responseAnalyzer }),
   );
-  using project = openAnalysisProject(workspace.tsconfig);
-  const { paths, components } = await analyze(project, { responseAnalyzer });
-  return JSON.parse(JSON.stringify({ paths, components }));
 }
 
 /** An app.onError that sends an HTTPException's message and cause as JSON at its status, and re-throws any other error. */
@@ -26,8 +28,8 @@ const sendsHttpException = `app.onError((error, c) => {
   throw error;
 });`;
 
-test("every route using validate() points at one 400 component that lists each of validate()'s bodies once", async () => {
-  const { paths, components } = await documented(`import { Hono } from 'hono';
+test("every route using validate() points at one 400 component that lists each of validate()'s bodies once", async (t) => {
+  const document = await documented(`import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { validate } from '@sdk-it/hono/runtime';
@@ -43,22 +45,26 @@ app.post('/others', validate('application/json', (payload) => ({
 })), (c) => c.json({ ok: true }));
 `);
 
-  for (const path of ['/items', '/others']) {
-    assert.deepStrictEqual(
-      paths[path].post.responses['400'].content['application/json'].schema,
-      { $ref: '#/components/schemas/validate400_application_json' },
-    );
-  }
-  const bodies = components.schemas.validate400_application_json.oneOf;
-  assert.ok(Array.isArray(bodies) && bodies.length > 1);
+  await test.each(['POST /items', 'POST /others'] as const, (endpoint) =>
+    t.test(`${endpoint} points at the component`, () => {
+      assert.deepStrictEqual(document.body(endpoint, 400), {
+        $ref: '#/components/schemas/validate400_application_json',
+      });
+    }),
+  );
+  const bodies = document.members(
+    document.component('validate400_application_json'),
+    'oneOf',
+  );
+  assert.ok(bodies.length > 1);
   assert.equal(
-    new Set(bodies.map((body: unknown) => JSON.stringify(body))).size,
+    new Set(bodies.map((body) => JSON.stringify(body))).size,
     bodies.length,
   );
 });
 
 test("validate()'s 400 component documents its invalid-JSON, invalid-body and validation-failed bodies, the last with its field issues", async () => {
-  const { components } = await documented(`import { Hono } from 'hono';
+  const document = await documented(`import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { validate } from '@sdk-it/hono/runtime';
@@ -70,18 +76,32 @@ app.post('/items', validate('application/json', (payload) => ({
 })), (c) => c.json({ ok: true }));
 `);
 
-  const bodies = components.schemas.validate400_application_json.oneOf;
-  const causes = bodies.map((body: any) => body.properties.cause.properties);
+  const causes = document
+    .members(document.component('validate400_application_json'), 'oneOf')
+    .map((body) => document.property(body, 'cause'));
   assert.deepStrictEqual(
-    causes.flatMap((cause: any) => cause.code.enum).sort(),
-    ['api/invalid-body', 'api/invalid-json', 'api/validation-failed'],
+    causes.map((cause) => document.property(cause, 'code')),
+    [
+      { type: 'string', enum: ['api/invalid-body'] },
+      { type: 'string', enum: ['api/invalid-json'] },
+      { type: 'string', enum: ['api/validation-failed'] },
+    ],
   );
-  const failed = causes.find(
-    (cause: any) => cause.code.enum[0] === 'api/validation-failed',
+  const failed = causes.find((cause) =>
+    document
+      .literals(document.property(cause, 'code'))
+      .includes('api/validation-failed'),
   );
+  assert.ok(failed);
+  const { additionalProperties: issues } = document.inline(
+    document.property(failed, 'errors'),
+  );
+  if (typeof issues !== 'object') {
+    assert.fail('the errors have no schema for a field');
+  }
   assert.deepStrictEqual(
-    Object.keys(failed.errors.additionalProperties.items.properties).sort(),
-    ['code', 'message', 'path'],
+    new Set(document.propertyNames(document.items(issues))),
+    new Set(['code', 'message', 'path']),
   );
 });
 
@@ -102,12 +122,12 @@ app.post('/items', validate('application/json', (payload) => ({
 `,
   });
   using project = openAnalysisProject(workspace.tsconfig);
-  const { components } = JSON.parse(
-    JSON.stringify(await analyze(project, { responseAnalyzer })),
+  const document = new AnalyzedDocument(
+    await analyze(project, { responseAnalyzer }),
   );
-  const { app }: { app: Hono } = await import(
-    pathToFileURL(join(workspace.path, 'route.ts')).href
-  );
+  const module = await loadGeneratedModule(join(workspace.path, 'route.ts'));
+  const app = module.value('app');
+  assert.ok(app instanceof Hono, 'route.ts exports its Hono app');
 
   const rejected = await Promise.all([
     app.request('/items', { headers: { 'content-type': 'application/json' } }),
@@ -128,34 +148,34 @@ app.post('/items', validate('application/json', (payload) => ({
     }),
   ]);
 
-  const documented = components.schemas.validate415_application_json.oneOf.map(
-    (body: any) => body.properties.cause.properties.detail,
-  );
+  const documentedDetails = document
+    .members(document.component('validate415_application_json'), 'oneOf')
+    .map((body) => document.inline(document.property(body, 'cause', 'detail')));
   const sentDetails = await Promise.all(
     rejected.map(async (response) => {
       assert.equal(response.status, 415);
-      return (await response.json()).cause.detail;
+      return valueAtPointer(await response.json(), ['cause', 'detail']);
     }),
   );
-  const documents = (detail: any, sent: string) =>
-    detail.enum ? detail.enum.includes(sent) : detail.type === 'string';
+  const documents = (detail: SchemaObject, sent: unknown) =>
+    detail.enum ? detail.enum.includes(sent) : detail.type === typeof sent;
   for (const sent of sentDetails) {
     assert.ok(
-      documented.some((detail: any) => documents(detail, sent)),
-      `"${sent}" is documented`,
+      documentedDetails.some((detail) => documents(detail, sent)),
+      `${JSON.stringify(sent)} is documented`,
     );
   }
-  for (const detail of documented) {
+  for (const detail of documentedDetails) {
     assert.ok(
       sentDetails.some((sent) => documents(detail, sent)),
       `${JSON.stringify(detail)} is a detail the app sends`,
     );
   }
-  assert.equal(new Set(sentDetails).size, documented.length);
+  assert.equal(new Set(sentDetails).size, documentedDetails.length);
 });
 
 test('a named middleware that rejects with two different bodies for one status documents both in its shared component', async () => {
-  const { paths, components } =
+  const document =
     await documented(`import { Hono, type MiddlewareHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
@@ -175,20 +195,22 @@ app.get('/account', authenticate(), validate(() => ({})), (c) => c.json({ id: 'a
 `);
 
   assert.deepStrictEqual(
-    paths['/account'].get.responses['401'].content['text/plain'].schema,
+    document.body('GET /account', 401, 'text/plain'),
     { $ref: '#/components/schemas/authenticate401_text_plain' },
     "with no app.onError, Hono's default handler sends each HTTPException's message as text",
   );
-  assert.deepStrictEqual(
-    components.schemas.authenticate401_text_plain.oneOf
-      .flatMap((body: any) => body.enum)
-      .sort(),
-    ['Expired token', 'Missing token'],
+  const bodies = document.members(
+    document.component('authenticate401_text_plain'),
+    'oneOf',
   );
+  assert.deepStrictEqual(bodies, [
+    { type: 'string', enum: ['Expired token'] },
+    { type: 'string', enum: ['Missing token'] },
+  ]);
 });
 
-test('a named middleware that rejects with one body per status keeps that body as its shared component', async () => {
-  const { paths, components } =
+test('a named middleware that rejects with one body per status keeps that body as its shared component', async (t) => {
+  const document =
     await documented(`import { Hono, type MiddlewareHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
@@ -205,13 +227,14 @@ app.get('/account', authenticate(), validate(() => ({})), (c) => c.json({ id: 'a
 app.get('/profile', authenticate(), validate(() => ({})), (c) => c.json({ id: 'p1' }));
 `);
 
-  for (const path of ['/account', '/profile']) {
-    assert.deepStrictEqual(
-      paths[path].get.responses['401'].content['text/plain'].schema,
-      { $ref: '#/components/schemas/authenticate401_text_plain' },
-    );
-  }
-  assert.deepStrictEqual(components.schemas.authenticate401_text_plain, {
+  await test.each(['GET /account', 'GET /profile'] as const, (endpoint) =>
+    t.test(`${endpoint} points at the component`, () => {
+      assert.deepStrictEqual(document.body(endpoint, 401, 'text/plain'), {
+        $ref: '#/components/schemas/authenticate401_text_plain',
+      });
+    }),
+  );
+  assert.deepStrictEqual(document.component('authenticate401_text_plain'), {
     type: 'string',
     enum: ['Missing token'],
   });
@@ -232,15 +255,15 @@ app.post('/items', validate('application/json', (payload) => ({
 `,
   });
   using project = openAnalysisProject(workspace.tsconfig);
-  const { components } = JSON.parse(
-    JSON.stringify(await analyze(project, { responseAnalyzer })),
+  const document = new AnalyzedDocument(
+    await analyze(project, { responseAnalyzer }),
   );
-  const { app }: { app: Hono } = await import(
-    pathToFileURL(join(workspace.path, 'route.ts')).href
-  );
+  const module = await loadGeneratedModule(join(workspace.path, 'route.ts'));
+  const app = module.value('app');
+  assert.ok(app instanceof Hono, 'route.ts exports its Hono app');
 
   const rejected = await Promise.all(
-    ['{', '[]', '{}'].map((body) =>
+    ['{', '[]', '{}'].map(async (body) =>
       app.request('/items', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -249,32 +272,43 @@ app.post('/items', validate('application/json', (payload) => ({
     ),
   );
 
-  const documentedCauses =
-    components.schemas.validate400_application_json.oneOf.map(
-      (body: any) => body.properties.cause.properties,
-    );
+  const documentedCauses = document
+    .members(document.component('validate400_application_json'), 'oneOf')
+    .map((body) => document.property(body, 'cause'));
   const sentCauses = await Promise.all(
     rejected.map(async (response) => {
       assert.equal(response.status, 400);
-      return (await response.json()).cause;
+      const body: unknown = await response.json();
+      return {
+        code: valueAtPointer(body, ['cause', 'code']),
+        detail: valueAtPointer(body, ['cause', 'detail']),
+      };
     }),
   );
-  assert.deepStrictEqual(sentCauses.map((cause) => cause.code).sort(), [
-    'api/invalid-body',
-    'api/invalid-json',
-    'api/validation-failed',
-  ]);
-  for (const cause of sentCauses) {
-    const documentedCause = documentedCauses.find(
-      (documented: any) => documented.code.enum[0] === cause.code,
+  assert.deepStrictEqual(
+    new Set(sentCauses.map((cause) => cause.code)),
+    new Set(['api/invalid-body', 'api/invalid-json', 'api/validation-failed']),
+  );
+  for (const { code, detail } of sentCauses) {
+    const documentedDetails = documentedCauses
+      .filter((cause) =>
+        document
+          .literals(document.inline(document.property(cause, 'code')))
+          .includes(code),
+      )
+      .flatMap((cause) =>
+        document.literals(document.inline(document.property(cause, 'detail'))),
+      );
+    assert.deepStrictEqual(
+      documentedDetails,
+      [detail],
+      `${JSON.stringify(code)} is documented with the detail the app sends`,
     );
-    assert.ok(documentedCause, `${cause.code} is documented`);
-    assert.deepStrictEqual(documentedCause.detail.enum, [cause.detail]);
   }
 });
 
 test('a middleware passed by reference documents the response it returns on every route it guards', async () => {
-  const { paths, components } =
+  const document =
     await documented(`import { Hono, type MiddlewareHandler } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
@@ -288,7 +322,7 @@ export const signedIn: MiddlewareHandler = async (c, next) => {
 app.get('/settings', signedIn, validate(() => ({})), (c) => c.json({ theme: 'dark' }));
 `);
 
-  assert.deepStrictEqual(paths['/settings'].get.responses['401'], {
+  assert.deepStrictEqual(document.response('GET /settings', 401), {
     description: 'Response for 401',
     content: {
       'application/json': {
@@ -296,14 +330,15 @@ app.get('/settings', signedIn, validate(() => ({})), (c) => c.json({ theme: 'dar
       },
     },
   });
-  assert.deepStrictEqual(
-    components.schemas.signedIn401_application_json.properties.error,
-    { type: 'string', enum: ['Unauthorized'] },
-  );
+  const signedIn = document.component('signedIn401_application_json');
+  assert.deepStrictEqual(document.property(signedIn, 'error'), {
+    type: 'string',
+    enum: ['Unauthorized'],
+  });
 });
 
 test('a middleware passed by reference that throws documents the thrown response', async () => {
-  const { paths } =
+  const document =
     await documented(`import { Hono, type MiddlewareHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validate } from '@sdk-it/hono/runtime';
@@ -318,12 +353,13 @@ const signedIn: MiddlewareHandler = async (c, next) => {
 app.get('/settings', signedIn, validate(() => ({})), (c) => c.json({ theme: 'dark' }));
 `);
 
-  assert.ok(paths['/settings'].get.responses['401']);
+  assert.ok(document.statuses('GET /settings').includes('401'));
 });
 
 test('a middleware imported from another file and passed by reference documents its response', async () => {
-  await using workspace = await analysisWorkspace('middleware-by-reference-', {
-    'session.ts': `import type { MiddlewareHandler } from 'hono';
+  const document = await analyzedDocument(
+    {
+      'session.ts': `import type { MiddlewareHandler } from 'hono';
 export const signedIn: MiddlewareHandler = async (c, next) => {
   if (!c.req.header('authorization')) {
     return c.json({ error: 'Unauthorized' }, 401);
@@ -331,20 +367,18 @@ export const signedIn: MiddlewareHandler = async (c, next) => {
   await next();
 };
 `,
-    'route.ts': `import { Hono } from 'hono';
+      'route.ts': `import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 import { signedIn } from './session.ts';
 export const app = new Hono();
 /** @openapi getSettings */
 app.get('/settings', signedIn, validate(() => ({})), (c) => c.json({ theme: 'dark' }));
 `,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
-  const { paths } = JSON.parse(
-    JSON.stringify(await analyze(project, { responseAnalyzer })),
+    },
+    (project) => analyze(project, { responseAnalyzer }),
   );
 
-  assert.deepStrictEqual(paths['/settings'].get.responses['401'], {
+  assert.deepStrictEqual(document.response('GET /settings', 401), {
     description: 'Response for 401',
     content: {
       'application/json': {

@@ -4,26 +4,24 @@ import type { SchemaObject } from 'openapi3-ts/oas31';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze, responseAnalyzer } from '@sdk-it/generic';
-import { analysisWorkspace } from '@sdk-it/testing';
+import { AnalyzedDocument, analysisWorkspace } from '@sdk-it/testing';
 
-async function analyzeWorkspace(
+/** Analyzes `files` and returns their document. */
+async function documented(
   files: Record<string, string>,
   types?: Record<string, SchemaObject>,
-) {
+): Promise<AnalyzedDocument> {
   await using workspace = await analysisWorkspace(
     'type-serialization-',
-    Object.fromEntries(
-      Object.entries(files).map(([file, content]) => [`src/${file}`, content]),
-    ),
+    files,
     { target: 'ES2022', strict: true },
   );
   using project = openAnalysisProject(workspace.tsconfig);
-  const { paths, components } = await analyze(project, {
+  const analysis = await analyze(project, {
     responseAnalyzer,
     ...(types ? { types } : {}),
   });
-  // Assert the document as consumers write it to openapi.json.
-  return JSON.parse(JSON.stringify({ paths, components }));
+  return new AnalyzedDocument(analysis);
 }
 
 function jsonResponse(schema: unknown) {
@@ -37,7 +35,7 @@ function jsonResponse(schema: unknown) {
 
 describe('analyze() serializes declared types', () => {
   test('a declared tuple of literals keeps its literals, while an as-const list of values collapses to its base type', async () => {
-    const { paths, components } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -69,16 +67,12 @@ export {};
       'statuses.ts': `export const imported = ['m', 'n'] as const;\n`,
     });
     const strings = { type: 'array', items: { type: 'string' } };
-    const property = (path: string, name: string) => {
-      const schema =
-        paths[path].get.responses['200'].content['application/json'].schema;
-      const body = schema.$ref
-        ? components.schemas[schema.$ref.split('/').at(-1)]
-        : schema;
-      return body.properties[name];
-    };
+    const declared = document.resolve(document.body('GET /declared', 200));
+    const value = document.body('GET /value', 200);
+    const returned = document.body('GET /returned', 200);
+    const imported = document.body('GET /imported', 200);
 
-    assert.deepStrictEqual(property('/declared', 'kinds'), {
+    assert.deepStrictEqual(document.property(declared, 'kinds'), {
       type: 'array',
       items: {
         anyOf: [
@@ -87,14 +81,14 @@ export {};
         ],
       },
     });
-    assert.deepStrictEqual(property('/value', 'statuses'), strings);
-    assert.deepStrictEqual(property('/returned', 'statuses'), strings);
-    assert.deepStrictEqual(property('/imported', 'imported'), strings);
-    assert.deepStrictEqual(property('/imported', 'renamed'), strings);
+    assert.deepStrictEqual(document.property(value, 'statuses'), strings);
+    assert.deepStrictEqual(document.property(returned, 'statuses'), strings);
+    assert.deepStrictEqual(document.property(imported, 'imported'), strings);
+    assert.deepStrictEqual(document.property(imported, 'renamed'), strings);
   });
 
   test('tuple becomes an array of its element union', async () => {
-    const { paths, components } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -109,17 +103,17 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'array',
         items: { anyOf: [{ type: 'string' }, { type: 'number' }] },
       }),
     );
-    assert.deepStrictEqual(components.schemas, {});
+    assert.deepStrictEqual(document.componentNames(), []);
   });
 
   test('class instance becomes a component referenced by $ref', async () => {
-    const { paths, components } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -137,21 +131,20 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({ $ref: '#/components/schemas/Book' }),
     );
-    assert.deepStrictEqual(components.schemas, {
-      Book: {
-        type: 'object',
-        properties: { pages: { type: 'number' }, title: { type: 'string' } },
-        required: ['pages', 'title'],
-        additionalProperties: false,
-      },
+    assert.deepStrictEqual(document.componentNames(), ['Book']);
+    assert.deepStrictEqual(document.component('Book'), {
+      type: 'object',
+      properties: { pages: { type: 'number' }, title: { type: 'string' } },
+      required: ['pages', 'title'],
+      additionalProperties: false,
     });
   });
 
   test('interface keeps inherited members and references nested interfaces', async () => {
-    const { paths, components } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -176,31 +169,33 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({ $ref: '#/components/schemas/Book' }),
     );
-    assert.deepStrictEqual(components.schemas, {
-      Book: {
-        type: 'object',
-        properties: {
-          author: { $ref: '#/components/schemas/Author' },
-          id: { type: 'string' },
-          title: { type: 'string' },
-        },
-        required: ['author', 'id', 'title'],
-        additionalProperties: false,
+    assert.deepStrictEqual(
+      new Set(document.componentNames()),
+      new Set(['Book', 'Author']),
+    );
+    assert.deepStrictEqual(document.component('Book'), {
+      type: 'object',
+      properties: {
+        author: { $ref: '#/components/schemas/Author' },
+        id: { type: 'string' },
+        title: { type: 'string' },
       },
-      Author: {
-        type: 'object',
-        properties: { name: { type: 'string' } },
-        required: ['name'],
-        additionalProperties: false,
-      },
+      required: ['author', 'id', 'title'],
+      additionalProperties: false,
+    });
+    assert.deepStrictEqual(document.component('Author'), {
+      type: 'object',
+      properties: { name: { type: 'string' } },
+      required: ['name'],
+      additionalProperties: false,
     });
   });
 
   test('string enum becomes a union of its member values', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -219,7 +214,7 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'object',
         properties: {
@@ -237,7 +232,7 @@ export {};
   });
 
   test('numeric enum becomes a union of its member values', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -256,7 +251,7 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'object',
         properties: {
@@ -274,7 +269,7 @@ export {};
   });
 
   test('string index signature becomes additionalProperties', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -289,7 +284,7 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'object',
         additionalProperties: { type: 'number' },
@@ -298,7 +293,7 @@ export {};
   });
 
   test('generic alias is inlined with its type argument substituted', async () => {
-    const { paths, components } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -315,7 +310,7 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'object',
         properties: {
@@ -334,11 +329,11 @@ export {};
         additionalProperties: false,
       }),
     );
-    assert.deepStrictEqual(components.schemas, {});
+    assert.deepStrictEqual(document.componentNames(), []);
   });
 
   test('Date becomes a date-time string', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -353,7 +348,7 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'object',
         properties: { at: { type: 'string', format: 'date-time' } },
@@ -364,7 +359,7 @@ export {};
   });
 
   test('a type mapping writes its JSON Schema, keywords included, where the type is a property', async () => {
-    const { paths, components } = await analyzeWorkspace(
+    const document = await documented(
       {
         'index.ts': `
 import { Hono } from 'hono';
@@ -386,7 +381,7 @@ export {};
     );
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'object',
         properties: { total: { type: 'string', format: 'decimal' } },
@@ -394,11 +389,11 @@ export {};
         additionalProperties: false,
       }),
     );
-    assert.deepStrictEqual(components.schemas, {});
+    assert.deepStrictEqual(document.componentNames(), []);
   });
 
   test('a type mapping applies to each item of an array of the mapped type', async () => {
-    const { paths } = await analyzeWorkspace(
+    const document = await documented(
       {
         'index.ts': `
 import { Hono } from 'hono';
@@ -420,7 +415,7 @@ export {};
     );
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'object',
         properties: {
@@ -436,7 +431,7 @@ export {};
   });
 
   test('passing type mappings keeps the default ones: a Uint8Array stays any value', async () => {
-    const { paths } = await analyzeWorkspace(
+    const document = await documented(
       {
         'index.ts': `
 import { Hono } from 'hono';
@@ -457,7 +452,7 @@ export {};
     );
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'object',
         properties: { bytes: {}, price: { type: 'string' } },
@@ -468,7 +463,7 @@ export {};
   });
 
   test("a caller's mapping for a type the defaults map wins over the default", async () => {
-    const { paths } = await analyzeWorkspace(
+    const document = await documented(
       {
         'index.ts': `
 import { Hono } from 'hono';
@@ -486,7 +481,7 @@ export {};
     );
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'object',
         properties: { bytes: { type: 'string', format: 'binary' } },
@@ -505,7 +500,7 @@ export {};
   });
 
   test('discriminated union keeps each variant with its literal discriminator', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -521,7 +516,7 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         anyOf: [
           {
@@ -548,7 +543,7 @@ export {};
   });
 
   test('property-level as const inside array items keeps its literal while siblings widen', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -562,7 +557,7 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'array',
         items: {
@@ -581,7 +576,7 @@ export {};
 
 describe('analyze() serializes response expressions', () => {
   test('nullish coalescing takes the combined type', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -596,13 +591,13 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({ type: 'string' }),
     );
   });
 
   test('conditional takes the union of both branches', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -618,7 +613,7 @@ export {};
 
     // Members follow the branches' source order.
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         anyOf: [
           { enum: [1], type: 'number' },
@@ -629,7 +624,7 @@ export {};
   });
 
   test('non-null assertion drops undefined', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -644,7 +639,7 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'object',
         properties: { id: { type: 'string' } },
@@ -655,7 +650,7 @@ export {};
   });
 
   test('await unwraps the promise', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -670,7 +665,7 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'object',
         properties: { id: { type: 'number' } },
@@ -681,7 +676,7 @@ export {};
   });
 
   test('property access takes the property type', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -696,7 +691,7 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'array',
         items: {
@@ -710,7 +705,7 @@ export {};
   });
 
   test('tagged template takes the tag return type', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -725,7 +720,7 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'object',
         properties: { sql: { type: 'string' } },
@@ -736,7 +731,7 @@ export {};
   });
 
   test('a function reference has no JSON form, so its response schema matches no value', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -753,7 +748,7 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({ not: {} }),
     );
   });
@@ -765,7 +760,7 @@ export {};
       required: [],
       additionalProperties: false,
     };
-    const { paths, components } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -785,7 +780,7 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'object',
         properties: {
@@ -798,11 +793,11 @@ export {};
         additionalProperties: false,
       }),
     );
-    assert.deepStrictEqual(components.schemas ?? {}, {});
+    assert.deepStrictEqual(document.componentNames(), []);
   });
 
   test('a member keyed by a symbol has no JSON form, so a response documents only its string-keyed members', async () => {
-    const { paths, components } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -830,15 +825,14 @@ export {};
 `,
     });
 
-    const body =
-      paths['/x'].get.responses['200'].content['application/json'].schema;
+    const body = document.body('GET /x', 200);
     const named = {
       type: 'object',
       properties: { name: { type: 'string' } },
       required: ['name'],
       additionalProperties: false,
     };
-    assert.deepStrictEqual(components.schemas?.Tagged, {
+    assert.deepStrictEqual(document.component('Tagged'), {
       type: 'object',
       properties: {
         __typename: { type: 'string', enum: ['Tagged'] },
@@ -847,9 +841,9 @@ export {};
       required: ['__typename', 'name'],
       additionalProperties: false,
     });
-    assert.deepStrictEqual(body.properties.inline, named);
+    assert.deepStrictEqual(document.property(body, 'inline'), named);
     assert.deepStrictEqual(
-      paths['/y'].get.responses,
+      document.operation('GET /y').responses,
       jsonResponse({
         type: 'object',
         properties: { name: { type: 'string', enum: ['n'] } },
@@ -860,7 +854,7 @@ export {};
   });
 
   test('a computed key documents the name the checker gives it, and a symbol key documents nothing, in an object literal and a class field', async () => {
-    const { paths, components } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -889,7 +883,7 @@ export {};
       'JSON.stringify writes no symbol key, which the document follows',
     );
     assert.deepStrictEqual(
-      paths['/literal'].get.responses,
+      document.operation('GET /literal').responses,
       jsonResponse({
         type: 'object',
         properties: {
@@ -900,14 +894,14 @@ export {};
         additionalProperties: false,
       }),
     );
-    assert.deepStrictEqual(Object.keys(components.schemas.Book.properties), [
+    assert.deepStrictEqual(document.propertyNames(document.component('Book')), [
       'id',
       'title',
     ]);
   });
 
   test('an expression the deriver has no branch for, such as !flag, documents the type the checker gives it', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -925,11 +919,11 @@ export {};
     });
 
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({ type: 'boolean' }),
     );
     assert.deepStrictEqual(
-      paths['/y'].get.responses,
+      document.operation('GET /y').responses,
       jsonResponse({
         type: 'object',
         properties: { ok: { enum: [true], type: 'boolean' } },
@@ -942,8 +936,10 @@ export {};
 
 describe('analyze() reads routes across the program', () => {
   test('routes in every source file are analyzed, nested folders included', async () => {
-    const { paths } = await analyzeWorkspace({
-      'index.ts': `
+    await using workspace = await analysisWorkspace(
+      'type-serialization-',
+      {
+        'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 const app = new Hono();
@@ -953,7 +949,7 @@ app.get('/x', validate(() => ({})), () => {
 });
 export {};
 `,
-      'nested/more.ts': `
+        'nested/more.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 const app = new Hono();
@@ -963,11 +959,16 @@ app.get('/y', validate(() => ({})), () => {
 });
 export {};
 `,
-    });
+      },
+      { target: 'ES2022', strict: true },
+    );
+    using project = openAnalysisProject(workspace.tsconfig);
+    const analysis = await analyze(project, { responseAnalyzer });
+    const document = new AnalyzedDocument(analysis);
 
-    assert.deepStrictEqual(Object.keys(paths).sort(), ['/x', '/y']);
+    assert.deepStrictEqual(Object.keys(analysis.paths).sort(), ['/x', '/y']);
     assert.deepStrictEqual(
-      paths['/x'].get.responses,
+      document.operation('GET /x').responses,
       jsonResponse({
         type: 'object',
         properties: { a: { enum: [1], type: 'number' } },
@@ -976,7 +977,7 @@ export {};
       }),
     );
     assert.deepStrictEqual(
-      paths['/y'].get.responses,
+      document.operation('GET /y').responses,
       jsonResponse({
         type: 'object',
         properties: { b: { enum: ['two'], type: 'string' } },
@@ -987,7 +988,7 @@ export {};
   });
 
   test('JSDoc description keeps an inline {@link} tag as written', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -1006,7 +1007,7 @@ export {};
 `,
     });
 
-    assert.deepStrictEqual(paths['/x'].get, {
+    assert.deepStrictEqual(document.operation('GET /x'), {
       operationId: 'getBook',
       parameters: [],
       tags: [],
@@ -1022,7 +1023,7 @@ export {};
   });
 
   test('error thrown from a shared self-recursive helper is recorded on every route that calls it', async () => {
-    const { paths } = await analyzeWorkspace({
+    const document = await documented({
       'index.ts': `
 import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -1075,7 +1076,7 @@ export {};
         },
       },
     };
-    assert.deepStrictEqual(paths['/x'].get.responses, expected);
-    assert.deepStrictEqual(paths['/y'].get.responses, expected);
+    assert.deepStrictEqual(document.operation('GET /x').responses, expected);
+    assert.deepStrictEqual(document.operation('GET /y').responses, expected);
   });
 });

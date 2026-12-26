@@ -160,10 +160,8 @@ void [basis, actual, wrong, ideal];
     );
 
     assert.deepStrictEqual(
-      new Set(
-        document.literals(document.property(body, 'any', 'dosingWeight')),
-      ),
-      new Set(['actual', 'adjusted', 'ideal']),
+      document.literals(document.property(body, 'any', 'dosingWeight')),
+      ['actual', 'adjusted', 'ideal'],
     );
     assert.deepStrictEqual(document.property(body, 'actual', 'dosingWeight'), {
       type: 'string',
@@ -234,12 +232,12 @@ void [age, female, value, wrong];
       new Set(['age', 'female']),
     );
     assert.deepStrictEqual(
-      new Set(document.literals(document.property(points, 'age'))),
-      new Set([0, 1, 2]),
+      document.literals(document.property(points, 'age')),
+      [0, 1, 2],
     );
     assert.deepStrictEqual(
-      new Set(document.literals(document.property(points, 'female'))),
-      new Set([0, 1]),
+      document.literals(document.property(points, 'female')),
+      [0, 1],
     );
     assert.ok(files.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
@@ -322,23 +320,20 @@ if (reading.kind === 'recommendation') {
         .includes('recommendation'),
     );
     assert.deepStrictEqual(
-      new Set(
-        members.map((member) =>
-          document.literals(document.property(member, 'kind')),
-        ),
+      members.map((member) =>
+        document.literals(document.property(member, 'kind')),
       ),
-      new Set([['no-recommendation'], ['recommendation']]),
+      [['recommendation'], ['no-recommendation']],
     );
     assert.deepStrictEqual(
       recommendations.map(({ required }) => required?.toSorted()),
       [['class', 'guideline', 'kind', 'level', 'section', 'statement']],
     );
     assert.deepStrictEqual(
-      recommendations.map(
-        (member) =>
-          new Set(document.literals(document.property(member, 'class'))),
+      recommendations.map((member) =>
+        document.literals(document.property(member, 'class')),
       ),
-      [new Set(['1', '2a'])],
+      [['1', '2a']],
     );
     assert.ok(files.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
@@ -401,11 +396,8 @@ void value;
 
     const members = document.branches(document.body('GET /egfr', 200));
     assert.deepStrictEqual(
-      new Set(members.map((member) => new Set(document.propertyNames(member)))),
-      new Set([
-        new Set(['loinc', 'unit', 'value']),
-        new Set(['unit', 'value']),
-      ]),
+      members.map((member) => new Set(document.propertyNames(member))),
+      [new Set(['loinc', 'unit', 'value']), new Set(['unit', 'value'])],
     );
     assert.ok(files.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
@@ -457,14 +449,12 @@ void [age, criterion, diabetes];
     );
 
     assert.deepStrictEqual(
-      new Set(document.literals(document.property(body, 'points', 'age'))),
-      new Set([0, 1, 2]),
+      document.literals(document.property(body, 'points', 'age')),
+      [0, 1, 2],
     );
     assert.deepStrictEqual(
-      new Set(
-        document.literals(document.items(document.property(body, 'criteria'))),
-      ),
-      new Set(['age', 'female']),
+      document.literals(document.items(document.property(body, 'criteria'))),
+      ['age', 'female'],
     );
     assert.ok(files.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
@@ -562,12 +552,10 @@ app.get('/reading', validate(() => ({})), (c) => {
       document.property(document.body('GET /reading', 200), 'reading'),
     );
     assert.deepStrictEqual(
-      new Set(
-        members.map((member) =>
-          document.literals(document.property(member, 'kind')),
-        ),
+      members.map((member) =>
+        document.literals(document.property(member, 'kind')),
       ),
-      new Set([['found'], ['missing']]),
+      [['found'], ['missing']],
     );
   });
 
@@ -666,8 +654,8 @@ app.get('/egfr', validate(() => ({})), (c) => {
 
     const members = document.branches(document.body('GET /egfr', 200));
     assert.deepStrictEqual(
-      new Set(members.map((member) => new Set(document.propertyNames(member)))),
-      new Set([new Set(['loinc', 'value']), new Set(['value'])]),
+      members.map((member) => new Set(document.propertyNames(member))),
+      [new Set(['loinc', 'value']), new Set(['value'])],
     );
   });
 });
@@ -821,8 +809,8 @@ if (answer.status === 'missing') {
           .includes('missing'),
       )
       .map((member) => document.items(document.property(member, 'inputs')))
-      .map((input) => new Set(document.literals(input)));
-    assert.deepStrictEqual(missingInputs, [new Set(['creatinine', 'weight'])]);
+      .map((input) => document.literals(input));
+    assert.deepStrictEqual(missingInputs, [['creatinine', 'weight']]);
     assert.ok(files.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
   });

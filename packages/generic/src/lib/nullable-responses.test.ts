@@ -1,12 +1,16 @@
 import { describe, test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, typecheck } from '@sdk-it/testing';
+import {
+  AnalyzedDocument,
+  analysisWorkspace,
+  typecheck,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const route = `import { Hono } from 'hono';
@@ -57,43 +61,27 @@ function workspace(compilerOptions: Record<string, unknown>) {
   );
 }
 
-function resolve(schema: any, schemas: Record<string, any>) {
-  return schema.$ref ? schemas[schema.$ref.split('/').at(-1)] : schema;
-}
-
-function branches(schema: any): any[] {
-  if (Array.isArray(schema.anyOf)) return schema.anyOf;
-  if (Array.isArray(schema.oneOf)) return schema.oneOf;
-  if (Array.isArray(schema.type)) {
-    return schema.type.map((type: string) => ({ ...schema, type }));
-  }
-  return [schema];
-}
-
 describe('nullable response types keep null', () => {
   void test.each(Object.entries(strictness), ([label, compilerOptions]) =>
     test(`a handler returning AuthSession | null documents a nullable body (${label})`, async () => {
       await using dir = await workspace(compilerOptions);
       using project = openAnalysisProject(dir.tsconfig);
-      const { paths, components } = JSON.parse(
-        JSON.stringify(await analyze(project, { responseAnalyzer })),
+      const document = new AnalyzedDocument(
+        await analyze(project, { responseAnalyzer }),
       );
 
-      const schema =
-        paths['/session'].get.responses['200'].content['application/json']
-          .schema;
-      const parts = branches(schema);
-      assert.ok(
-        parts.some((part) => part.type === 'null'),
-        `no null branch in ${JSON.stringify(schema)}`,
+      assert.deepStrictEqual(
+        document.branches(document.inline(document.body('GET /session', 200))),
+        [
+          { type: 'null' },
+          {
+            type: 'object',
+            properties: { userId: { type: 'string' } },
+            required: ['userId'],
+            additionalProperties: false,
+          },
+        ],
       );
-      const session = parts.find((part) => part.type !== 'null');
-      assert.deepStrictEqual(resolve(session, components.schemas), {
-        type: 'object',
-        properties: { userId: { type: 'string' } },
-        required: ['userId'],
-        additionalProperties: false,
-      });
     }),
   );
 
@@ -101,29 +89,27 @@ describe('nullable response types keep null', () => {
     test(`string | null fields stay required and nullable (${label})`, async () => {
       await using dir = await workspace(compilerOptions);
       using project = openAnalysisProject(dir.tsconfig);
-      const { paths, components } = JSON.parse(
-        JSON.stringify(await analyze(project, { responseAnalyzer })),
+      const document = new AnalyzedDocument(
+        await analyze(project, { responseAnalyzer }),
       );
 
-      const message = resolve(
-        paths['/message'].get.responses['200'].content['application/json']
-          .schema,
-        components.schemas,
-      );
+      const message = document.resolve(document.body('GET /message', 200));
       assert.deepStrictEqual(message.required, [
         'id',
         'replyToExcerpt',
         'replyToMessageId',
       ]);
-      for (const field of ['replyToMessageId', 'replyToExcerpt']) {
-        assert.deepStrictEqual(
-          branches(message.properties[field])
-            .map((part) => part.type)
-            .sort(),
-          ['null', 'string'],
-          `${field}: ${JSON.stringify(message.properties[field])}`,
-        );
-      }
+      const nullableString = [{ type: 'null' }, { type: 'string' }];
+      const messageId = document.property(message, 'replyToMessageId');
+      assert.deepStrictEqual(
+        document.branches(document.inline(messageId)),
+        nullableString,
+      );
+      const excerpt = document.property(message, 'replyToExcerpt');
+      assert.deepStrictEqual(
+        document.branches(document.inline(excerpt)),
+        nullableString,
+      );
     }),
   );
 
@@ -147,10 +133,6 @@ describe('nullable response types keep null', () => {
         mode: 'full',
       },
     );
-    const configPath = join(output, 'tsconfig.json');
-    const config = JSON.parse(await readFile(configPath, 'utf8'));
-    config.compilerOptions.strict = true;
-    await writeFile(configPath, JSON.stringify(config));
     const consumerPath = join(output, 'src', 'consumer.ts');
     await writeFile(
       consumerPath,
@@ -169,7 +151,7 @@ void [unchecked, checked, r, e, notNull];
 `,
     );
 
-    const { files, diagnostics } = typecheck(configPath);
+    const { files, diagnostics } = typecheck(join(output, 'tsconfig.json'));
 
     assert.ok(files.includes(consumerPath));
     assert.deepStrictEqual(diagnostics, []);
