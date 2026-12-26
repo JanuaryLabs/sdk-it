@@ -4,7 +4,7 @@ import test from 'node:test';
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import { AnalyzedDocument, analysisWorkspace } from '@sdk-it/testing';
 
 const route = `import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
@@ -36,10 +36,6 @@ app.get('/ratings', validate(() => ({})), (c) => {
 });
 `;
 
-function resolve(schema: any, schemas: Record<string, any>) {
-  return schema.$ref ? schemas[schema.$ref.split('/').at(-1)] : schema;
-}
-
 test('a property from a conditional spread is optional in the response schema, at every depth', async () => {
   await using dir = await analysisWorkspace(
     'conditional-spread-responses-',
@@ -47,17 +43,14 @@ test('a property from a conditional spread is optional in the response schema, a
     { strict: true },
   );
   using project = openAnalysisProject(dir.tsconfig);
-  const { paths, components } = JSON.parse(
-    JSON.stringify(await analyze(project, { responseAnalyzer })),
+  const document = new AnalyzedDocument(
+    await analyze(project, { responseAnalyzer }),
   );
 
-  const body = resolve(
-    paths['/ratings'].get.responses['200'].content['application/json'].schema,
-    components.schemas,
-  );
-  const rating = resolve(body.properties.ratings.items, components.schemas);
-  assert.deepStrictEqual(rating.required, ['id']);
-  const reason = resolve(rating.properties.reason, components.schemas);
-  assert.deepStrictEqual(reason.required, ['code']);
-  assert.deepStrictEqual(reason.properties.note, { type: 'string' });
+  const body = document.body('GET /ratings', 200);
+  const rating = document.items(document.property(body, 'ratings'));
+  assert.deepStrictEqual(document.inline(rating).required, ['id']);
+  const reason = document.property(rating, 'reason');
+  assert.deepStrictEqual(document.inline(reason).required, ['code']);
+  assert.deepStrictEqual(document.property(reason, 'note'), { type: 'string' });
 });

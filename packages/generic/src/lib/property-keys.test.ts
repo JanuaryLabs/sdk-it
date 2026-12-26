@@ -1,36 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { openAnalysisProject } from '@sdk-it/core/program.js';
 import {
   analyze,
   responseAnalyzer as genericResponseAnalyzer,
 } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import { type AnalyzedDocument, analyzedDocument } from '@sdk-it/testing';
 
-/** Analyzes `route.ts` with the Hono analyzer and returns the document as consumers write it to openapi.json. */
-async function documented(route: string) {
-  await using workspace = await analysisWorkspace('property-keys-', {
-    'route.ts': route,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
-  const { paths, components } = await analyze(project, { responseAnalyzer });
-  return JSON.parse(JSON.stringify({ paths, components }));
-}
-
-/** The JSON body schema of `responses[status]`, through a `$ref` into components. */
-function jsonBody(
-  document: { components: any },
-  responses: any,
-  status: string,
-) {
-  const schema = responses[status].content['application/json'].schema;
-  return schema.$ref
-    ? document.components.schemas[
-        schema.$ref.replace('#/components/schemas/', '')
-      ]
-    : schema;
+/** Analyzes `route.ts` with the Hono analyzer and returns its document. */
+function documented(route: string): Promise<AnalyzedDocument> {
+  return analyzedDocument({ 'route.ts': route }, (project) =>
+    analyze(project, { responseAnalyzer }),
+  );
 }
 
 /** A route that returns `c.json(<body>)`. */
@@ -50,8 +32,8 @@ test('a quoted key of a returned object literal is the key JSON.stringify writes
     returnsJson(`{ 'content-type': 'x', plain: 1 }`),
   );
 
-  const body = jsonBody(document, document.paths['/item'].get.responses, '200');
-  assert.deepStrictEqual(Object.keys(body.properties), [
+  const body = document.inline(document.body('GET /item', 200));
+  assert.deepStrictEqual(document.propertyNames(body), [
     'content-type',
     'plain',
   ]);
@@ -61,15 +43,15 @@ test('a quoted key of a returned object literal is the key JSON.stringify writes
 test('a computed key of a returned object literal is the string it evaluates to', async () => {
   const document = await documented(returnsJson('{ [`k`]: 1 }'));
 
-  const body = jsonBody(document, document.paths['/item'].get.responses, '200');
-  assert.deepStrictEqual(Object.keys(body.properties), ['k']);
+  const body = document.body('GET /item', 200);
+  assert.deepStrictEqual(document.propertyNames(body), ['k']);
 });
 
 test('a numeric key of a returned object literal is the number in decimal, as JSON.stringify writes it', async () => {
   const document = await documented(returnsJson('{ 0x10: 1 }'));
 
-  const body = jsonBody(document, document.paths['/item'].get.responses, '200');
-  assert.deepStrictEqual(Object.keys(body.properties), ['16']);
+  const body = document.body('GET /item', 200);
+  assert.deepStrictEqual(document.propertyNames(body), ['16']);
 });
 
 test('a computed key whose type is no literal is left out of a returned object literal', async () => {
@@ -77,8 +59,8 @@ test('a computed key whose type is no literal is left out of a returned object l
     returnsJson('{ [String(Math.random())]: 1, plain: 1 }'),
   );
 
-  const body = jsonBody(document, document.paths['/item'].get.responses, '200');
-  assert.deepStrictEqual(Object.keys(body.properties), ['plain']);
+  const body = document.body('GET /item', 200);
+  assert.deepStrictEqual(document.propertyNames(body), ['plain']);
 });
 
 test("a quoted message of an HTTPException's options is the text its response sends", async () => {
@@ -92,7 +74,7 @@ app.get('/item', validate(() => ({})), () => {
 });
 `);
 
-  assert.deepStrictEqual(document.paths['/item'].get.responses['404'].content, {
+  assert.deepStrictEqual(document.response('GET /item', 404).content, {
     'text/plain': { schema: { type: 'string', enum: ['gone'] } },
   });
 });
@@ -116,8 +98,8 @@ app.onError((error, c) => {
 });
 `);
 
-  const body = jsonBody(document, document.paths['/item'].get.responses, '429');
-  assert.deepStrictEqual(body.properties.code, {
+  const body = document.body('GET /item', 429);
+  assert.deepStrictEqual(document.property(body, 'code'), {
     type: 'string',
     enum: ['quota_exceeded'],
   });
@@ -144,21 +126,22 @@ app.onError((error, c) => {
 });
 `);
 
-  const body = jsonBody(document, document.paths['/item'].get.responses, '507');
-  assert.deepStrictEqual(body.properties.cause, {
+  const body = document.body('GET /item', 507);
+  assert.deepStrictEqual(document.property(body, 'cause'), {
     type: 'string',
     enum: ['disk_full'],
   });
 });
 
 test("a quoted status of an evlog catalog call's options is the status its response sends", async () => {
-  await using workspace = await analysisWorkspace('property-keys-evlog-', {
-    'catalog.ts': `import { defineErrorCatalog } from 'evlog';
+  const document = await analyzedDocument(
+    {
+      'catalog.ts': `import { defineErrorCatalog } from 'evlog';
 export const billingErrors = defineErrorCatalog('billing', {
   UNKNOWN: { status: 500, message: 'Something failed' },
 });
 `,
-    'route.ts': `import { Hono } from 'hono';
+      'route.ts': `import { Hono } from 'hono';
 import { EvlogError } from 'evlog';
 import { validate } from '@sdk-it/hono/runtime';
 import { billingErrors } from './catalog.ts';
@@ -174,16 +157,17 @@ app.post('/pay', validate(() => ({})), () => {
   throw billingErrors.UNKNOWN({ 'status': 503 });
 });
 `,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
-  const { paths } = await analyze(project, { responseAnalyzer });
+    },
+    (project) => analyze(project, { responseAnalyzer }),
+  );
 
-  assert.ok(paths['/pay']?.post?.responses?.['503']);
+  assert.ok(document.statuses('POST /pay').includes('503'));
 });
 
 test('a quoted status of a thrown ProblemDetailsException is its response status', async () => {
-  await using workspace = await analysisWorkspace('property-keys-problem-', {
-    'route.ts': `import { validate } from '@sdk-it/hono/runtime';
+  const document = await analyzedDocument(
+    {
+      'route.ts': `import { validate } from '@sdk-it/hono/runtime';
 import { Hono } from 'hono';
 const app = new Hono();
 class ProblemDetailsException extends Error {
@@ -196,11 +180,10 @@ app.get('/resource', validate(() => ({})), () => {
   throw new ProblemDetailsException({ 'status': 404, title: 'Gone' });
 });
 `,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
-  const { paths } = await analyze(project, {
-    responseAnalyzer: genericResponseAnalyzer,
-  });
+    },
+    (project) =>
+      analyze(project, { responseAnalyzer: genericResponseAnalyzer }),
+  );
 
-  assert.ok(paths['/resource']?.get?.responses?.['404']);
+  assert.ok(document.statuses('GET /resource').includes('404'));
 });

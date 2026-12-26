@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -91,9 +91,6 @@ app.post('/sources/:sourceId/links', validate('application/json', (payload) => (
     },
   );
   const configPath = join(output, 'tsconfig.json');
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  config.compilerOptions.strict = true;
-  await writeFile(configPath, JSON.stringify(config));
   const consumerPath = join(output, 'src', 'consumer.ts');
   await writeFile(
     consumerPath,

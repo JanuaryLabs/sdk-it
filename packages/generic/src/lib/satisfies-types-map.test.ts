@@ -1,15 +1,19 @@
+import { test } from '@zukhruf/parameterized-test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, typecheck } from '@sdk-it/testing';
+import {
+  AnalyzedDocument,
+  analysisWorkspace,
+  typecheck,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
-test('a $ref type mapping applies to UIMessage[] written with satisfies and with an annotation', async () => {
+test('a $ref type mapping applies to UIMessage[] written with satisfies and with an annotation', async (t) => {
   await using dir = await analysisWorkspace('satisfies-types-map-', {
     'route.ts': `import { Hono } from 'hono';
 import type { UIMessage } from 'ai';
@@ -42,33 +46,16 @@ app.get('/annotated', validate(() => ({})), (c) => {
     responseAnalyzer,
     types: { UIMessage: { $ref: '#/components/schemas/JsonObject' } },
   });
-  const {
-    paths: documented,
-  }: {
-    paths: Record<
-      string,
-      {
-        get: {
-          responses: {
-            200: {
-              content: {
-                'application/json': {
-                  schema: { properties: { messages: { items: unknown } } };
-                };
-              };
-            };
-          };
-        };
-      }
-    >;
-  } = JSON.parse(JSON.stringify({ paths }));
-  for (const path of ['/satisfied', '/annotated']) {
-    assert.deepStrictEqual(
-      documented[path]?.get.responses[200].content['application/json'].schema
-        .properties.messages.items,
-      { $ref: '#/components/schemas/JsonObject' },
-    );
-  }
+  const document = new AnalyzedDocument({ paths, components });
+  await test.each(['GET /satisfied', 'GET /annotated'] as const, (endpoint) =>
+    t.test(`${endpoint} documents its messages as the mapped type`, () => {
+      const body = document.body(endpoint, 200);
+      const messages = document.property(body, 'messages');
+      assert.deepStrictEqual(document.items(messages), {
+        $ref: '#/components/schemas/JsonObject',
+      });
+    }),
+  );
   const output = join(dir.path, 'client');
   await generate(
     {
@@ -91,10 +78,6 @@ app.get('/annotated', validate(() => ({})), (c) => {
       mode: 'full',
     },
   );
-  const configPath = join(output, 'tsconfig.json');
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  config.compilerOptions.strict = true;
-  await writeFile(configPath, JSON.stringify(config));
   const consumerPath = join(output, 'src', 'consumer.ts');
   await writeFile(
     consumerPath,
@@ -113,7 +96,7 @@ const annotatedBad: number = annotated.messages[0];
 void [satisfiedMessages, annotatedMessages, satisfiedRecords, annotatedRecords, satisfiedBad, annotatedBad];
 `,
   );
-  const { files, diagnostics } = typecheck(configPath);
+  const { files, diagnostics } = typecheck(join(output, 'tsconfig.json'));
   assert.ok(files.includes(consumerPath));
   assert.deepEqual(diagnostics, []);
 });

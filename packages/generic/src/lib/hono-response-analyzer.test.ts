@@ -5,23 +5,24 @@ import { describe, test } from 'node:test';
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace } from '@sdk-it/testing';
+import {
+  type AnalyzedDocument,
+  analysisWorkspace,
+  analyzedDocument,
+} from '@sdk-it/testing';
 
-/** Analyzes `route.ts` with the Hono analyzer and returns its paths as consumers write them to openapi.json. */
-async function documentedPaths(route: string) {
-  await using workspace = await analysisWorkspace('hono-response-analyzer-', {
-    'route.ts': route,
-  });
-  using project = openAnalysisProject(workspace.tsconfig);
-  const { paths } = await analyze(project, { responseAnalyzer });
-  return JSON.parse(JSON.stringify(paths));
+/** Analyzes `route.ts` with the Hono analyzer. */
+function documented(route: string): Promise<AnalyzedDocument> {
+  return analyzedDocument({ 'route.ts': route }, (project) =>
+    analyze(project, { responseAnalyzer }),
+  );
 }
 
 describe('Response Analyzer', () => {
   describe('defaultResponseAnalyzer', () => {
     describe('c.json() returns', () => {
       test('a spread reads its source the way a variable does, so its literals stay, and a later property overrides it', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 const shared = { state: 'read', kind: 'note' };
@@ -29,9 +30,8 @@ app.get('/spread', validate(() => ({})), (c) => c.json(shared));
 app.get('/spread-copy', validate(() => ({})), (c) => c.json({ ...shared, kind: 'memo' as const }));
 `);
 
-        const schemaOf = (path: string) =>
-          paths[path].get.responses['200'].content['application/json'].schema;
-        assert.deepStrictEqual(schemaOf('/spread-copy'), {
+        const copy = document.body('GET /spread-copy', 200);
+        assert.deepStrictEqual(copy, {
           type: 'object',
           properties: {
             kind: { type: 'string', enum: ['memo'] },
@@ -41,8 +41,8 @@ app.get('/spread-copy', validate(() => ({})), (c) => c.json({ ...shared, kind: '
           additionalProperties: false,
         });
         assert.deepStrictEqual(
-          schemaOf('/spread-copy').properties.state,
-          schemaOf('/spread').properties.state,
+          document.property(copy, 'state'),
+          document.property(document.body('GET /spread', 200), 'state'),
         );
       });
 
@@ -58,13 +58,13 @@ app.get('/spread-copy', validate(() => ({})), (c) => c.json({ ...shared, kind: '
           history: ['2026-09-06T00:00:00.000Z'],
         });
 
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/history', validate(() => ({})), ${handler.toString()});
 `);
 
-        assert.deepStrictEqual(paths['/history'].get.responses['200'], {
+        assert.deepStrictEqual(document.response('GET /history', 200), {
           description: 'Response for 200',
           content: {
             'application/json': {
@@ -92,20 +92,20 @@ app.get('/history', validate(() => ({})), ${handler.toString()});
         const response = await new Hono().get('/', handler).request('/');
         assert.strictEqual(await response.json(), '2026-09-06T00:00:00.000Z');
 
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/now', validate(() => ({})), ${handler.toString()});
 `);
 
-        assert.deepStrictEqual(
-          paths['/now'].get.responses['200'].content['application/json'].schema,
-          { type: 'string', format: 'date-time' },
-        );
+        assert.deepStrictEqual(document.body('GET /now', 200), {
+          type: 'string',
+          format: 'date-time',
+        });
       });
 
       test('extracts 200 status from c.json(data)', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/items', validate(() => ({})), async (c) => {
@@ -114,13 +114,12 @@ app.get('/items', validate(() => ({})), async (c) => {
 });
 `);
 
-        const { responses } = paths['/items'].get;
-        assert.deepStrictEqual(Object.keys(responses).sort(), [
+        assert.deepStrictEqual(document.statuses('GET /items'), [
           '200',
           '400',
           '415',
         ]);
-        assert.deepStrictEqual(responses['200'], {
+        assert.deepStrictEqual(document.response('GET /items', 200), {
           description: 'Response for 200',
           content: {
             'application/json': {
@@ -149,7 +148,7 @@ app.get('/items', validate(() => ({})), async (c) => {
       });
 
       test('extracts explicit status from c.json(data, 201)', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.post('/items', validate(() => ({})), (c) => {
@@ -157,13 +156,12 @@ app.post('/items', validate(() => ({})), (c) => {
 });
 `);
 
-        const { responses } = paths['/items'].post;
-        assert.deepStrictEqual(Object.keys(responses).sort(), [
+        assert.deepStrictEqual(document.statuses('POST /items'), [
           '201',
           '400',
           '415',
         ]);
-        assert.deepStrictEqual(responses['201'], {
+        assert.deepStrictEqual(document.response('POST /items', 201), {
           description: 'Response for 201',
           content: {
             'application/json': {
@@ -179,7 +177,7 @@ app.post('/items', validate(() => ({})), (c) => {
       });
 
       test('extracts headers from c.json(data, status, headers)', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/items', validate(() => ({})), (c) => {
@@ -187,13 +185,12 @@ app.get('/items', validate(() => ({})), (c) => {
 });
 `);
 
-        const { responses } = paths['/items'].get;
-        assert.deepStrictEqual(Object.keys(responses).sort(), [
+        assert.deepStrictEqual(document.statuses('GET /items'), [
           '200',
           '400',
           '415',
         ]);
-        assert.deepStrictEqual(responses['200'], {
+        assert.deepStrictEqual(document.response('GET /items', 200), {
           description: 'Response for 200',
           content: {
             'application/json': {
@@ -212,7 +209,7 @@ app.get('/items', validate(() => ({})), (c) => {
       });
 
       test('documents c.json with a Content-Disposition header as application/json, as Hono sends it', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/export', validate(() => ({})), (c) => {
@@ -222,7 +219,7 @@ app.get('/export', validate(() => ({})), (c) => {
 });
 `);
 
-        assert.deepStrictEqual(paths['/export'].get.responses['200'], {
+        assert.deepStrictEqual(document.response('GET /export', 200), {
           description: 'Response for 200',
           content: {
             'application/json': {
@@ -241,7 +238,7 @@ app.get('/export', validate(() => ({})), (c) => {
       });
 
       test('extracts response object with multiple fields', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/items', validate(() => ({})), (c) => {
@@ -249,13 +246,12 @@ app.get('/items', validate(() => ({})), (c) => {
 });
 `);
 
-        const { responses } = paths['/items'].get;
-        assert.deepStrictEqual(Object.keys(responses).sort(), [
+        assert.deepStrictEqual(document.statuses('GET /items'), [
           '200',
           '400',
           '415',
         ]);
-        assert.deepStrictEqual(responses['200'], {
+        assert.deepStrictEqual(document.response('GET /items', 200), {
           description: 'Response for 200',
           content: {
             'application/json': {
@@ -274,7 +270,7 @@ app.get('/items', validate(() => ({})), (c) => {
       });
 
       test("documents an array item's 'as const' discriminator as its literal through map, spread and rest", async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 const prebuilt = [{ id: 'support', agents: ['a'] }];
@@ -301,8 +297,7 @@ app.get('/templates', validate(() => ({})), (c) => {
           additionalProperties: false,
         });
         assert.deepStrictEqual(
-          paths['/templates'].get.responses['200'].content['application/json']
-            .schema.properties.templates,
+          document.property(document.body('GET /templates', 200), 'templates'),
           {
             type: 'array',
             items: {
@@ -322,14 +317,14 @@ app.get('/templates', validate(() => ({})), (c) => {
           'text/plain; charset=UTF-8',
         );
 
-        const paths =
-          await documentedPaths(`import { Hono, type Context } from 'hono';
+        const document =
+          await documented(`import { Hono, type Context } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/ping', validate(() => ({})), ${handler.toString()});
 `);
 
-        assert.deepStrictEqual(paths['/ping'].get.responses['200'], {
+        assert.deepStrictEqual(document.response('GET /ping', 200), {
           description: 'Response for 200',
           content: {
             'text/plain': { schema: { type: 'string', enum: ['pong'] } },
@@ -345,14 +340,14 @@ app.get('/ping', validate(() => ({})), ${handler.toString()});
           'text/html; charset=UTF-8',
         );
 
-        const paths =
-          await documentedPaths(`import { Hono, type Context } from 'hono';
+        const document =
+          await documented(`import { Hono, type Context } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/page', validate(() => ({})), ${handler.toString()});
 `);
 
-        assert.deepStrictEqual(paths['/page'].get.responses['200'], {
+        assert.deepStrictEqual(document.response('GET /page', 200), {
           description: 'Response for 200',
           content: {
             'text/html': { schema: { type: 'string', enum: ['<p>hi</p>'] } },
@@ -366,14 +361,14 @@ app.get('/page', validate(() => ({})), ${handler.toString()});
         assert.equal(response.status, 204);
         assert.equal(response.headers.get('Content-Type'), null);
 
-        const paths =
-          await documentedPaths(`import { Hono, type Context } from 'hono';
+        const document =
+          await documented(`import { Hono, type Context } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.delete('/runs', validate(() => ({})), ${handler.toString()});
 `);
 
-        assert.deepStrictEqual(paths['/runs'].delete.responses['204'], {
+        assert.deepStrictEqual(document.response('DELETE /runs', 204), {
           description: 'Response for 204',
         });
       });
@@ -385,20 +380,19 @@ app.delete('/runs', validate(() => ({})), ${handler.toString()});
         assert.equal(response.headers.get('Location'), '/runs');
         assert.equal(await response.text(), '');
 
-        const paths =
-          await documentedPaths(`import { Hono, type Context } from 'hono';
+        const document =
+          await documented(`import { Hono, type Context } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/old-runs', validate(() => ({})), ${handler.toString()});
 `);
 
-        const { responses } = paths['/old-runs'].get;
-        assert.deepStrictEqual(Object.keys(responses).sort(), [
+        assert.deepStrictEqual(document.statuses('GET /old-runs'), [
           '302',
           '400',
           '415',
         ]);
-        assert.deepStrictEqual(responses['302'], {
+        assert.deepStrictEqual(document.response('GET /old-runs', 302), {
           description: 'Response for 302',
           headers: { Location: { schema: { type: 'string' } } },
         });
@@ -407,14 +401,14 @@ app.get('/old-runs', validate(() => ({})), ${handler.toString()});
       test('documents c.redirect with the status it passes', async () => {
         const handler = (c: Context) => c.redirect('/runs', 301);
 
-        const paths =
-          await documentedPaths(`import { Hono, type Context } from 'hono';
+        const document =
+          await documented(`import { Hono, type Context } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/old-runs', validate(() => ({})), ${handler.toString()});
 `);
 
-        assert.deepStrictEqual(paths['/old-runs'].get.responses['301'], {
+        assert.deepStrictEqual(document.response('GET /old-runs', 301), {
           description: 'Response for 301',
           headers: { Location: { schema: { type: 'string' } } },
         });
@@ -423,7 +417,7 @@ app.get('/old-runs', validate(() => ({})), ${handler.toString()});
 
     describe('c.body() returns', () => {
       test('extracts application/octet-stream for c.body()', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/download', validate(() => ({})), (c) => {
@@ -431,13 +425,12 @@ app.get('/download', validate(() => ({})), (c) => {
 });
 `);
 
-        const { responses } = paths['/download'].get;
-        assert.deepStrictEqual(Object.keys(responses).sort(), [
+        assert.deepStrictEqual(document.statuses('GET /download'), [
           '200',
           '400',
           '415',
         ]);
-        assert.deepStrictEqual(responses['200'], {
+        assert.deepStrictEqual(document.response('GET /download', 200), {
           description: 'Response for 200',
           content: {
             'application/octet-stream': {
@@ -448,7 +441,7 @@ app.get('/download', validate(() => ({})), (c) => {
       });
 
       test('uses Content-Type header hint for c.body()', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -457,20 +450,19 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-        const { responses } = paths['/report'].get;
-        assert.deepStrictEqual(Object.keys(responses).sort(), [
+        assert.deepStrictEqual(document.statuses('GET /report'), [
           '200',
           '400',
           '415',
         ]);
-        assert.deepStrictEqual(responses['200'], {
+        assert.deepStrictEqual(document.response('GET /report', 200), {
           description: 'Response for 200',
           content: { 'application/pdf': { schema: {} } },
         });
       });
 
       test('resolves const Content-Type value', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -480,14 +472,14 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-        assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+        assert.deepStrictEqual(document.response('GET /report', 200), {
           description: 'Response for 200',
           content: { 'application/pdf': { schema: {} } },
         });
       });
 
       test('resolves enum Content-Type value', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 enum ContentType {
@@ -499,14 +491,14 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-        assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+        assert.deepStrictEqual(document.response('GET /report', 200), {
           description: 'Response for 200',
           content: { 'application/pdf': { schema: {} } },
         });
       });
 
       test('resolves const enum Content-Type value', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 const enum ContentType {
@@ -518,14 +510,14 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-        assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+        assert.deepStrictEqual(document.response('GET /report', 200), {
           description: 'Response for 200',
           content: { 'application/pdf': { schema: {} } },
         });
       });
 
       test('resolves Content-Type from enum element access', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 enum ContentType {
@@ -539,14 +531,14 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-        assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+        assert.deepStrictEqual(document.response('GET /report', 200), {
           description: 'Response for 200',
           content: { 'application/pdf': { schema: {} } },
         });
       });
 
       test('resolves Content-Type from computed property name', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -555,14 +547,14 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-        assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+        assert.deepStrictEqual(document.response('GET /report', 200), {
           description: 'Response for 200',
           content: { 'application/pdf': { schema: {} } },
         });
       });
 
       test('resolves Content-Type from computed property name variable', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -572,14 +564,14 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-        assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+        assert.deepStrictEqual(document.response('GET /report', 200), {
           description: 'Response for 200',
           content: { 'application/pdf': { schema: {} } },
         });
       });
 
       test('does not resolve unioned Content-Type with different values', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -594,7 +586,7 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-        assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+        assert.deepStrictEqual(document.response('GET /report', 200), {
           description: 'Response for 200',
           content: {
             'application/octet-stream': {
@@ -605,7 +597,7 @@ app.get('/report', validate(() => ({})), (c) => {
       });
 
       test('resolves union after narrowing', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -620,8 +612,8 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-        const response = paths['/report'].get.responses['200'];
-        assert.deepStrictEqual(Object.keys(response.content), [
+        const response = document.response('GET /report', 200);
+        assert.deepStrictEqual(Object.keys(response.content ?? {}), [
           'application/pdf',
           'application/json',
         ]);
@@ -635,7 +627,7 @@ app.get('/report', validate(() => ({})), (c) => {
       });
 
       test('resolves Content-Type from helper function return', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -645,14 +637,14 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-        assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+        assert.deepStrictEqual(document.response('GET /report', 200), {
           description: 'Response for 200',
           content: { 'application/pdf': { schema: {} } },
         });
       });
 
       test('uses Content-Disposition hint with dynamic value', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -664,7 +656,7 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-        assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+        assert.deepStrictEqual(document.response('GET /report', 200), {
           description: 'Response for 200',
           content: {
             'application/octet-stream': {
@@ -678,7 +670,7 @@ app.get('/report', validate(() => ({})), (c) => {
       });
 
       test('c.body(null) sends no body', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.delete('/items', validate(() => ({})), (c) => {
@@ -686,13 +678,12 @@ app.delete('/items', validate(() => ({})), (c) => {
 });
 `);
 
-        const { responses } = paths['/items'].delete;
-        assert.deepStrictEqual(Object.keys(responses).sort(), [
+        assert.deepStrictEqual(document.statuses('DELETE /items'), [
           '204',
           '400',
           '415',
         ]);
-        assert.deepStrictEqual(responses['204'], {
+        assert.deepStrictEqual(document.response('DELETE /items', 204), {
           description: 'Response for 204',
         });
       });
@@ -700,7 +691,7 @@ app.delete('/items', validate(() => ({})), (c) => {
 
     describe('multiple return paths', () => {
       test('extracts all responses from conditional returns', async () => {
-        const paths = await documentedPaths(`import { Hono } from 'hono';
+        const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/items', validate(() => ({})), (c) => {
@@ -712,14 +703,13 @@ app.get('/items', validate(() => ({})), (c) => {
 });
 `);
 
-        const { responses } = paths['/items'].get;
-        assert.deepStrictEqual(Object.keys(responses).sort(), [
+        assert.deepStrictEqual(document.statuses('GET /items'), [
           '200',
           '400',
           '404',
           '415',
         ]);
-        assert.deepStrictEqual(responses['404'], {
+        assert.deepStrictEqual(document.response('GET /items', 404), {
           description: 'Response for 404',
           content: {
             'application/json': {
@@ -732,7 +722,7 @@ app.get('/items', validate(() => ({})), (c) => {
             },
           },
         });
-        assert.deepStrictEqual(responses['200'], {
+        assert.deepStrictEqual(document.response('GET /items', 200), {
           description: 'Response for 200',
           content: {
             'application/json': {
@@ -751,7 +741,7 @@ app.get('/items', validate(() => ({})), (c) => {
 
   describe('new Response() returns', () => {
     test('extracts headers, content type, and status', async () => {
-      const paths = await documentedPaths(`import { Hono } from 'hono';
+      const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -766,13 +756,12 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-      const { responses } = paths['/report'].get;
-      assert.deepStrictEqual(Object.keys(responses).sort(), [
+      assert.deepStrictEqual(document.statuses('GET /report'), [
         '200',
         '400',
         '415',
       ]);
-      assert.deepStrictEqual(responses['200'], {
+      assert.deepStrictEqual(document.response('GET /report', 200), {
         description: 'Response for 200',
         content: { 'application/pdf': { schema: {} } },
         headers: {
@@ -782,7 +771,7 @@ app.get('/report', validate(() => ({})), (c) => {
     });
 
     test('uses Content-Disposition hint when Content-Type missing', async () => {
-      const paths = await documentedPaths(`import { Hono } from 'hono';
+      const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -797,7 +786,7 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-      assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+      assert.deepStrictEqual(document.response('GET /report', 200), {
         description: 'Response for 200',
         content: {
           'application/octet-stream': {
@@ -811,7 +800,7 @@ app.get('/report', validate(() => ({})), (c) => {
     });
 
     test('resolves Content-Type from new Headers()', async () => {
-      const paths = await documentedPaths(`import { Hono } from 'hono';
+      const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -824,14 +813,14 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-      assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+      assert.deepStrictEqual(document.response('GET /report', 200), {
         description: 'Response for 200',
         content: { 'application/pdf': { schema: {} } },
       });
     });
 
     test('resolves Content-Type from headers identifier', async () => {
-      const paths = await documentedPaths(`import { Hono } from 'hono';
+      const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -845,14 +834,14 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-      assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+      assert.deepStrictEqual(document.response('GET /report', 200), {
         description: 'Response for 200',
         content: { 'application/pdf': { schema: {} } },
       });
     });
 
     test('resolves Content-Type from new Headers() identifier', async () => {
-      const paths = await documentedPaths(`import { Hono } from 'hono';
+      const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -866,14 +855,14 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-      assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+      assert.deepStrictEqual(document.response('GET /report', 200), {
         description: 'Response for 200',
         content: { 'application/pdf': { schema: {} } },
       });
     });
 
     test('resolves Content-Type from computed header name variable', async () => {
-      const paths = await documentedPaths(`import { Hono } from 'hono';
+      const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -887,14 +876,14 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-      assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+      assert.deepStrictEqual(document.response('GET /report', 200), {
         description: 'Response for 200',
         content: { 'application/pdf': { schema: {} } },
       });
     });
 
     test('resolves Content-Type from helper function headers', async () => {
-      const paths = await documentedPaths(`import { Hono } from 'hono';
+      const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/report', validate(() => ({})), (c) => {
@@ -907,14 +896,14 @@ app.get('/report', validate(() => ({})), (c) => {
 });
 `);
 
-      assert.deepStrictEqual(paths['/report'].get.responses['200'], {
+      assert.deepStrictEqual(document.response('GET /report', 200), {
         description: 'Response for 200',
         content: { 'application/pdf': { schema: {} } },
       });
     });
 
     test('new Response(null, { status: 204 }) sends no body', async () => {
-      const paths = await documentedPaths(`import { Hono } from 'hono';
+      const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.delete('/items', validate(() => ({})), (c) => {
@@ -922,19 +911,18 @@ app.delete('/items', validate(() => ({})), (c) => {
 });
 `);
 
-      const { responses } = paths['/items'].delete;
-      assert.deepStrictEqual(Object.keys(responses).sort(), [
+      assert.deepStrictEqual(document.statuses('DELETE /items'), [
         '204',
         '400',
         '415',
       ]);
-      assert.deepStrictEqual(responses['204'], {
+      assert.deepStrictEqual(document.response('DELETE /items', 204), {
         description: 'Response for 204',
       });
     });
 
     test('new Response(null) sends no body', async () => {
-      const paths = await documentedPaths(`import { Hono } from 'hono';
+      const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.post('/ping', validate(() => ({})), (c) => {
@@ -942,19 +930,18 @@ app.post('/ping', validate(() => ({})), (c) => {
 });
 `);
 
-      const { responses } = paths['/ping'].post;
-      assert.deepStrictEqual(Object.keys(responses).sort(), [
+      assert.deepStrictEqual(document.statuses('POST /ping'), [
         '200',
         '400',
         '415',
       ]);
-      assert.deepStrictEqual(responses['200'], {
+      assert.deepStrictEqual(document.response('POST /ping', 200), {
         description: 'Response for 200',
       });
     });
 
     test('new Response(null, { status, headers }) sends no body and keeps its status and headers', async () => {
-      const paths = await documentedPaths(`import { Hono } from 'hono';
+      const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/old-runs', validate(() => ({})), (c) => {
@@ -965,13 +952,12 @@ app.get('/old-runs', validate(() => ({})), (c) => {
 });
 `);
 
-      const { responses } = paths['/old-runs'].get;
-      assert.deepStrictEqual(Object.keys(responses).sort(), [
+      assert.deepStrictEqual(document.statuses('GET /old-runs'), [
         '301',
         '400',
         '415',
       ]);
-      assert.deepStrictEqual(responses['301'], {
+      assert.deepStrictEqual(document.response('GET /old-runs', 301), {
         description: 'Response for 301',
         headers: { Location: { schema: { type: 'string' } } },
       });
@@ -987,7 +973,7 @@ app.get('/old-runs', validate(() => ({})), (c) => {
 
   describe('streamSSE analyzer', () => {
     test('returns text/event-stream response', async () => {
-      const paths = await documentedPaths(`import { Hono } from 'hono';
+      const document = await documented(`import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
@@ -998,13 +984,12 @@ app.get('/events', validate(() => ({})), (c) => {
 });
 `);
 
-      const { responses } = paths['/events'].get;
-      assert.deepStrictEqual(Object.keys(responses).sort(), [
+      assert.deepStrictEqual(document.statuses('GET /events'), [
         '200',
         '400',
         '415',
       ]);
-      assert.deepStrictEqual(responses['200'], {
+      assert.deepStrictEqual(document.response('GET /events', 200), {
         description: 'Response for 200',
         content: { 'text/event-stream': { schema: { type: 'string' } } },
       });
@@ -1013,7 +998,7 @@ app.get('/events', validate(() => ({})), (c) => {
 
   describe('intersection types (allOf bug)', () => {
     test('properties from Omit & intersection should be required', async () => {
-      const paths = await documentedPaths(`import { Hono } from 'hono';
+      const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 
@@ -1050,16 +1035,15 @@ app.get('/user', validate(() => ({})), async (c) => {
 });
 `);
 
-      const { responses } = paths['/user'].get;
-      assert.deepStrictEqual(Object.keys(responses).sort(), [
+      assert.deepStrictEqual(document.statuses('GET /user'), [
         '200',
         '400',
         '415',
       ]);
-      const { schema } = responses['200'].content['application/json'];
+      const schema = document.inline(document.body('GET /user', 200));
       assert.equal(schema.allOf, undefined);
       assert.equal(schema.additionalProperties, false);
-      assert.deepStrictEqual(schema.required.toSorted(), [
+      assert.deepStrictEqual(schema.required?.toSorted(), [
         'createdAt',
         'id',
         'phoneNumber',
@@ -1072,8 +1056,8 @@ app.get('/user', validate(() => ({})), async (c) => {
 
 describe('status and Content-Type constant resolution', () => {
   test('rejects a status code that is not a numeric literal', async () => {
-    await assert.rejects(
-      documentedPaths(`import { Hono } from 'hono';
+    await using workspace = await analysisWorkspace('hono-response-analyzer-', {
+      'route.ts': `import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 enum Status {
@@ -1082,13 +1066,18 @@ enum Status {
 app.post('/items', validate(() => ({})), (c) => {
   return c.json({ id: 1 }, Status.Created);
 });
-`),
+`,
+    });
+    using project = openAnalysisProject(workspace.tsconfig);
+
+    await assert.rejects(
+      analyze(project, { responseAnalyzer }),
       /Could not resolve status code/,
     );
   });
 
   test('falls back to the method content type when Content-Type is not a constant', async () => {
-    const paths = await documentedPaths(`import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 declare const contentType: string;
@@ -1097,19 +1086,19 @@ app.get('/export', validate(() => ({})), (c) => {
 });
 `);
 
-    const { responses } = paths['/export'].get;
-    assert.deepStrictEqual(Object.keys(responses).sort(), [
+    assert.deepStrictEqual(document.statuses('GET /export'), [
       '200',
       '400',
       '415',
     ]);
-    assert.deepStrictEqual(Object.keys(responses['200'].content), [
-      'application/octet-stream',
-    ]);
+    assert.deepStrictEqual(
+      Object.keys(document.response('GET /export', 200).content ?? {}),
+      ['application/octet-stream'],
+    );
   });
 
   test('resolves a Content-Type union whose members share one value', async () => {
-    const paths = await documentedPaths(`import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 enum ContentType {
@@ -1123,13 +1112,13 @@ app.get('/export', validate(() => ({})), (c) => {
 `);
 
     assert.deepStrictEqual(
-      Object.keys(paths['/export'].get.responses['200'].content),
+      Object.keys(document.response('GET /export', 200).content ?? {}),
       ['text/csv'],
     );
   });
 
   test('falls back to the method content type when a Content-Type union has different values', async () => {
-    const paths = await documentedPaths(`import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 const preferCsv = Math.random() > 0.5;
@@ -1140,13 +1129,13 @@ app.get('/export', validate(() => ({})), (c) => {
 `);
 
     assert.deepStrictEqual(
-      Object.keys(paths['/export'].get.responses['200'].content),
+      Object.keys(document.response('GET /export', 200).content ?? {}),
       ['application/octet-stream'],
     );
   });
 
   test('falls back to the method content type when a Content-Type union includes a non-literal member', async () => {
-    const paths = await documentedPaths(`import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 const format = Math.random() > 0.5 ? 'csv' : 'json';
@@ -1157,13 +1146,13 @@ app.get('/export', validate(() => ({})), (c) => {
 `);
 
     assert.deepStrictEqual(
-      Object.keys(paths['/export'].get.responses['200'].content),
+      Object.keys(document.response('GET /export', 200).content ?? {}),
       ['application/octet-stream'],
     );
   });
 
   test('resolves a Content-Type written as a template literal without substitutions', async () => {
-    const paths = await documentedPaths(`import { Hono } from 'hono';
+    const document = await documented(`import { Hono } from 'hono';
 import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 app.get('/export', validate(() => ({})), (c) => {
@@ -1172,7 +1161,7 @@ app.get('/export', validate(() => ({})), (c) => {
 `);
 
     assert.deepStrictEqual(
-      Object.keys(paths['/export'].get.responses['200'].content),
+      Object.keys(document.response('GET /export', 200).content ?? {}),
       ['text/csv'],
     );
   });

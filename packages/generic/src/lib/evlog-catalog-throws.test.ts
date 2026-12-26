@@ -1,20 +1,19 @@
 import { test } from '@zukhruf/parameterized-test';
-import type { Hono } from 'hono';
+import { Hono } from 'hono';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import {
-  type ResponsesObject,
-  type SchemaObject,
-  isReferenceObject,
-  isSchemaObject,
-} from 'openapi3-ts/oas31';
+import type { SchemaObject } from 'openapi3-ts/oas31';
 
 import { openAnalysisProject } from '@sdk-it/core/program.js';
 import { analyze } from '@sdk-it/generic';
 import { responseAnalyzer } from '@sdk-it/hono';
-import { analysisWorkspace, typecheck } from '@sdk-it/testing';
+import {
+  AnalyzedDocument,
+  analysisWorkspace,
+  loadGeneratedModule,
+  typecheck,
+} from '@sdk-it/testing';
 import { generate } from '@sdk-it/typescript';
 
 const catalog = `import { defineErrorCatalog } from 'evlog';
@@ -97,27 +96,16 @@ function workspace(onError: string, catalogSource = catalog) {
   });
 }
 
-function jsonSchema(
-  responses: ResponsesObject | undefined,
-  status: string,
-): SchemaObject {
-  const response = responses?.[status];
-  const schema =
-    response && !isReferenceObject(response)
-      ? response.content?.['application/json']?.schema
-      : undefined;
-  assert.ok(
-    schema && isSchemaObject(schema),
-    `HTTP ${status} must be documented as JSON`,
-  );
-  return schema;
+async function loadApp(directory: string): Promise<Hono> {
+  const module = await loadGeneratedModule(join(directory, 'route.ts'));
+  const app = module.value('app');
+  assert.ok(app instanceof Hono, 'route.ts exports its Hono app');
+  return app;
 }
 
 void test('each catalog throw documents the response app.onError sends at the status its catalog entry gives, or the one its call overrides, with no preset', async () => {
   await using dir = await workspace(sendsEvlogJson);
-  const { app }: { app: Hono } = await import(
-    pathToFileURL(join(dir.path, 'route.ts')).href
-  );
+  const app = await loadApp(dir.path);
   const statuses: number[] = [];
   for (const mode of ['declined', 'quota', 'unknown', 'override', 'alias']) {
     const response = await app.request(`/pay?mode=${mode}`, { method: 'POST' });
@@ -127,23 +115,21 @@ void test('each catalog throw documents the response app.onError sends at the st
 
   using project = openAnalysisProject(dir.tsconfig);
   const spec = await analyze(project, { responseAnalyzer });
-  const responses = spec.paths['/pay']?.post?.responses;
+  const document = new AnalyzedDocument(spec);
 
   assert.deepEqual(
-    Object.keys(responses ?? {}).sort(),
+    document.statuses('POST /pay').toSorted(),
     ['200', '402', '409', '429', '500'],
     "each status the wire sends, and no 400 or 415: app.onError re-throws validate()'s HTTPException, so Hono sends none",
   );
-  for (const status of ['402', '409', '429', '500']) {
-    jsonSchema(responses, status);
+  for (const status of [402, 409, 429, 500]) {
+    document.inline(document.body('POST /pay', status));
   }
 });
 
 void test("app.onError's own body for a catalog throw documents each entry's code, message and why as consts, with no hand-written analyzer", async () => {
   await using dir = await workspace(sendsOwnBody);
-  const { app }: { app: Hono } = await import(
-    pathToFileURL(join(dir.path, 'route.ts')).href
-  );
+  const app = await loadApp(dir.path);
   const response = await app.request('/pay?mode=declined', { method: 'POST' });
   assert.equal(response.status, 402);
   assert.deepEqual(await response.json(), {
@@ -156,7 +142,7 @@ void test("app.onError's own body for a catalog throw documents each entry's cod
 
   using project = openAnalysisProject(dir.tsconfig);
   const spec = await analyze(project, { responseAnalyzer });
-  const responses = spec.paths['/pay']?.post?.responses;
+  const document = new AnalyzedDocument(spec);
 
   const declined: SchemaObject = {
     type: 'object',
@@ -175,21 +161,20 @@ void test("app.onError's own body for a catalog throw documents each entry's cod
     required: ['cause', 'error'],
     additionalProperties: false,
   };
-  assert.deepEqual(jsonSchema(responses, '402'), declined);
+  assert.deepEqual(document.body('POST /pay', 402), declined);
   assert.deepEqual(
-    jsonSchema(responses, '409'),
+    document.body('POST /pay', 409),
     declined,
     "the overridden status keeps the entry's body",
   );
-  const quota = jsonSchema(responses, '429');
+  const quota = document.body('POST /pay', 429);
   assert.deepEqual(
-    quota.properties?.error,
+    document.property(quota, 'error'),
     { type: 'string' },
     'the QUOTA message is built from the call',
   );
-  const cause = quota.properties?.cause;
-  assert.ok(cause && isSchemaObject(cause));
-  assert.deepEqual(cause.properties?.code, {
+  const cause = document.inline(document.property(quota, 'cause'));
+  assert.deepEqual(document.property(cause, 'code'), {
     enum: ['billing.QUOTA'],
     type: 'string',
   });
@@ -215,10 +200,6 @@ void test("app.onError's own body for a catalog throw documents each entry's cod
       mode: 'full',
     },
   );
-  const configPath = join(output, 'tsconfig.json');
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  config.compilerOptions.strict = true;
-  await writeFile(configPath, JSON.stringify(config));
   const consumerPath = join(output, 'src', 'consumer.ts');
   await writeFile(
     consumerPath,
@@ -232,7 +213,7 @@ const wrong: 'billing.QUOTA' = declined.data.cause.code;
 void [code, message, wrong];
 `,
   );
-  const { files, diagnostics } = typecheck(configPath);
+  const { files, diagnostics } = typecheck(join(output, 'tsconfig.json'));
   assert.ok(files.includes(consumerPath));
   assert.deepEqual(diagnostics, []);
 });
@@ -245,9 +226,7 @@ void test("a catalog entry with no status documents app.onError's response at ev
       "UNKNOWN: { message: 'Something failed' }",
     ),
   );
-  const { app }: { app: Hono } = await import(
-    pathToFileURL(join(dir.path, 'route.ts')).href
-  );
+  const app = await loadApp(dir.path);
   const response = await app.request('/pay?mode=unknown', { method: 'POST' });
   assert.equal(response.status, 500);
   assert.deepEqual(await response.json(), {
@@ -258,7 +237,7 @@ void test("a catalog entry with no status documents app.onError's response at ev
   using project = openAnalysisProject(dir.tsconfig);
   const spec = await analyze(project, { responseAnalyzer });
 
-  assert.deepEqual(jsonSchema(spec.paths['/pay']?.post?.responses, '500'), {
+  assert.deepEqual(new AnalyzedDocument(spec).body('POST /pay', 500), {
     type: 'object',
     properties: {
       cause: {
@@ -279,9 +258,7 @@ void test("a catalog entry with no status documents app.onError's response at ev
 
 void test("each catalog throw in an app with no app.onError documents Hono's default 500 text/plain, since an EvlogError has no getResponse", async () => {
   await using dir = await workspace('');
-  const { app }: { app: Hono } = await import(
-    pathToFileURL(join(dir.path, 'route.ts')).href
-  );
+  const app = await loadApp(dir.path);
   const sent = [];
   for (const mode of ['declined', 'quota', 'override', 'plain']) {
     const response = await app.request(`/pay?mode=${mode}`, { method: 'POST' });
@@ -294,14 +271,14 @@ void test("each catalog throw in an app with no app.onError documents Hono's def
 
   using project = openAnalysisProject(dir.tsconfig);
   const spec = await analyze(project, { responseAnalyzer });
-  const responses = spec.paths['/pay']?.post?.responses ?? {};
+  const document = new AnalyzedDocument(spec);
 
   assert.deepStrictEqual(
-    Object.keys(responses).toSorted(),
+    document.statuses('POST /pay').toSorted(),
     ['200', '400', '415', '500'],
     "no entry's own status (402, 409, 429) is documented, since Hono never sends it",
   );
-  assert.deepStrictEqual(responses['500']?.content, {
+  assert.deepStrictEqual(document.response('POST /pay', 500).content, {
     'text/plain': {
       schema: { type: 'string', enum: ['Internal Server Error'] },
     },
