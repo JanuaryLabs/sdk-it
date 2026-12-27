@@ -25,10 +25,10 @@ export const app = new Hono();
  * @tags chats
  */
 app.post('/chat/:chatId/messages', validate('application/json', (payload) => ({
-  chatId: payload.params('chatId', z.string()),
-  content: payload.body('content', z.string()),
-  id: payload.body('id', z.string()),
-  note: payload.body('note', z.string().optional()),
+  chatId: { select: payload.params.chatId, against: z.string() },
+  content: { select: payload.body.content, against: z.string() },
+  id: { select: payload.body.id, against: z.string() },
+  note: { select: payload.body.note, against: z.string().optional() },
 })), (c) => {
   return c.json({ id: c.var.input.id });
 });
@@ -38,8 +38,8 @@ app.post('/chat/:chatId/messages', validate('application/json', (payload) => ({
  * @tags groupTemplates
  */
 app.put('/group-templates/:templateId', validate('application/json', (payload) => ({
-  templateId: payload.params('templateId', z.string()),
-  agents: payload.body('agents', z.array(z.string())),
+  templateId: { select: payload.params.templateId, against: z.string() },
+  agents: { select: payload.body.agents, against: z.array(z.string()) },
 })), (c) => {
   return c.json({ agents: c.var.input.agents });
 });

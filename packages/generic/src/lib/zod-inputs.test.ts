@@ -22,7 +22,7 @@ export const app = new Hono();
 
 /** @openapi updateSettings */
 app.post('/settings', validate((payload) => ({
-  active: payload.body('active', z.stringbool()),
+  active: { select: payload.body.active, against: z.stringbool() },
 })), (c) => {
   return c.json({ active: c.get('input').active });
 });

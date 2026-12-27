@@ -24,7 +24,7 @@ export const app = new Hono();
  * @tags me
  */
 app.post('/me/password', validate('application/json', (payload) => ({
-  password: payload.body('password', z.string()),
+  password: { select: payload.body.password, against: z.string() },
 })), (c) => {
   return c.body(null, 204);
 });

@@ -26,8 +26,8 @@ export const app = new Hono();
  * @tags schedules
  */
 app.patch('/schedules/:taskId', validate('application/json', (payload) => ({
-  taskId: payload.params('taskId', z.string()),
-  body: payload.body(z.object({ name: z.string(), cron: z.string().optional() })),
+  taskId: { select: payload.params.taskId, against: z.string() },
+  body: { select: payload.body, against: z.object({ name: z.string(), cron: z.string().optional() }) },
 })), (c) => {
   return c.json({ name: c.var.input.body.name });
 });
@@ -37,8 +37,8 @@ app.patch('/schedules/:taskId', validate('application/json', (payload) => ({
  * @tags schedules
  */
 app.post('/schedules', validate('application/json', (payload) => ({
-  body: payload.body(z.object({ name: z.string() })),
-  idempotencyKey: payload.headers('idempotency-key', z.string()),
+  body: { select: payload.body, against: z.object({ name: z.string() }) },
+  idempotencyKey: { select: payload.headers['idempotency-key'], against: z.string() },
 })), (c) => {
   return c.json({ name: c.var.input.body.name });
 });
@@ -48,7 +48,7 @@ app.post('/schedules', validate('application/json', (payload) => ({
  * @tags logs
  */
 app.post('/logs', validate('application/json', (payload) => ({
-  batch: payload.body(z.array(z.object({ level: z.string(), message: z.string() }))),
+  batch: { select: payload.body, against: z.array(z.object({ level: z.string(), message: z.string() })) },
 })), (c) => {
   return c.json({ count: c.var.input.batch.length });
 });

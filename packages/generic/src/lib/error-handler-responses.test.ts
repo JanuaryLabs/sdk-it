@@ -912,8 +912,8 @@ app.onError(handlers.handleError);
 );
 
 test("validate()'s 400 and 415 document the body app.onError sends for each HTTPException validate() throws, with that throw's message as a const", async () => {
-  // validate() throws HTTPException (validator.ts:160, 180, 221, 263-272, 290, 306, 316) and
-  // never responds itself, so the app's onError writes the 400 and 415 bodies.
+  // validate() throws HTTPException and never responds itself, so the app's
+  // onError writes the 400 and 415 bodies.
   const document = await documented(`import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
@@ -927,7 +927,7 @@ app.onError((error, c) => {
 });
 /** @openapi createItem */
 app.post('/items', validate('application/json', (payload) => ({
-  name: payload.body('name', z.string()),
+  name: { select: payload.body.name, against: z.string() },
 })), (c) => c.json({ ok: true }));
 `);
 

@@ -17,9 +17,9 @@ export const app = new Hono();
 
 /** @openapi updateAgent */
 app.post('/agents', validate((payload) => ({
-  capabilities: payload.body('capabilities', z.object({
+  capabilities: { select: payload.body.capabilities, against: z.object({
       skills: z.record(z.string(), z.object({ enabled: z.boolean() })),
-    })),
+    }) },
 })), (c) => {
   return c.json({ ok: true });
 });

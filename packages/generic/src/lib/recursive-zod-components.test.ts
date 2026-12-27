@@ -24,7 +24,7 @@ export const app = new Hono();
 
 /** @openapi saveShortcut */
 app.post('/shortcuts', validate((payload) => ({
-  integrations: payload.body('integrations', ${against}),
+  integrations: { select: payload.body.integrations, against: ${against} },
 })), (c) => {
   return c.json({ ok: true });
 });
@@ -121,7 +121,7 @@ export const app = new Hono();
 
 /** @openapi saveShortcut */
 app.post('/shortcuts', validate((payload) => ({
-  body: payload.body(z.record(z.string(), z.json())),
+  body: { select: payload.body, against: z.record(z.string(), z.json()) },
 })), (c) => c.json({ ok: true }));
 `,
     }),
@@ -167,12 +167,12 @@ export const app = new Hono();
 
 /** @openapi saveShortcut */
 app.post('/shortcuts', validate((payload) => ({
-  name: payload.body('name', z.string().meta({ id: 'Name' })),
+  name: { select: payload.body.name, against: z.string().meta({ id: 'Name' }) },
 })), (c) => c.json({ ok: true }));
 
 /** @openapi saveSpace */
 app.post('/spaces', validate((payload) => ({
-  name: payload.body('name', z.number().meta({ id: 'Name' })),
+  name: { select: payload.body.name, against: z.number().meta({ id: 'Name' }) },
 })), (c) => c.json({ ok: true }));
 `,
     }),
@@ -189,12 +189,12 @@ export const app = new Hono();
 
 /** @openapi createShortcut */
 app.post('/shortcuts', validate((payload) => ({
-  integrations: payload.body('integrations', ${shared}),
+  integrations: { select: payload.body.integrations, against: ${shared} },
 })), (c) => c.json({ ok: true }));
 
 /** @openapi updateShortcut */
 app.patch('/shortcuts', validate((payload) => ({
-  integrations: payload.body('integrations', ${shared}),
+  integrations: { select: payload.body.integrations, against: ${shared} },
 })), (c) => c.json({ ok: true }));
 `;
 

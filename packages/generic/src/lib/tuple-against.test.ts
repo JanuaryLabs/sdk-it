@@ -22,8 +22,8 @@ export const app = new Hono();
 
 /** @openapi pair */
 app.post('/pairs', validate((payload) => ({
-  pair: payload.body('pair', z.tuple([z.string(), z.number()])),
-  head: payload.body('head', z.tuple([z.string()], z.number())),
+  pair: { select: payload.body.pair, against: z.tuple([z.string(), z.number()]) },
+  head: { select: payload.body.head, against: z.tuple([z.string()], z.number()) },
 })), (c) => c.body(null, 204));
 `;
 

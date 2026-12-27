@@ -72,7 +72,7 @@ ${onError}
 
 /** @openapi pay */
 app.post('/pay', validate((payload) => ({
-  mode: payload.query('mode', z.string()),
+  mode: { select: payload.query.mode, against: z.string() },
 })), (c) => {
   const mode = c.var.input.mode;
   if (mode === 'declined') throw billingErrors.PAYMENT_DECLINED();

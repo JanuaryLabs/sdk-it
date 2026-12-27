@@ -17,7 +17,7 @@ export const app = new Hono();
 
 /** @openapi addPost */
 app.post('/posts', validate('application/json', (payload) => ({
-  slug: payload.body('slug', ${against}),
+  slug: { select: payload.body.slug, against: ${against} },
 })), (c) => c.json({ ok: true }));
 `;
 }

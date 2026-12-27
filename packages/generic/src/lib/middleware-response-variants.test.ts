@@ -37,11 +37,11 @@ export const app = new Hono();
 ${sendsHttpException}
 /** @openapi createItem */
 app.post('/items', validate('application/json', (payload) => ({
-  name: payload.body('name', z.string()),
+  name: { select: payload.body.name, against: z.string() },
 })), (c) => c.json({ ok: true }));
 /** @openapi createOther */
 app.post('/others', validate('application/json', (payload) => ({
-  title: payload.body('title', z.string()),
+  title: { select: payload.body.title, against: z.string() },
 })), (c) => c.json({ ok: true }));
 `);
 
@@ -72,7 +72,7 @@ export const app = new Hono();
 ${sendsHttpException}
 /** @openapi createItem */
 app.post('/items', validate('application/json', (payload) => ({
-  name: payload.body('name', z.string()),
+  name: { select: payload.body.name, against: z.string() },
 })), (c) => c.json({ ok: true }));
 `);
 
@@ -117,7 +117,7 @@ ${sendsHttpException}
 app.get('/items', validate(() => ({})), (c) => c.json({ items: [] }));
 /** @openapi createItem */
 app.post('/items', validate('application/json', (payload) => ({
-  name: payload.body('name', z.string()),
+  name: { select: payload.body.name, against: z.string() },
 })), (c) => c.json({ ok: true }));
 `,
   });
@@ -250,7 +250,7 @@ export const app = new Hono();
 ${sendsHttpException}
 /** @openapi createItem */
 app.post('/items', validate('application/json', (payload) => ({
-  name: payload.body('name', z.string()),
+  name: { select: payload.body.name, against: z.string() },
 })), (c) => c.json({ ok: true }));
 `,
   });

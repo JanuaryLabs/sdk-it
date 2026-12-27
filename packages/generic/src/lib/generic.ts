@@ -23,6 +23,7 @@ import {
   isCallExpression as isCall,
   isConditionalExpression,
   isConstructorDeclaration,
+  isElementAccessExpression,
   isEnumMember,
   isExpression,
   isFunctionDeclaration,
@@ -73,6 +74,7 @@ import {
   type ResponseScope,
   type ReturnedValueAnalyzer,
   type Selector,
+  type SemanticSource,
   ZodEvaluator,
   isHttpMethod,
   isSemanticSource,
@@ -909,10 +911,10 @@ function declaredReturns(
 }
 
 /**
- * Each field of a validate() selector: `payload.body(against)` reads the
- * whole body, `payload.<source>('<name>', against)` one value. A field the
- * analysis cannot document fails it, naming the field and the fix, since the
- * route validates the field at run time.
+ * Each field of a validate() selector, a `{ select, against }` object:
+ * `select: payload.body` reads the whole body, `select: payload.<source>.<name>`
+ * one value. A field the analysis cannot document fails it, naming the field
+ * and the fix, since the route validates the field at run time.
  */
 function toSelectors(
   selector: ArrowFunction,
@@ -930,61 +932,102 @@ function toSelectors(
     if (!isPropertyAssignment(field)) {
       return fail(
         field.getText(),
-        "validate() documents only a field written as `name: payload.<source>('<name>', against)`. Write the field as a property of the returned object.",
+        `the analysis reads only a field that is a property of the returned object. ${fieldFix}`,
       );
     }
     const input = field.name.getText();
-    const call = field.initializer;
-    if (!isCall(call)) {
+    const parts = fieldParts(field.initializer);
+    if (parts === undefined) {
       return fail(
         input,
-        `${call.getText()} is not a payload call. Write payload.<source>('<name>', against) or payload.body(against) in the field.`,
+        `${field.initializer.getText()} is not an object of exactly the two properties select and against. ${fieldFix}`,
       );
     }
-    const source = payloadSource(call.expression, selector, typeChecker);
-    if (source === undefined) {
-      return fail(
-        input,
-        `${call.expression.getText()} is not a method of the selector's parameter. Call it on the parameter (payload.query(…)) or on a method destructured from it (({ query }) => …).`,
-      );
-    }
-    if (!isSemanticSource(source)) {
-      return fail(
-        input,
-        `payload has no source ${source}. Read params, query, queries, headers or body.`,
-      );
-    }
-    const validation = (against: Expression) => ({
+    const { against } = parts;
+    const validation = () => ({
       against: against.getText(),
       imports: bindings.of(against, typeChecker, { operation, input }),
     });
-    const [first, second, ...rest] = call.arguments;
-    if (source === 'body' && first !== undefined && second === undefined) {
-      return { kind: 'body', ...validation(first) };
-    }
-    if (first === undefined || second === undefined || rest.length > 0) {
+    const select = skipOuterExpressions(parts.select);
+    const semanticSource = (source: string): SemanticSource =>
+      isSemanticSource(source)
+        ? source
+        : fail(
+            input,
+            `payload has no source ${source}. Read params, query, queries, headers or body.`,
+          );
+
+    const whole = payloadSource(select, selector, typeChecker);
+    if (whole !== undefined) {
+      const source = semanticSource(whole);
+      if (source === 'body') {
+        return { kind: 'body', ...validation() };
+      }
       return fail(
         input,
-        `${call.getText()} takes a name and a schema. Write payload.${source}('<name>', against).`,
+        `${select.getText()} selects the whole ${source} source, and only the body is selected whole. Select one of its values: payload.${source}.<name>.`,
       );
     }
-    const name = typeChecker.getTypeAtLocation(first);
+
+    const named =
+      isPropertyAccessExpression(select) || isElementAccessExpression(select)
+        ? select
+        : undefined;
+    const origin =
+      named && payloadSource(named.expression, selector, typeChecker);
+    if (named === undefined || origin === undefined) {
+      return fail(
+        input,
+        `${select.getText()} is not a value of the selector's parameter. Select payload.<source>.<name>, payload.<source>['<name>'] or payload.body, on the parameter or on a source destructured from it (({ query }) => …).`,
+      );
+    }
+    const source = semanticSource(origin);
+    if (isPropertyAccessExpression(named)) {
+      return { kind: 'field', source, name: named.name.text, ...validation() };
+    }
+    const name = typeChecker.getTypeAtLocation(named.argumentExpression);
     if (!name.isStringLiteralType()) {
       return fail(
         input,
-        `the name ${first.getText()} has the type ${typeChecker.typeToString(name)}, not one string literal, so the document cannot name the value it reads. Write the name as a string literal, or a const whose type is one.`,
+        `the name ${named.argumentExpression.getText()} has the type ${typeChecker.typeToString(name)}, not one string literal, so the document cannot name the value it reads. Write the name as a string literal, or a const whose type is one.`,
       );
     }
-    return { kind: 'field', source, name: name.value, ...validation(second) };
+    return { kind: 'field', source, name: name.value, ...validation() };
   });
 }
 
+const fieldFix =
+  'Write the field as `name: { select: payload.<source>.<name>, against: <schema> }`.';
+
+/** The select and the schema of a field's value, when it is an object literal of exactly those two property assignments. */
+function fieldParts(
+  value: Expression,
+): { select: Expression; against: Expression } | undefined {
+  const object = skipOuterExpressions(value);
+  if (!isObjectLiteralExpression(object) || object.properties.length !== 2) {
+    return undefined;
+  }
+  const part = (name: 'select' | 'against') =>
+    object.properties
+      .filter(isPropertyAssignment)
+      .find((property) => writtenName(property.name) === name)?.initializer;
+  const select = part('select');
+  const against = part('against');
+  return select && against && { select, against };
+}
+
+/** The name that an identifier or a string literal writes. */
+function writtenName(name: Node): string | undefined {
+  return isIdentifier(name) || isStringLiteral(name) ? name.text : undefined;
+}
+
 /**
- * The source a field's callee names: `<payload>.<source>` on the selector's
- * parameter, or `<source>` destructured from it (`({ query }) => …`).
+ * The source of the payload that an expression reads: `<payload>.<source>` on
+ * the selector's parameter, or `<source>` destructured from it
+ * (`({ query }) => …`).
  */
 function payloadSource(
-  callee: Expression,
+  expression: Expression,
   selector: ArrowFunction,
   checker: Checker,
 ): string | undefined {
@@ -992,25 +1035,29 @@ function payloadSource(
   if (payload === undefined) {
     return undefined;
   }
-  const named = isPropertyAccessExpression(callee) ? callee.expression : callee;
+  const read = skipOuterExpressions(expression);
+  const named = isPropertyAccessExpression(read)
+    ? skipOuterExpressions(read.expression)
+    : read;
   if (!isIdentifier(named)) {
     return undefined;
   }
   const declaration = checker
     .getSymbolAtLocation(named)
     ?.valueDeclaration?.resolve();
-  if (isPropertyAccessExpression(callee)) {
-    return declaration === payload ? callee.name.text : undefined;
+  if (isPropertyAccessExpression(read)) {
+    return declaration === payload ? read.name.text : undefined;
   }
   if (
     declaration === undefined ||
     !isBindingElement(declaration) ||
+    declaration.dotDotDotToken !== undefined ||
     declaration.parent.parent !== payload
   ) {
     return undefined;
   }
   const key = declaration.propertyName ?? declaration.name;
-  return key !== undefined && isIdentifier(key) ? key.text : undefined;
+  return key && writtenName(key);
 }
 
 /** The handlers the program registers on its Hono app, beside its routes. */

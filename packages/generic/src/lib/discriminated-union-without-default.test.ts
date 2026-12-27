@@ -24,11 +24,11 @@ export const app = new Hono();
 app.post(
   '/patients',
   validate('application/json', (payload) => ({
-    medications: payload.body('medications', z.discriminatedUnion('answer', [
+    medications: { select: payload.body.medications, against: z.discriminatedUnion('answer', [
         z.object({ answer: z.literal('none') }),
         z.object({ answer: z.literal('yes'), entries: z.array(z.string()).min(1) }),
         z.object({ answer: z.literal('skip') }),
-      ])),
+      ]) },
   })),
   (c) => c.body(null, 204),
 );

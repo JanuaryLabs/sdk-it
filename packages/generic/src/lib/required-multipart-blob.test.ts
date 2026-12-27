@@ -21,8 +21,8 @@ export const app = new Hono();
 
 /** @openapi transcribe */
 app.post('/chat/:chatId/transcription', validate('multipart/form-data', (payload) => ({
-  chatId: payload.params('chatId', z.string()),
-  file: payload.body('file', z.instanceof(Blob)),
+  chatId: { select: payload.params.chatId, against: z.string() },
+  file: { select: payload.body.file, against: z.instanceof(Blob) },
 })), (c) => {
   return c.json({ text: '' });
 });

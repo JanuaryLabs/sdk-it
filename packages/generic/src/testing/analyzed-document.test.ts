@@ -27,12 +27,12 @@ class Refusal extends Error {
 }
 /** @openapi listSlots */
 app.get('/slots/:day', validate((payload) => ({
-  day: payload.params('day', z.string()),
-  limit: payload.query('limit', z.string()),
+  day: { select: payload.params.day, against: z.string() },
+  limit: { select: payload.query.limit, against: z.string() },
 })), (c) => c.json({ slots: [{ id: 's1', room: { name: 'A' } }] }));
 /** @openapi bookSlot */
 app.post('/slots', validate('application/json', (payload) => ({
-  id: payload.body('id', z.string()),
+  id: { select: payload.body.id, against: z.string() },
 })), (c) => {
   if (Math.random() > 0.5) {
     throw new Refusal(Math.random() > 0.5 ? 'slot_taken' : 'slot_closed');
@@ -451,9 +451,9 @@ import { validate } from '@sdk-it/hono/runtime';
 export const app = new Hono();
 /** @openapi createNote */
 app.post('/notes', validate('application/json', (payload) => ({
-  title: payload.body('title', z.string().nullable()),
-  label: payload.body('label', z.string().nullish()),
-  rank: payload.body('rank', z.union([z.string(), z.number()])),
+  title: { select: payload.body.title, against: z.string().nullable() },
+  label: { select: payload.body.label, against: z.string().nullish() },
+  rank: { select: payload.body.rank, against: z.union([z.string(), z.number()]) },
 })), (c) => c.json({ ok: true }));
 `,
     },
@@ -604,15 +604,15 @@ declare function dog(): Dog;
 app.get('/pets', validate(() => ({})), (c) => c.json(pets()));
 /** @openapi getPet */
 app.get('/pet', validate((payload) => ({
-  kind: payload.query('kind', z.string()),
+  kind: { select: payload.query.kind, against: z.string() },
 })), (c) => {
   if (c.req.header('x-cat')) return c.json(cat());
   return c.json(dog());
 });
 /** @openapi createPet */
 app.post('/pets', validate('application/json', (payload) => ({
-  size: payload.body('size', z.union([z.enum(['s', 'm']), z.enum(['m', 'l'])])),
-  label: payload.body('label', z.union([z.string().default('a').nullable(), z.null()])),
+  size: { select: payload.body.size, against: z.union([z.enum(['s', 'm']), z.enum(['m', 'l'])]) },
+  label: { select: payload.body.label, against: z.union([z.string().default('a').nullable(), z.null()]) },
 })), (c) => c.json({ ok: true }));
 `,
     },
