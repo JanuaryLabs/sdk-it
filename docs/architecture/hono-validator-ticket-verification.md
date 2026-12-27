@@ -5,7 +5,7 @@ The user requested fixes after comparing all validator copies, using the
 `coding:write-test` workflow. Existing property selectors must stay unchanged;
 the user explicitly rejected adding callable selectors.
 
-**Status 2026-12-17: superseded.** The selector rule below ("property selectors must stay unchanged; callable selectors rejected") no longer holds. Ezz chose a callable field builder with the Hono 5 move: `validate((payload) => ({ id: payload.params('id', z.uuid()) }))` (commits a7caa744 and d4d8c503; [hono-validator.md](./hono-validator.md) has the status). `InferIn` is deleted, and #2406 stays open for a supported `hc` contract. This record keeps its 2026-10 text as history.
+**Status 2026-12-27: the selector rule below holds again.** A field is `{ select, against }` with a property selector. From 0.53.15 to 0.53.45 it was a callable field builder (commits a7caa744 and d4d8c503), chosen to remove a type assertion; the object form now needs none ([hono-validator.md](./hono-validator.md) has the status). `InferIn` stays deleted, and #2406 stays open for a supported `hc` contract. This record keeps its 2026-10 text as history.
 
 The original ticket verification below was recorded with commit `4549d9c`.
 The later singular `detail` correction is documented at the end of this file;

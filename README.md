@@ -82,7 +82,7 @@ const app = new Hono();
 app.get(
   '/books',
   validate((payload) => ({
-    author: payload.query('author', z.string()),
+    author: { select: payload.query.author, against: z.string() },
   })),
   async (c) => {
     const books = [{ name: 'OpenAPI' }];

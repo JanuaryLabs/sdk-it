@@ -10,17 +10,24 @@ This document records the comparison made on 2026-10-07 and the resulting contra
 It does not imply that existing consumers have migrated or that a new package
 version has been published.
 
-**Status 2026-12-17: the selector is a field builder.** The `{ select, against }`
-entry this document compares is gone, with no compatibility path. Each field is
-`payload.<source>(name, against)` (`params`, `query`, `queries`, `headers`,
-`body`) or `payload.body(against)` for the whole body, and each call returns a
-copy of `against` that carries the value it reads. So `c.var.input` is
-`z.output<z.ZodObject<T>>` of the returned fields, set with no type assertion
-(#3745), and a schema without the `selection` that a `payload` method adds is a type error. The
-`InferIn`/`ValidationTargets` input metadata for Hono's client is deleted
-(#2406). Parsing, content-type checks, error causes and the per-request selector
-below are unchanged; the analyzer in `@sdk-it/generic` reads the call form. Read
-the rest of this document as the 2026-10-07 record.
+**Status 2026-12-27: a field is `{ select, against }` again.** From 0.53.15 to
+0.53.45 the selector was a field builder (`payload.<source>(name, against)`,
+commit a7caa744), chosen because the object form needed a type assertion to
+type `c.var.input` (#3745). The object form now needs none: the middleware
+writes each `against` under its field's name in a `for…in` loop, a write that
+TypeScript checks key by key, and one type guard, `hasEveryField`,
+checks at run time the fact TypeScript cannot prove, that the loop wrote every
+name. `payload.<source>.<name>` is a `FieldSelect` and `payload.body` the
+`Body`, both nominal classes, so a `select` that is no value of `payload` is a
+type error. The field builder, its `Pick<S, '_zod' | '~standard'>` type and its
+copy of each schema per call are deleted, with no compatibility path; the
+`use-select-against` Nx migration rewrites a consumer that moved. Not solved in
+this form: the wire name of a body, query or header field is not in the type of
+`payload.<source>.<name>` (an index signature's value type cannot depend on its
+key), so the `hc` input metadata of #2406 cannot be typed from it. Parsing,
+content-type checks, error causes and the per-request selector below are
+unchanged; the analyzer in `@sdk-it/generic` reads the object form. Read the
+rest of this document as the 2026-10-07 record.
 
 ## Comparison baseline
 
