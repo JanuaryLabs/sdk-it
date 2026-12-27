@@ -84,14 +84,14 @@ interface Validation {
   imports: AgainstBinding[];
 }
 
-/** A validator field that reads one named value, such as `payload.params('id', against)`. */
+/** A validator field that reads one named value, such as `select: payload.params.id`. */
 export interface FieldSelector extends Validation {
   kind: 'field';
   source: SemanticSource;
   name: string;
 }
 
-/** A validator field that reads the whole request body: `payload.body(against)`. */
+/** A validator field that reads the whole request body: `select: payload.body`. */
 export interface BodySelector extends Validation {
   kind: 'body';
 }
@@ -390,9 +390,7 @@ export class Paths {
       );
       if (selector.kind === 'body') {
         if (wholeBody) {
-          throw new Error(
-            `${operation} reads payload.body(against) more than once.`,
-          );
+          throw new Error(`${operation} selects payload.body more than once.`);
         }
         wholeBody = { required: !optional, schema };
         continue;
@@ -414,7 +412,7 @@ export class Paths {
     }
     if (wholeBody && Object.keys(bodyFields).length > 0) {
       throw new Error(
-        `${operation} reads both payload.body(against) and body fields; read one or the other.`,
+        `${operation} selects both payload.body and body fields; select one or the other.`,
       );
     }
     return { parameters, body: wholeBody ?? fieldsBody(bodyFields) };
