@@ -3,6 +3,7 @@ import type {
   HeaderObject,
   OperationObject,
   ParameterObject,
+  PathItemObject,
   PathsObject,
   ReferenceObject,
   ResponseObject,
@@ -278,13 +279,11 @@ export class Paths {
       if (ct === 'empty') {
         continue;
       }
-      existingResponse.content ??= {};
-      existingResponse.content[ct] = {
-        schema: this.#withBody(
-          existingResponse.content[ct]?.schema,
-          contentSchema,
-        ),
-      };
+      const content = new Map(Object.entries(existingResponse.content ?? {}));
+      content.set(ct, {
+        schema: this.#withBody(content.get(ct)?.schema, contentSchema),
+      });
+      existingResponse.content = Object.fromEntries(content);
     }
     return responsesObject;
   }
@@ -381,7 +380,10 @@ export class Paths {
 
   async #selectosToParameters(selectors: Selector[], operation: string) {
     const parameters: ParameterObject[] = [];
-    const bodyFields: Record<string, RequestBody> = {};
+    // A plain object takes a write to `__proto__` as its prototype, so a name
+    // that the analyzed code chooses is the key of a Map until
+    // Object.fromEntries defines it.
+    const bodyFields = new Map<string, RequestBody>();
     let wholeBody: RequestBody | undefined;
     for (const selector of selectors) {
       const { optional, schema } = await this.#evalSelector(
@@ -396,10 +398,7 @@ export class Paths {
         continue;
       }
       if (selector.source === 'body') {
-        bodyFields[selector.name] = {
-          required: !optional,
-          schema,
-        };
+        bodyFields.set(selector.name, { required: !optional, schema });
         continue;
       }
       const parameter: ParameterObject = {
@@ -410,12 +409,15 @@ export class Paths {
       };
       parameters.push(parameter);
     }
-    if (wholeBody && Object.keys(bodyFields).length > 0) {
+    if (wholeBody && bodyFields.size > 0) {
       throw new Error(
         `${operation} selects both payload.body and body fields; select one or the other.`,
       );
     }
-    return { parameters, body: wholeBody ?? fieldsBody(bodyFields) };
+    return {
+      parameters,
+      body: wholeBody ?? fieldsBody(Object.fromEntries(bodyFields)),
+    };
   }
 
   getTags(): string[] {
@@ -441,7 +443,7 @@ export class Paths {
   }
 
   async getPaths(): Promise<PathsObject> {
-    const operations: PathsObject = {};
+    const pathItems = new Map<string, PathItemObject>();
 
     for (const operation of this.#operations) {
       const { path, method, selectors } = operation;
@@ -484,10 +486,11 @@ export class Paths {
           ? {}
           : { responses: operation.responses }),
       };
-      operations[path] ??= {};
-      operations[path][method] = operationObject;
+      const pathItem = pathItems.get(path) ?? {};
+      pathItem[method] = operationObject;
+      pathItems.set(path, pathItem);
     }
-    return operations;
+    return Object.fromEntries(pathItems);
   }
 
   /**
@@ -515,17 +518,17 @@ function namedSchema(name: string | undefined): SchemaObject {
 }
 
 function propertiesSchema(properties: DerivedProps): SchemaObject {
-  const schemas: Record<string, SchemaObject> = {};
+  const schemas = new Map<string, SchemaObject>();
   const required: string[] = [];
   for (const [key, value] of Object.entries(sortObjectKeys(properties))) {
-    schemas[key] = toSchema(value);
+    schemas.set(key, toSchema(value));
     if (!value?.optional) {
       required.push(key);
     }
   }
   return {
     type: 'object',
-    properties: schemas,
+    properties: Object.fromEntries(schemas),
     required: sortArray(required),
     additionalProperties: false,
   };

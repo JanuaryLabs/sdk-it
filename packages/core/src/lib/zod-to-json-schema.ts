@@ -157,17 +157,21 @@ class SchemaConversion {
     const rewrite = (node: unknown): unknown => {
       if (Array.isArray(node)) return node.map(rewrite);
       if (!isJson(node)) return node;
-      const rewritten: Json = {};
-      for (const [key, value] of Object.entries(node)) {
-        const target = key === '$ref' ? definitionName(value) : undefined;
-        const component = target === undefined ? undefined : names.get(target);
-        if (component !== undefined) {
-          rewritten['$ref'] = `#/components/schemas/${component}`;
-        } else {
-          rewritten[key] = rewrite(value);
-        }
-      }
-      return rewritten;
+      // Object.fromEntries defines a key named `__proto__`, such as one of a
+      // default's value; an assignment would set the prototype.
+      return Object.fromEntries(
+        Object.entries(node).map(([key, value]) => {
+          const target = key === '$ref' ? definitionName(value) : undefined;
+          const component =
+            target === undefined ? undefined : names.get(target);
+          return [
+            key,
+            component === undefined
+              ? rewrite(value)
+              : `#/components/schemas/${component}`,
+          ];
+        }),
+      );
     };
     for (const [name, definition] of Object.entries(definitions)) {
       const component = names.get(name);
@@ -184,10 +188,12 @@ class SchemaConversion {
   liftEmbedded(node: unknown): unknown {
     if (Array.isArray(node)) return node.map((item) => this.liftEmbedded(item));
     if (!isJson(node)) return node;
-    const lifted: Json = {};
-    for (const [key, value] of Object.entries(node)) {
-      lifted[key] = this.liftEmbedded(value);
-    }
+    const lifted: Json = Object.fromEntries(
+      Object.entries(node).map(([key, value]) => [
+        key,
+        this.liftEmbedded(value),
+      ]),
+    );
     if (lifted['x-sdkit-embedded-root'] !== true) return lifted;
     const {
       'x-sdkit-embedded-root': _root,

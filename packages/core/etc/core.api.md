@@ -453,7 +453,7 @@ export class ZodEvaluator implements Disposable {
 
 // Warnings were encountered during analysis:
 //
-// src/lib/paths.ts:139:9 - (ae-forgotten-export) The symbol "ResponseBody" needs to be exported by the entry point index.d.ts
+// src/lib/paths.ts:140:9 - (ae-forgotten-export) The symbol "ResponseBody" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

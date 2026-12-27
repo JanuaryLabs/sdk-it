@@ -260,6 +260,16 @@ function serializeUnion(
   };
 }
 
+/**
+ * The members of an object while they are collected. A plain object takes a
+ * write to `__proto__` as its prototype and loses the member; a Map keeps it.
+ */
+class DerivedMembers extends Map<string, DerivedValue> {
+  toProps(): DerivedProps {
+    return sortObjectKeys(Object.fromEntries(this));
+  }
+}
+
 function serializeProps(props: DerivedProps): DerivedObject {
   return { kind: 'object', optional: false, types: [props] };
 }
@@ -1593,16 +1603,19 @@ export class TypeDeriver {
       const name = this.componentNameOf(type, symbol);
       if (this.collector[name] === undefined) {
         this.collector[name] = serializeProps({});
-        const properties: DerivedProps = {};
+        const properties = new DerivedMembers();
         for (const property of this.checker.getPropertiesOfType(type)) {
           if (this.writesMember(property)) {
-            properties[property.name] = this.#documented(
-              property,
-              this.serializeType(this.checker.getTypeOfSymbol(property)),
+            properties.set(
+              property.name,
+              this.#documented(
+                property,
+                this.serializeType(this.checker.getTypeOfSymbol(property)),
+              ),
             );
           }
         }
-        this.collector[name] = serializeProps(sortObjectKeys(properties));
+        this.collector[name] = serializeProps(properties.toProps());
       }
       return {
         optional: false,
@@ -1618,7 +1631,7 @@ export class TypeDeriver {
         .getPropertiesOfType(type)
         .filter((prop) => this.writesMember(prop));
       if (properties.length > 0) {
-        const serializedProps: DerivedProps = {};
+        const serializedProps = new DerivedMembers();
         for (const prop of properties) {
           // A mapped type's property, such as z.infer's, carries its source
           // property's declarations, whose initializers hold the source's
@@ -1667,21 +1680,24 @@ export class TypeDeriver {
             const value = this.serializeValue(valueType, valueWidening);
             // Only the symbol knows that a property comes from a conditional
             // spread (...(cond && { p })); its value's type never holds undefined.
-            serializedProps[prop.name] = this.#documented(
-              prop,
-              prop.flags & SymbolFlags.Optional
-                ? { ...value, optional: true }
-                : value,
+            serializedProps.set(
+              prop.name,
+              this.#documented(
+                prop,
+                prop.flags & SymbolFlags.Optional
+                  ? { ...value, optional: true }
+                  : value,
+              ),
             );
           } else {
             const propType = this.checker.getTypeOfSymbol(prop);
-            serializedProps[prop.name] = this.#documented(
-              prop,
-              this.serializeType(propType),
+            serializedProps.set(
+              prop.name,
+              this.#documented(prop, this.serializeType(propType)),
             );
           }
         }
-        return serializeProps(sortObjectKeys(serializedProps));
+        return serializeProps(serializedProps.toProps());
       }
       // A mapped type whose keys come from a type parameter (zod's
       // { [P in keyof T]?: Issue[] } inside a generic function) has no
@@ -2017,7 +2033,7 @@ export class TypeDeriver {
     binding?: ThrownBinding,
   ): DerivedProps {
     const symbolType = this.checker.getTypeAtLocation(node);
-    const props: DerivedProps = {};
+    const props = new DerivedMembers();
 
     const dropped = new Set<string>();
     const assign = (
@@ -2025,11 +2041,11 @@ export class TypeDeriver {
       value: { type: Type } | { serialized: DerivedValue },
     ) => {
       if ('serialized' in value) {
-        props[name] = value.serialized;
+        props.set(name, value.serialized);
       } else if (this.hasNoJsonForm(value.type)) {
         dropped.add(name);
       } else {
-        props[name] = this.serializeType(value.type);
+        props.set(name, this.serializeType(value.type));
       }
     };
     for (const prop of node.properties) {
@@ -2071,13 +2087,13 @@ export class TypeDeriver {
           : undefined;
         if (bound) {
           for (const name of bound.dropped) {
-            if (!Object.hasOwn(props, name)) {
+            if (!props.has(name)) {
               dropped.add(name);
             }
           }
           for (const [name, value] of Object.entries(bound.props)) {
             dropped.delete(name);
-            props[name] = value;
+            props.set(name, value);
           }
           continue;
         }
@@ -2089,7 +2105,7 @@ export class TypeDeriver {
         if (source.kind === 'object') {
           for (const [name, value] of Object.entries(source.types[0])) {
             dropped.delete(name);
-            props[name] = value;
+            props.set(name, value);
           }
         }
       }
@@ -2098,17 +2114,17 @@ export class TypeDeriver {
     for (const symbol of symbolType.getProperties()) {
       if (
         !this.keyedBySymbol(symbol) &&
-        !Object.hasOwn(props, symbol.name) &&
+        !props.has(symbol.name) &&
         !dropped.has(symbol.name)
       ) {
         const type = this.checker.getTypeOfSymbol(symbol);
         if (!this.hasNoJsonForm(type)) {
-          props[symbol.name] = this.serializeType(type);
+          props.set(symbol.name, this.serializeType(type));
         }
       }
     }
 
-    return sortObjectKeys(props);
+    return props.toProps();
   }
 
   private serializeNodeType(node: Node): DerivedValue {
@@ -2257,7 +2273,7 @@ export class TypeDeriver {
     });
     if (this.collector[name] === undefined) {
       this.collector[name] = serializeProps({});
-      const members: DerivedProps = {};
+      const members = new DerivedMembers();
       for (const symbol of this.checker.getPropertiesOfType(instance)) {
         if (
           symbol.flags & SymbolFlags.Accessor ||
@@ -2266,12 +2282,15 @@ export class TypeDeriver {
         ) {
           continue;
         }
-        members[symbol.name] = this.#documented(
-          symbol,
-          this.serializeType(this.checker.getTypeOfSymbol(symbol)),
+        members.set(
+          symbol.name,
+          this.#documented(
+            symbol,
+            this.serializeType(this.checker.getTypeOfSymbol(symbol)),
+          ),
         );
       }
-      this.collector[name] = serializeProps(sortObjectKeys(members));
+      this.collector[name] = serializeProps(members.toProps());
     }
     return {
       optional: false,
