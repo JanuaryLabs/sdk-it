@@ -9,6 +9,7 @@ import {
 } from '@nx/devkit';
 import type {
   ArrowFunction,
+  BindingName,
   CallExpression,
   Expression,
   FunctionExpression,
@@ -29,6 +30,7 @@ import {
   isNamespaceImport,
   isObjectBindingPattern,
   isObjectLiteralExpression,
+  isParameterDeclaration,
   isPropertyAccessExpression,
   isPropertyAssignment,
   isReturnStatement,
@@ -306,7 +308,7 @@ function selectorParts(
   const fields = returnedFields(selector, parameter, source);
 
   const parts = new Map<Node, Rewrite>();
-  const visit = (node: Node): void => {
+  const visit = (node: Node, rebound: ReadonlySet<string>): void => {
     const field = fields.get(node);
     if (field !== undefined) {
       parts.set(node, field);
@@ -314,7 +316,8 @@ function selectorParts(
     } else if (
       typeof parameter !== 'string' &&
       isCallExpression(node) &&
-      parameter.source(node.expression) !== undefined
+      parameter.source(node.expression) !== undefined &&
+      !rebound.has(rootName(node.expression))
     ) {
       parts.set(node, {
         kind: 'left',
@@ -323,10 +326,37 @@ function selectorParts(
       });
       return;
     }
-    node.forEachChild(visit);
+    // No type checker is loaded, so a nested function's parameter list alone
+    // says which names are no longer the selector's.
+    const inner = isFunctionLike(node)
+      ? rebound.union(
+          new Set(
+            node.parameters
+              .filter(isParameterDeclaration)
+              .flatMap((nested) => boundNames(nested.name)),
+          ),
+        )
+      : rebound;
+    node.forEachChild((child) => visit(child, inner));
   };
-  visit(selector.body);
+  visit(selector.body, new Set());
   return parts;
+}
+
+/** The local that a source is read from: `payload` of `payload.body`, `body` of a destructured `body`. */
+function rootName(callee: Expression): string {
+  return isPropertyAccessExpression(callee)
+    ? rootName(callee.expression)
+    : callee.getText();
+}
+
+/** Each name that a parameter binds, at any depth of its destructuring. */
+function boundNames(binding: BindingName): string[] {
+  if (isIdentifier(binding)) return [binding.text];
+  // A hole of an array pattern is an element with no name.
+  return binding.elements.flatMap((element) =>
+    element.name === undefined ? [] : boundNames(element.name),
+  );
 }
 
 /** Each value that the selector returns, by its fields: a field that is an object literal is no payload call, so it has no entry. */

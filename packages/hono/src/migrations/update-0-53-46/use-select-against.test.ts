@@ -573,6 +573,68 @@ app.get(
   assert.deepEqual(result, { nextSteps: steps, agentContext: steps });
 });
 
+test("a call of a nested function's own parameter of the same name stays and is no next step", async () => {
+  const migrate = await useSelectAgainst();
+  const path = 'apps/api/src/shadowed.route.ts';
+  const tree = workspace({
+    [path]: `import { validate } from '@sdk-it/hono/runtime';
+import { z } from 'zod';
+
+app.post('/a', validate((payload) => ({
+  a: payload.body('a', z.string().transform((payload) => payload.body('x', 1))),
+  b: payload.body('b', z.string().transform(function ([{ inner: payload }]) { return payload.body('x', 1); })),
+})));
+app.post('/b', validate(({ body }) => ({
+  a: body('a', z.string().transform((body) => body('x', 1))),
+  b: body('b', z.string().transform(({ body }) => body('x', 1))),
+})));
+`,
+  });
+
+  const result = await migrate(tree);
+
+  assert.equal(
+    tree.read(path, 'utf8'),
+    `import { validate } from '@sdk-it/hono/runtime';
+import { z } from 'zod';
+
+app.post('/a', validate((payload) => ({
+  a: { select: payload.body.a, against: z.string().transform((payload) => payload.body('x', 1)) },
+  b: { select: payload.body.b, against: z.string().transform(function ([{ inner: payload }]) { return payload.body('x', 1); }) },
+})));
+app.post('/b', validate(({ body }) => ({
+  a: { select: body.a, against: z.string().transform((body) => body('x', 1)) },
+  b: { select: body.b, against: z.string().transform(({ body }) => body('x', 1)) },
+})));
+`,
+  );
+  assert.deepEqual(result, { skipAgentic: true });
+});
+
+test('a nested function that binds one destructured source again still reports a call of another', async () => {
+  const migrate = await useSelectAgainst();
+  const path = 'apps/api/src/partly-shadowed.route.ts';
+  const tree = workspace({
+    [path]: `import { validate } from '@sdk-it/hono/runtime';
+
+app.post('/a', validate(({ body, query }) => ({
+  a: body('a', z.string().transform((body) => {
+    body('x', 1);
+    return query('y', z.string());
+  })),
+})));
+`,
+  });
+
+  const result = await migrate(tree);
+
+  const steps = [
+    rule,
+    `use-select-against: ${path}:6: the payload call is not the value of a field of the object that the selector returns`,
+  ];
+  assert.deepEqual(result, { nextSteps: steps, agentContext: steps });
+});
+
 test('a validate call with a content type and no selector stays and is no next step', async () => {
   const migrate = await useSelectAgainst();
   const path = 'apps/api/src/draft.route.ts';
