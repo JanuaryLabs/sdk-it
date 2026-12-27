@@ -67,7 +67,7 @@ export const app = new Hono();
 
 /** @openapi greet @tags greetings */
 app.post('/greetings', validate('application/json', (payload) => ({
-  name: payload.body('name', z.string().min(1)),
+  name: { select: payload.body.name, against: z.string().min(1) },
 })), (c) => c.json({ text: \`\${db.greeting} \${c.var.input.name}\` }));
 `,
   });
@@ -106,8 +106,8 @@ export const app = new Hono();
 
 /** @openapi updateProfile @tags profiles */
 app.post('/profiles', validate('application/json', (payload) => ({
-  website: payload.body('website', inputs.webUrl),
-  mirrors: payload.body('mirrors', z.array(inputs.webUrl)),
+  website: { select: payload.body.website, against: inputs.webUrl },
+  mirrors: { select: payload.body.mirrors, against: z.array(inputs.webUrl) },
 })), (c) => c.json(c.var.input));
 `,
   });
@@ -152,7 +152,7 @@ export const app = new Hono();
 
 /** @openapi addNote @tags notes */
 app.post('/notes', validate('application/json', (payload) => ({
-  text: payload.body('text', z.string().min(1)),
+  text: { select: payload.body.text, against: z.string().min(1) },
 })), (c) => c.json(c.var.input));
 `,
   });
@@ -198,7 +198,7 @@ export const app = new Hono();
 
 /** @openapi addSite @tags sites */
 app.post('/sites', validate('application/json', (payload) => ({
-  website: payload.body('website', inputs.webUrl),
+  website: { select: payload.body.website, against: inputs.webUrl },
 })), (c) => c.json(c.var.input));
 `,
   });
@@ -236,7 +236,7 @@ export const app = new Hono();
 
 /** @openapi addSite @tags sites */
 app.post('/sites', validate('application/json', (payload) => ({
-  website: payload.body('website', inputs.webUrl),
+  website: { select: payload.body.website, against: inputs.webUrl },
 })), (c) => c.json({ website: c.var.input.website }));
 `,
     'src/countries/inputs.ts': `import { z } from 'zod';
@@ -250,7 +250,7 @@ export const app = new Hono();
 
 /** @openapi addCountry @tags countries */
 app.post('/countries', validate('application/json', (payload) => ({
-  code: payload.body('code', inputs.countryCode),
+  code: { select: payload.body.code, against: inputs.countryCode },
 })), (c) => c.json({ code: c.var.input.code }));
 `,
   });
@@ -304,7 +304,7 @@ export const app = new Hono();
 
 /** @openapi addPatient @tags patients */
 app.post('/patients', validate('application/json', (payload) => ({
-  sex: payload.body('sex', z.enum($Enums.Sex)),
+  sex: { select: payload.body.sex, against: z.enum($Enums.Sex) },
 })), (c) => c.json({ sex: c.var.input.sex }));
 `,
   });
@@ -346,7 +346,7 @@ export const app = new Hono();
 
 /** @openapi addPatient @tags patients */
 app.post('/patients', validate('application/json', (payload) => ({
-  sex: payload.body('sex', z.enum($Enums.Sex)),
+  sex: { select: payload.body.sex, against: z.enum($Enums.Sex) },
 })), (c) => c.json({ sex: c.var.input.sex }));
 `,
   });
@@ -426,7 +426,7 @@ export const app = new Hono();
 
 /** @openapi addPatient @tags patients */
 app.post('/patients', validate('application/json', (payload) => ({
-  sex: payload.body('sex', z.enum($Enums.Sex)),
+  sex: { select: payload.body.sex, against: z.enum($Enums.Sex) },
 })), (c) => c.json({ sex: c.var.input.sex }));
 `,
     },
@@ -486,7 +486,7 @@ export const app = new Hono();
 
 /** @openapi addPatient @tags patients */
 app.post('/patients', validate('application/json', (payload) => ({
-  sex: payload.body('sex', z.enum($Enums.Sex)),
+  sex: { select: payload.body.sex, against: z.enum($Enums.Sex) },
 })), (c) => c.json({ sex: c.var.input.sex }));
 `,
   });
@@ -523,7 +523,7 @@ export const app = new Hono();
 
 /** @openapi addPatient @tags patients */
 app.post('/patients', validate('application/json', (payload) => ({
-  sex: payload.body('sex', z.enum(Sex)),
+  sex: { select: payload.body.sex, against: z.enum(Sex) },
 })), (c) => c.json(c.var.input));
 `,
   });
@@ -538,6 +538,6 @@ app.post('/patients', validate('application/json', (payload) => ({
 
   // Assert
   await assert.rejects(generation, {
-    message: `POST /patients input sex: against reads Sex, which is neither z nor a namespace it is given. An against may read only z, the import * as <name> namespaces of its route file (such as inputs.*) and the named imports analyze() allows (allowedNamedImports). Write the schema inline.\n  at ${workspace.path}/src/patients.route.ts:10:35`,
+    message: `POST /patients input sex: against reads Sex, which is neither z nor a namespace it is given. An against may read only z, the import * as <name> namespaces of its route file (such as inputs.*) and the named imports analyze() allows (allowedNamedImports). Write the schema inline.\n  at ${workspace.path}/src/patients.route.ts:10:52`,
   });
 });

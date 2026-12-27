@@ -31,7 +31,7 @@ declare const shelf: Book[];
 app.get(
   '/books',
   validate((payload) => ({
-    author: payload.query('author', z.string().optional()),
+    author: { select: payload.query.author, against: z.string().optional() },
   })),
   (c) => c.json(shelf),
 );
@@ -150,7 +150,7 @@ export const app = new Hono();
 app.get(
   '/products',
   validate((payload) => ({
-    status: payload.query('status', z.enum($Enums.Status)),
+    status: { select: payload.query.status, against: z.enum($Enums.Status) },
   })),
   (c) => c.json({} as Product),
 );
@@ -197,7 +197,7 @@ export const app = new Hono();
 app.get(
   '/products',
   validate((payload) => ({
-    status: payload.query('status', z.enum($Enums.Status)),
+    status: { select: payload.query.status, against: z.enum($Enums.Status) },
   })),
   (c) => c.json({ ok: true }),
 );
