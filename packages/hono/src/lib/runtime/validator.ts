@@ -10,81 +10,167 @@ type ContentType =
   | 'multipart/form-data'
   | 'text/plain';
 
-/** A request source that holds named values; the body is also read whole. */
+/** A request source that holds named values. */
 type FieldSource = 'body' | 'query' | 'queries' | 'params' | 'headers';
 
-/** Where a field's value comes from: the whole body, or one named value of a source. */
-type Selection =
-  { kind: 'body' } | { kind: 'field'; source: FieldSource; name: string };
+/** `payload.<source>.<name>`: the value `name` of one request source. */
+class FieldSelect {
+  readonly #source: FieldSource;
+  readonly #name: string;
+
+  constructor(source: FieldSource, name: string) {
+    this.#source = source;
+    this.#name = name;
+  }
+
+  get source(): FieldSource {
+    return this.#source;
+  }
+
+  get name(): string {
+    return this.#name;
+  }
+}
 
 /**
- * What a `payload` method returns: its schema's parse contract and the request
- * value it reads, with none of zod's methods. A zod method returns a new schema
- * that reads no request value, so a refinement or a chained call goes inside
- * the schema argument.
+ * The names of one request source: each one reads a `FieldSelect`. TypeScript
+ * reads a name that every object has before an index signature, so
+ * `payload.query.constructor` would be a `Function`; a source declares each as
+ * the `FieldSelect` that it is.
  */
-type Selected<S extends z.ZodType> = Pick<S, '_zod' | '~standard'> & {
-  readonly selection: Selection;
+type Source = {
+  readonly [name: string]: FieldSelect;
+  readonly constructor: FieldSelect;
+  readonly hasOwnProperty: FieldSelect;
+  readonly isPrototypeOf: FieldSelect;
+  readonly propertyIsEnumerable: FieldSelect;
+  readonly toLocaleString: FieldSelect;
+  readonly toString: FieldSelect;
+  readonly valueOf: FieldSelect;
 };
 
-/** Reads the value `name` of one request source and parses it with `against`. */
-type Field = <S extends z.ZodType>(name: string, against: S) => Selected<S>;
-
-/** The request sources a selector reads, one method per source. */
-interface Payload {
-  /** Parses the whole body (`body(against)`) or one of its fields (`body(name, against)`). */
-  body: {
-    <S extends z.ZodType>(against: S): Selected<S>;
-    <S extends z.ZodType>(name: string, against: S): Selected<S>;
-  };
-  query: Field;
-  queries: Field;
-  params: Field;
-  headers: Field;
+/**
+ * The request body: `payload.body` selects it whole, `payload.body.<name>` one
+ * of its fields. The private member makes the class nominal, so no other
+ * object, such as `payload.query` or `{}`, is a select of the whole body. It
+ * declares the names of a `Source` that are methods of every object, since a
+ * member of this class comes before the same member of `Source`.
+ */
+class Body {
+  readonly [name: string]: FieldSelect;
+  readonly hasOwnProperty: FieldSelect = bodyField('hasOwnProperty');
+  readonly isPrototypeOf: FieldSelect = bodyField('isPrototypeOf');
+  readonly propertyIsEnumerable: FieldSelect = bodyField(
+    'propertyIsEnumerable',
+  );
+  readonly toLocaleString: FieldSelect = bodyField('toLocaleString');
+  readonly toString: FieldSelect = bodyField('toString');
+  readonly valueOf: FieldSelect = bodyField('valueOf');
+  readonly #whole = true;
 }
 
-type Fields = Record<string, Selected<z.ZodType>>;
-type Selector<T extends Fields> = (payload: Payload) => T;
-type ValidateMiddleware<T extends Fields> = MiddlewareHandler<{
-  Variables: { input: z.output<z.ZodObject<T>> };
+function bodyField(name: string): FieldSelect {
+  return new FieldSelect('body', name);
+}
+
+/** What a field reads: one named value, or the whole body. */
+type Select = FieldSelect | Body;
+
+/** The request sources that a selector reads. */
+interface Payload {
+  body: Source & Body;
+  query: Source;
+  queries: Source;
+  params: Source;
+  headers: Source;
+}
+
+/**
+ * One field of the input: the request value it reads and the schema that parses
+ * it. `payload.query.page` is `FieldSelect | undefined` for a caller that
+ * compiles with `noUncheckedIndexedAccess`, so `select` takes `undefined` in
+ * its type, and `Selecting` refuses a field whose select is `undefined` alone.
+ */
+interface Field {
+  select: Select | undefined;
+  against: z.ZodType;
+}
+
+/** An object of fields: no primitive, and no list. */
+type Fields<T> = object & { [K in keyof T]: Field };
+type Selecting<T extends Fields<T>> = T extends readonly unknown[]
+  ? never
+  : {
+      [K in keyof T]: K extends '__proto__'
+        ? never
+        : [T[K]['select']] extends [undefined]
+          ? never
+          : unknown;
+    };
+type Shape<T extends Fields<T>> = { [K in keyof T]: T[K]['against'] };
+type Selector<T extends Fields<T>> = (payload: Payload) => T & Selecting<T>;
+type ValidateMiddleware<T extends Fields<T>> = MiddlewareHandler<{
+  Variables: { input: z.output<z.ZodObject<Shape<T>>> };
 }>;
 
-/** A fresh copy of `against` per call, so one schema can serve two fields. */
-function select<S extends z.ZodType>(against: S, read: Selection): Selected<S> {
-  return Object.assign(against.clone(), { selection: read });
+/**
+ * The target of a source's Proxy. The Proxy answers every name itself; these
+ * values give the target the type of a source, so no type assertion does.
+ */
+function objectNames(source: FieldSource): Source {
+  return {
+    constructor: new FieldSelect(source, 'constructor'),
+    hasOwnProperty: new FieldSelect(source, 'hasOwnProperty'),
+    isPrototypeOf: new FieldSelect(source, 'isPrototypeOf'),
+    propertyIsEnumerable: new FieldSelect(source, 'propertyIsEnumerable'),
+    toLocaleString: new FieldSelect(source, 'toLocaleString'),
+    toString: new FieldSelect(source, 'toString'),
+    valueOf: new FieldSelect(source, 'valueOf'),
+  } satisfies Record<keyof typeof Object.prototype, FieldSelect>;
 }
 
-function field(source: FieldSource): Field {
-  return (name, against) => select(against, { kind: 'field', source, name });
+/** Every name of `source` reads a `FieldSelect` of that name. */
+function names<T extends object>(source: FieldSource, target: T): T {
+  return new Proxy(target, {
+    get: (_target, name) =>
+      typeof name === 'string' ? new FieldSelect(source, name) : undefined,
+  });
 }
 
 const payload: Payload = {
-  body: <S extends z.ZodType>(
-    ...args: [against: S] | [name: string, against: S]
-  ) =>
-    args.length === 1
-      ? select(args[0], { kind: 'body' })
-      : select(args[1], { kind: 'field', source: 'body', name: args[0] }),
-  query: field('query'),
-  queries: field('queries'),
-  params: field('params'),
-  headers: field('headers'),
+  body: names('body', Object.assign(new Body(), objectNames('body'))),
+  query: names('query', objectNames('query')),
+  queries: names('queries', objectNames('queries')),
+  params: names('params', objectNames('params')),
+  headers: names('headers', objectNames('headers')),
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * TypeScript proves the schema that the loop of `validate` writes under each
+ * name, and cannot prove that a loop wrote every name. This checks the second
+ * at run time, so no type assertion claims it.
+ */
+function hasEveryField<T extends Fields<T>>(
+  shape: Partial<Shape<T>>,
+  fields: T,
+): shape is Shape<T> {
+  return Object.keys(fields).every((name) => Object.hasOwn(shape, name));
+}
+
 /** Validate selected request values and expose Zod's parsed output as `c.var.input`. */
-export function validate<T extends Fields>(
+export function validate<T extends Fields<T>>(
   selector: Selector<T>,
 ): ValidateMiddleware<T>;
 /** Enforce a content type before validating the selected request values. */
-export function validate<T extends Fields>(
+export function validate<T extends Fields<T>>(
   expectedContentType: ContentType,
   selector: Selector<T>,
 ): ValidateMiddleware<T>;
-export function validate<T extends Fields>(
+export function validate<T extends Fields<T>>(
   ...args: [selector: Selector<T>] | [ContentType, Selector<T>]
 ): ValidateMiddleware<T> {
   return defineMiddleware(async (c, next) => {
@@ -138,9 +224,12 @@ export function validate<T extends Fields>(
       params: (name) => c.req.param(name),
       headers: (name) => c.req.header(name),
     };
-    const read = (from: Selection) => {
-      if (from.kind === 'body') return body;
-      if (from.source !== 'body') return sources[from.source](from.name);
+    const read = (select: Select | undefined) => {
+      if (select instanceof Body) return body;
+      // A select that is no value of payload reads nothing, so its schema
+      // decides. A throw here would be a 500 in every route's document.
+      if (!(select instanceof FieldSelect)) return undefined;
+      if (select.source !== 'body') return sources[select.source](select.name);
       // Whole-body schemas may accept any JSON value; a field selector requires an object.
       if (!isRecord(body)) {
         throw new HTTPException(400, {
@@ -151,18 +240,24 @@ export function validate<T extends Fields>(
           },
         });
       }
-      return body[from.name];
+      // A name that every object has, such as constructor, is a value of the
+      // body only when the request sent it.
+      return Object.hasOwn(body, select.name) ? body[select.name] : undefined;
     };
 
-    const fields = (args.length === 1 ? args[0] : args[1])(payload);
-    const input = Object.fromEntries(
-      Object.entries(fields).map(([key, against]) => [
-        key,
-        read(against.selection),
-      ]),
-    );
+    const fields: T = (args.length === 1 ? args[0] : args[1])(payload);
+    const shape: Partial<Shape<T>> = {};
+    const input: Record<string, unknown> = {};
+    for (const name in fields) {
+      // A field is the selector's own: an object with a prototype of fields has none.
+      if (!Object.hasOwn(fields, name)) continue;
+      shape[name] = fields[name].against;
+      input[name] = read(fields[name].select);
+    }
+    // Without a schema for every field, no request parses.
+    const schema = hasEveryField(shape, fields) ? z.object(shape) : z.never();
 
-    c.set('input', await parse(z.object(fields), input));
+    c.set('input', await parse(schema, input));
     await next();
   });
 }

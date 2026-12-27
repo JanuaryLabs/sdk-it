@@ -1,7 +1,6 @@
 import { describe, test } from '@zukhruf/parameterized-test';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import type { Equal } from 'hono/utils/types';
 import assert from 'node:assert/strict';
 import z from 'zod';
 
@@ -102,14 +101,17 @@ function selectionApp(fallback: () => string) {
   app.post(
     '/field',
     validate((payload) => ({
-      name: payload.body('name', z.string().default(fallback())),
+      name: {
+        select: payload.body.name,
+        against: z.string().default(fallback()),
+      },
     })),
     (c) => c.json(c.var.input),
   );
   app.post(
     '/whole',
     validate((payload) => ({
-      body: payload.body(z.unknown()),
+      body: { select: payload.body, against: z.unknown() },
     })),
     (c) => c.json(c.var.input),
   );
@@ -120,14 +122,15 @@ function wholeBodyApp() {
   return new Hono().post(
     '/body',
     validate('application/json', (payload) => ({
-      body: payload.body(
-        z.union([
+      body: {
+        select: payload.body,
+        against: z.union([
           z.strictObject({ name: z.string() }),
           z.array(z.string()),
           z.string(),
           z.null(),
         ]),
-      ),
+      },
     })),
     (c) => c.json(c.var.input.body),
   );
@@ -136,7 +139,7 @@ function wholeBodyApp() {
 describe('hono validator: body validation', () => {
   test('missing required field returns 400 with field error entry', async () => {
     const middleware = validate((payload) => ({
-      name: payload.body('name', z.string()),
+      name: { select: payload.body.name, against: z.string() },
     }));
     const app = buildApp(middleware);
 
@@ -159,7 +162,7 @@ describe('hono validator: body validation', () => {
 
   test('error entries expose exactly message/code/path — the v3 fatal field is gone on zod 4 issues', async () => {
     const middleware = validate((payload) => ({
-      name: payload.body('name', z.string()),
+      name: { select: payload.body.name, against: z.string() },
     }));
     const app = buildApp(middleware);
 
@@ -176,7 +179,7 @@ describe('hono validator: body validation', () => {
 
   test('type mismatch yields invalid_type code', async () => {
     const middleware = validate((payload) => ({
-      age: payload.body('age', z.number()),
+      age: { select: payload.body.age, against: z.number() },
     }));
     const app = buildApp(middleware);
 
@@ -191,7 +194,7 @@ describe('hono validator: body validation', () => {
 
   test('enum violation reports the offending field', async () => {
     const middleware = validate((payload) => ({
-      sort: payload.body('sort', z.enum(['asc', 'desc'])),
+      sort: { select: payload.body.sort, against: z.enum(['asc', 'desc']) },
     }));
     const app = buildApp(middleware);
 
@@ -210,7 +213,10 @@ describe('hono validator: body validation', () => {
 
   test('nested object failure dot-joins the path', async () => {
     const middleware = validate((payload) => ({
-      profile: payload.body('profile', z.object({ email: z.string() })),
+      profile: {
+        select: payload.body.profile,
+        against: z.object({ email: z.string() }),
+      },
     }));
     const app = buildApp(middleware);
 
@@ -225,8 +231,8 @@ describe('hono validator: body validation', () => {
 
   test('multiple field errors surface in fieldErrors map', async () => {
     const middleware = validate((payload) => ({
-      name: payload.body('name', z.string()),
-      age: payload.body('age', z.number()),
+      name: { select: payload.body.name, against: z.string() },
+      age: { select: payload.body.age, against: z.number() },
     }));
     const app = buildApp(middleware);
 
@@ -241,7 +247,7 @@ describe('hono validator: body validation', () => {
 
   test('parse success passes data through and runs handler', async () => {
     const middleware = validate((payload) => ({
-      name: payload.body('name', z.string()),
+      name: { select: payload.body.name, against: z.string() },
     }));
     const app = buildApp(middleware);
 
@@ -339,7 +345,7 @@ describe('hono validator: content-type handling', () => {
 
   test('GET with content-type header is rejected with 415', async () => {
     const middleware = validate((payload) => ({
-      q: payload.query('q', z.string()),
+      q: { select: payload.query.q, against: z.string() },
     }));
     const app = buildApp(middleware);
 
@@ -358,7 +364,9 @@ describe('hono validator: content-type handling', () => {
 
   test('GET with an empty content-type header reaches the handler', async () => {
     const app = buildApp(
-      validate((payload) => ({ q: payload.query('q', z.string()) })),
+      validate((payload) => ({
+        q: { select: payload.query.q, against: z.string() },
+      })),
     );
 
     const res = await app.request('/things?q=hi', {
@@ -371,7 +379,7 @@ describe('hono validator: content-type handling', () => {
 
   test('unsupported content-type returns 415 when expected type set', async () => {
     const middleware = validate('application/json', (payload) => ({
-      name: payload.body('name', z.string()),
+      name: { select: payload.body.name, against: z.string() },
     }));
     const app = buildApp(middleware);
 
@@ -391,7 +399,7 @@ describe('hono validator: content-type handling', () => {
 
   test('missing content-type with expected type returns 415', async () => {
     const middleware = validate('application/json', (payload) => ({
-      name: payload.body('name', z.string()),
+      name: { select: payload.body.name, against: z.string() },
     }));
     const app = buildApp(middleware);
 
@@ -405,7 +413,7 @@ describe('hono validator: content-type handling', () => {
 
   test('unknown content-type falls through to empty body validation', async () => {
     const middleware = validate((payload) => ({
-      name: payload.body('name', z.string()),
+      name: { select: payload.body.name, against: z.string() },
     }));
     const app = buildApp(middleware);
 
@@ -468,7 +476,7 @@ describe('hono validator: canonical request handling', () => {
   test('malformed JSON returns a structured 400 without running the handler', async () => {
     const app = buildApp(
       validate((payload) => ({
-        name: payload.body('name', z.string()),
+        name: { select: payload.body.name, against: z.string() },
       })),
     );
     const response = await app.request('/things', {
@@ -490,8 +498,8 @@ describe('hono validator: canonical request handling', () => {
     const app = new Hono().post(
       '/tags',
       validate('application/x-www-form-urlencoded', (payload) => ({
-        tags: payload.body('tag', z.array(z.string())),
-        title: payload.body('title', z.string()),
+        tags: { select: payload.body.tag, against: z.array(z.string()) },
+        title: { select: payload.body.title, against: z.string() },
       })),
       (c) => c.json(c.var.input),
     );
@@ -514,7 +522,10 @@ describe('hono validator: canonical request handling', () => {
     const app = new Hono().post(
       '/upload',
       validate('multipart/form-data', (payload) => ({
-        files: payload.body('files', z.array(z.instanceof(File))),
+        files: {
+          select: payload.body.files,
+          against: z.array(z.instanceof(File)),
+        },
       })),
       (c) => c.json(c.var.input.files.map((file) => file.name)),
     );
@@ -536,17 +547,20 @@ describe('hono validator: canonical request handling', () => {
       validate((payload) => {
         selections++;
         return {
-          id: payload.params('id', z.string()),
-          name: payload.query('name', z.string()),
-          tags: payload.queries('tag', z.array(z.string())),
-          count: payload.query(
-            'count',
-            z
+          id: { select: payload.params.id, against: z.string() },
+          name: { select: payload.query.name, against: z.string() },
+          tags: { select: payload.queries.tag, against: z.array(z.string()) },
+          count: {
+            select: payload.query.count,
+            against: z
               .string()
               .default('2')
               .transform(async (value) => Number(value)),
-          ),
-          optional: payload.query('optional', z.string().optional()),
+          },
+          optional: {
+            select: payload.query.optional,
+            against: z.string().optional(),
+          },
         };
       }),
       (c) => {
@@ -622,7 +636,10 @@ describe('hono validator: canonical request handling', () => {
     const app = new Hono().get(
       '/defaults',
       validate((payload) => ({
-        name: payload.query('name', z.string().default(fallback)),
+        name: {
+          select: payload.query.name,
+          against: z.string().default(fallback),
+        },
       })),
       (c) => c.json(c.var.input),
     );
@@ -664,10 +681,10 @@ describe('hono validator: canonical request handling', () => {
     const app = new Hono().post(
       '/reserved',
       validate((payload) => ({
-        name: payload.body(
-          'name',
-          z.string().refine(async (name) => name !== 'reserved'),
-        ),
+        name: {
+          select: payload.body.name,
+          against: z.string().refine(async (name) => name !== 'reserved'),
+        },
       })),
       (c) => {
         handled = true;
@@ -686,7 +703,7 @@ describe('hono validator: canonical request handling', () => {
   test('a scalar form schema rejects repeated values instead of keeping the last', async () => {
     const app = buildApp(
       validate((payload) => ({
-        name: payload.body('name', z.string()),
+        name: { select: payload.body.name, against: z.string() },
       })),
     );
     const response = await app.request('/things', {
@@ -705,7 +722,7 @@ describe('hono validator: canonical request handling', () => {
     const app = new Hono().post(
       '/tags',
       validate((payload) => ({
-        tags: payload.body('tags[]', z.array(z.string())),
+        tags: { select: payload.body['tags[]'], against: z.array(z.string()) },
       })),
       (c) => c.json(c.var.input),
     );
@@ -722,9 +739,12 @@ describe('hono validator: canonical request handling', () => {
       '/headers',
       consume('application/json'),
       openapi('application/json', (payload) => ({
-        name: payload.body('name', z.string()),
-        token: payload.headers('x-token', z.string()),
-        missing: payload.headers('x-missing', z.string().optional()),
+        name: { select: payload.body.name, against: z.string() },
+        token: { select: payload.headers['x-token'], against: z.string() },
+        missing: {
+          select: payload.headers['x-missing'],
+          against: z.string().optional(),
+        },
       })),
       (c) => c.json(c.var.input),
     );
@@ -782,16 +802,19 @@ describe('hono validator: canonical request handling', () => {
   });
 });
 
-describe('hono validator: field builder', () => {
+describe('hono validator: select and against', () => {
   test('c.var.input has the parsed output type of each field', async () => {
     const app = new Hono().post(
       '/typed/:id',
       validate('application/json', (payload) => ({
-        id: payload.params('id', z.string()),
-        page: payload.query('page', z.coerce.number()),
-        tags: payload.queries('tag', z.array(z.string())),
-        token: payload.headers('x-token', z.string().optional()),
-        name: payload.body('name', z.string()),
+        id: { select: payload.params.id, against: z.string() },
+        page: { select: payload.query.page, against: z.coerce.number() },
+        tags: { select: payload.queries.tag, against: z.array(z.string()) },
+        token: {
+          select: payload.headers['x-token'],
+          against: z.string().optional(),
+        },
+        name: { select: payload.body.name, against: z.string() },
       })),
       (c) => {
         const page: number = c.var.input.page;
@@ -828,37 +851,222 @@ describe('hono validator: field builder', () => {
     });
   });
 
-  test('a field reads a request value only through payload', () => {
-    // @ts-expect-error a bare schema names no request value
-    const middleware = validate(() => ({ name: z.string() }));
+  test('a field that selects no value of payload is a type error', () => {
+    const schema = z.string();
+    const middlewares = [
+      // @ts-expect-error a bare schema names no request value
+      validate(() => ({ name: schema })),
+      validate(() => ({
+        // @ts-expect-error a field names the value it reads
+        name: { against: schema },
+      })),
+      validate(() => ({
+        name: {
+          // @ts-expect-error a text is no value of payload
+          select: 'name',
+          against: schema,
+        },
+      })),
+      validate(() => ({
+        // @ts-expect-error undefined reads nothing
+        name: { select: undefined, against: schema },
+      })),
+      validate(() => ({
+        name: {
+          // @ts-expect-error an object written by hand is no value of payload
+          select: { source: 'query', name: 'name' },
+          against: schema,
+        },
+      })),
+      validate((payload) => ({
+        name: {
+          // @ts-expect-error only the body is selected whole
+          select: payload.query,
+          against: schema,
+        },
+      })),
+      validate((payload) => ({
+        // @ts-expect-error a field under the key __proto__ would be the prototype of the fields
+        ['__proto__']: { select: payload.query.name, against: schema },
+      })),
+      // @ts-expect-error a selector returns its fields
+      validate(() => undefined),
+      // @ts-expect-error a list is no object of fields
+      validate((payload) => [{ select: payload.query.name, against: schema }]),
+      // @ts-expect-error a number is no object of fields
+      validate(() => 5),
+    ];
+
+    assert.equal(middlewares.length, 10);
+  });
+
+  test('a source of payload is no function, so a field builder call of 0.53.15 to 0.53.45 is a type error', () => {
+    const schema = z.string();
+
+    const middleware = validate((payload) => {
+      // @ts-expect-error a source is read by a name, not called
+      payload.params('name', schema);
+      // @ts-expect-error a source is read by a name, not called
+      payload.query('name', schema);
+      // @ts-expect-error a source is read by a name, not called
+      payload.queries('name', schema);
+      // @ts-expect-error a source is read by a name, not called
+      payload.headers('name', schema);
+      // @ts-expect-error a source is read by a name, not called
+      payload.body('name', schema);
+      // @ts-expect-error the body is selected, not called
+      payload.body(schema);
+      return {};
+    });
+
     assert.equal(typeof middleware, 'function');
   });
 
-  test('a field has no zod method, so a refinement goes inside its schema', async () => {
-    const app = buildApp(
-      validate((payload) => {
-        const name = payload.query('name', z.string().describe('A name'));
-        const sharesOnlyTheParseContract: [
-          Equal<
-            Extract<keyof typeof name, keyof z.ZodString>,
-            '_zod' | '~standard'
-          >,
-        ] = [true];
-        assert.deepEqual(sharesOnlyTheParseContract, [true]);
-        return { name };
+  test('a name that every object has is selected like any other name', async () => {
+    const app = new Hono().post(
+      '/builders',
+      validate((payload) => ({
+        constructor: {
+          select: payload.body.constructor,
+          against: z.string(),
+        },
+        valueOf: { select: payload.body['valueOf'], against: z.string() },
+        toLocaleString: {
+          select: payload.body.toLocaleString,
+          against: z.string(),
+        },
+        toString: { select: payload.query.toString, against: z.string() },
+        propertyIsEnumerable: {
+          select: payload.query.propertyIsEnumerable,
+          against: z.string(),
+        },
+        isPrototypeOf: {
+          select: payload.queries.isPrototypeOf,
+          against: z.array(z.string()),
+        },
+        hasOwnProperty: {
+          select: payload.headers.hasOwnProperty,
+          against: z.string(),
+        },
+      })),
+      (c) => c.json(c.var.input),
+    );
+
+    const response = await app.request(
+      '/builders?toString=query&propertyIsEnumerable=flag&isPrototypeOf=a&isPrototypeOf=b',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          hasOwnProperty: 'header',
+        },
+        body: JSON.stringify({
+          constructor: 'ACME',
+          valueOf: 'body',
+          toLocaleString: 'local',
+        }),
+      },
+    );
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      constructor: 'ACME',
+      valueOf: 'body',
+      toLocaleString: 'local',
+      toString: 'query',
+      propertyIsEnumerable: 'flag',
+      isPrototypeOf: ['a', 'b'],
+      hasOwnProperty: 'header',
+    });
+  });
+
+  void test.each(
+    ['constructor', 'toString', 'hasOwnProperty', '__proto__'],
+    (name) =>
+      test(`an optional body field named ${name} is its value when the request sends it, and absent when the request leaves it out`, async () => {
+        const app = new Hono().post(
+          '/builders',
+          validate((payload) => ({
+            value: {
+              select: payload.body[name],
+              against: z.string().optional(),
+            },
+          })),
+          (c) => c.json(c.var.input),
+        );
+        const post = (body: string) =>
+          app.request('/builders', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body,
+          });
+
+        // Written as text: an object literal with the key __proto__ sets a prototype.
+        const sent = await post(`{ ${JSON.stringify(name)}: "sent" }`);
+        const left = await post('{}');
+
+        assert.equal(sent.status, 200);
+        assert.deepEqual(await sent.json(), { value: 'sent' });
+        assert.equal(left.status, 200);
+        assert.deepEqual(await left.json(), {});
       }),
+  );
+
+  test('a field that selects no value of payload reads nothing, so its schema refuses the request', async () => {
+    const app = buildApp(
+      validate(() => ({
+        name: {
+          // @ts-expect-error a text is no value of payload
+          select: 'name',
+          against: z.string(),
+        },
+      })),
+    );
+
+    const response = await app.request('/things?name=alice');
+
+    assert.equal(response.status, 400);
+    const body = validationFailure.parse(await response.json());
+    assert.equal(body.cause.errors.name?.[0]?.code, 'invalid_type');
+  });
+
+  test('a field under a computed key __proto__ has no schema of its own, so no request parses', async () => {
+    const app = buildApp(
+      validate((payload) => ({
+        // @ts-expect-error a field under the key __proto__ would be the prototype of the fields
+        ['__proto__']: {
+          select: payload.query.name,
+          against: z.string().optional(),
+        },
+      })),
+    );
+
+    const response = await app.request('/things?name=alice');
+
+    assert.equal(response.status, 400);
+  });
+
+  test('the fields of a selector are its own: one that its prototype holds is not read', async () => {
+    const app = new Hono().get(
+      '/things',
+      validate((payload) => ({
+        // @ts-expect-error a field under the key __proto__ would be the prototype of the fields
+        __proto__: { select: payload.query.name, against: z.string() },
+      })),
+      (c) => c.json(c.var.input),
     );
 
     const response = await app.request('/things?name=alice');
 
     assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {});
   });
 
   test('a header field reads its header in any case', async () => {
     const app = new Hono().get(
       '/token',
       validate((payload) => ({
-        token: payload.headers('X-Token', z.string()),
+        token: { select: payload.headers['X-Token'], against: z.string() },
       })),
       (c) => c.json(c.var.input),
     );
@@ -874,8 +1082,8 @@ describe('hono validator: field builder', () => {
     const app = new Hono().get(
       '/pair',
       validate((payload) => ({
-        first: payload.query('first', text),
-        second: payload.query('second', text),
+        first: { select: payload.query.first, against: text },
+        second: { select: payload.query.second, against: text },
       })),
       (c) => c.json(c.var.input),
     );

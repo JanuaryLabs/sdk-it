@@ -24,17 +24,16 @@ The runtime exports work without generating an SDK.
 ### Validate requests
 
 Every route included in OpenAPI generation must use `validate`. The selector
-returns one field per input: `payload.<source>(name, schema)` reads the value
-`name` of `params`, `query`, `queries`, `headers` or `body`, and
-`payload.body(schema)` reads the whole body. Each call returns its schema, so
-`c.var.input` is typed by the schemas alone, as Zod's parsed output of the
-object of fields. A schema without the `selection` that a `payload` method adds is a type error.
-A `payload` call returns no zod methods, so a refinement or any chained call
-goes inside the schema argument: `payload.query('q', z.string().min(1))`, not
-`payload.query('q', z.string()).min(1)`. A header is read by its name in any
-case. The name is a string literal, or a const whose type is one, and the
-methods may be destructured (`({ query, body }) => …`); the OpenAPI analysis
-fails for a field it cannot read, naming the field and the fix.
+returns one field per input, `{ select, against }`: `select` names the request
+value and `against` is the Zod schema that parses it. `payload.<source>.<name>`
+selects the value `name` of `params`, `query`, `queries`, `headers` or `body`
+(`payload.<source>['<name>']` for a name that is no identifier), and
+`payload.body` selects the whole body. `c.var.input` is typed by the schemas
+alone, as Zod's parsed output of the object of fields. A `select` that is no
+value of `payload` (a text, `undefined`, an object written by hand, or a whole
+source other than the body) is a type error. A header is read by its name in
+any case. A body field is read only when the request sent it, so an optional field named `constructor` or `toString` is absent when it is left out. The sources may be destructured (`({ query, body }) => …`); the
+OpenAPI analysis fails for a field it cannot read, naming the field and the fix.
 
 ```typescript
 import { Hono } from 'hono';
@@ -47,18 +46,27 @@ const app = new Hono();
 app.post(
   '/users/:userId/books',
   validate('application/json', (payload) => ({
-    userId: payload.params('userId', z.uuid()),
-    page: payload.query('page', z.coerce.number().int().min(1).default(1)),
-    categories: payload.queries('category', z.array(z.string())),
-    apiKey: payload.headers('x-api-key', z.string().min(32)),
-    title: payload.body('title', z.string().min(1)),
-    metadata: payload.body(
-      'metadata',
-      z.object({
+    userId: { select: payload.params.userId, against: z.uuid() },
+    page: {
+      select: payload.query.page,
+      against: z.coerce.number().int().min(1).default(1),
+    },
+    categories: {
+      select: payload.queries.category,
+      against: z.array(z.string()),
+    },
+    apiKey: {
+      select: payload.headers['x-api-key'],
+      against: z.string().min(32),
+    },
+    title: { select: payload.body.title, against: z.string().min(1) },
+    metadata: {
+      select: payload.body.metadata,
+      against: z.object({
         isbn: z.string(),
         publishedYear: z.number().int(),
       }),
-    ),
+    },
   })),
   (c) => {
     const { userId, page, categories, apiKey, title, metadata } = c.var.input;
@@ -72,7 +80,7 @@ validation:
 
 ```typescript
 validate('application/json', (payload) => ({
-  name: payload.body('name', z.string()),
+  name: { select: payload.body.name, against: z.string() },
 }));
 ```
 
@@ -94,56 +102,59 @@ Selecting a body field from JSON null, an array, or a scalar returns 400 with
 The selector runs once per request. `c.var.input` contains Zod's parsed output,
 including defaults, transformations, and optional keys.
 
-`payload.body(schema)` accepts any JSON value, including arrays and `null`, and
-the generated OpenAPI documents the schema as the request body. The analysis
-fails for a validator that reads both the whole body and body fields.
+A field that selects `payload.body` accepts any JSON value, including arrays
+and `null`, and the generated OpenAPI documents its schema as the request body.
+The analysis fails for a validator that selects both the whole body and body
+fields.
 
-### Migrating to the field builder
+### Migrating from the field builder
 
-Since 0.53.15 a field is a `payload` call, not a `{ select, against }` object:
+From 0.53.15 to 0.53.45 a field was a `payload` call. A field is a
+`{ select, against }` object again:
 
 ```typescript
-// Before
-validate((payload) => ({
-  id: { select: payload.params.id, against: z.uuid() },
-  apiKey: { select: payload.headers['x-api-key'], against: z.string() },
-  items: { select: payload.body, against: z.array(z.string()) },
-}));
-
-// After
+// 0.53.15 to 0.53.45
 validate((payload) => ({
   id: payload.params('id', z.uuid()),
   apiKey: payload.headers('x-api-key', z.string()),
   items: payload.body(z.array(z.string())),
 }));
+
+// Now
+validate((payload) => ({
+  id: { select: payload.params.id, against: z.uuid() },
+  apiKey: { select: payload.headers['x-api-key'], against: z.string() },
+  items: { select: payload.body, against: z.array(z.string()) },
+}));
 ```
 
-In an Nx workspace, the `use-field-builder` migration rewrites every field of
+A workspace that never moved to the field builder changes nothing. In an Nx
+workspace that did, the `use-select-against` migration rewrites every field of
 an inline selector in each `.ts`, `.tsx`, `.mts` and `.cts` file that imports
 `validate` or `openapi` from `@sdk-it/hono` or `@sdk-it/hono/runtime`:
 
 ```sh
-npx nx migrate @sdk-it/hono@latest --from=@sdk-it/hono@0.53.14
+npx nx migrate @sdk-it/hono@latest --from=@sdk-it/hono@0.53.45
 npm install
 npx nx migrate --run-migrations
 ```
 
-`--from` makes Nx run the migration whatever version is installed: Nx runs a package's migrations only above the installed version, so without it a workspace that already moved `@sdk-it/hono` past 0.53.14, or never installed it, gets none. Switch a hand-copied `validate` to `@sdk-it/hono/runtime` first, since the migration rewrites only files that import it from `@sdk-it/hono`. `nx migrate` moves every `@sdk-it/*` package to the same version. The
-migration keeps the selector's parameter name, a destructured source's local
-name and the schema's text, and moves a comment of the field object above the
-field. It parses with the TypeScript 7.1 API, `@typescript/native` (`npm:typescript@~7.1.2`, which `@sdk-it/generic`,
-`@sdk-it/openapi` and `@sdk-it/cli` install): a workspace that pins an older `@typescript/native` at its root moves it to 7.1 first. Each `{ select, against }` object it cannot rewrite (a
-selector passed by name, a whole `query`, a field object with a third
-property) stays, and its file and line are listed in the next steps that
-`nx migrate` prints.
+`--from` makes Nx run the migration whatever version is installed: Nx runs a
+package's migrations only above the installed version. `nx migrate` moves every
+`@sdk-it/*` package to the same version. The migration keeps the selector's
+parameter name, a destructured source's local name and the schema's text, and
+moves a comment of the call above the field. It parses with the TypeScript 7.1
+API, `@typescript/native` (`npm:typescript@~7.1.2`, which `@sdk-it/generic`,
+`@sdk-it/openapi` and `@sdk-it/cli` install). Each part of a selector it cannot
+rewrite (a selector passed by name, a chained call, a spread) stays, and its
+file and line are listed in the next steps that `nx migrate` prints.
 
-Outside Nx, rewrite each field by hand: `{ select: payload.<source>.<name>, against: schema }`
-and `{ select: payload.<source>['<name>'], against: schema }` become
-`payload.<source>('<name>', schema)` for `params`, `query`, `queries`,
-`headers` and `body`, and `{ select: payload.body, against: schema }` becomes
-`payload.body(schema)`. A refinement or chained call goes inside the schema
-argument. TypeScript reports each field that is left, because a schema that no
-`payload` method returned is a type error.
+Outside Nx, rewrite each field by hand: `payload.<source>('<name>', schema)`
+becomes `{ select: payload.<source>.<name>, against: schema }`, or
+`{ select: payload.<source>['<name>'], against: schema }` when the name is no
+identifier, and `payload.body(schema)` becomes
+`{ select: payload.body, against: schema }`. TypeScript reports each field that
+is left, because a `payload` source is no function.
 
 ### Validate file uploads
 
@@ -153,9 +164,9 @@ Use `z.instanceof(File)` with `multipart/form-data`:
 app.post(
   '/users/:userId/avatar',
   validate('multipart/form-data', (payload) => ({
-    userId: payload.params('userId', z.uuid()),
-    avatar: payload.body('avatar', z.instanceof(File)),
-    caption: payload.body('caption', z.string().optional()),
+    userId: { select: payload.params.userId, against: z.uuid() },
+    avatar: { select: payload.body.avatar, against: z.instanceof(File) },
+    caption: { select: payload.body.caption, against: z.string().optional() },
   })),
   (c) => {
     const { userId, avatar, caption } = c.var.input;
@@ -171,7 +182,7 @@ app.post(
 
 Repeated form fields are preserved: a single `files` field is a `File`, while
 multiple `files` fields are a `File[]`. A field named `files[]` always produces
-an array and is read with `payload.body('files[]', schema)`. The same rule applies
+an array and is selected with `payload.body['files[]']`. The same rule applies
 to repeated URL-encoded fields. Use a Zod schema matching the accepted shape.
 
 ### Parse a schema directly
@@ -246,7 +257,7 @@ export const app = new Hono();
 app.get(
   '/books',
   validate((payload) => ({
-    author: payload.query('author', z.string()),
+    author: { select: payload.query.author, against: z.string() },
   })),
   (c) => {
     const { author } = c.var.input;
