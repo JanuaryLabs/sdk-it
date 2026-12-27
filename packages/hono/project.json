@@ -11,7 +11,7 @@
       "options": {
         "additionalEntryPoints": [
           "packages/hono/src/lib/runtime/index.ts",
-          "packages/hono/src/migrations/update-0-53-15/use-field-builder.ts"
+          "packages/hono/src/migrations/update-0-53-46/use-select-against.ts"
         ],
         "external": ["@sdk-it/core"]
       }
