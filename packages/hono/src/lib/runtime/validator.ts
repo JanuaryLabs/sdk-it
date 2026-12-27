@@ -73,9 +73,6 @@ function bodyField(name: string): FieldSelect {
   return new FieldSelect('body', name);
 }
 
-/** What a field reads: one named value, or the whole body. */
-type Select = FieldSelect | Body;
-
 /** The request sources that a selector reads. */
 interface Payload {
   body: Source & Body;
@@ -86,13 +83,23 @@ interface Payload {
 }
 
 /**
- * One field of the input: the request value it reads and the schema that parses
- * it. `payload.query.page` is `FieldSelect | undefined` for a caller that
- * compiles with `noUncheckedIndexedAccess`, so `select` takes `undefined` in
- * its type, and `Selecting` refuses a field whose select is `undefined` alone.
+ * What a read such as `payload.query.page` gives, as the caller's own compiler
+ * types it: `FieldSelect`, or `FieldSelect | undefined` for a caller that
+ * compiles with `noUncheckedIndexedAccess`. The declaration file keeps the type
+ * query, so each caller resolves it with its own flag; `value` stands for any
+ * name that `Source` does not declare.
+ */
+type NamedRead = typeof payload.query.value;
+
+/**
+ * One field of the input: the request value it reads, one named value or the
+ * whole body, and the schema that parses it. A select that can be `undefined`
+ * is a type error for a caller without `noUncheckedIndexedAccess`. With the
+ * flag it has the type of every named read, so it compiles, and `Selecting`
+ * refuses only a field whose select is `undefined` alone.
  */
 interface Field {
-  select: Select | undefined;
+  select: NamedRead | Body;
   against: z.ZodType;
 }
 
@@ -224,7 +231,7 @@ export function validate<T extends Fields<T>>(
       params: (name) => c.req.param(name),
       headers: (name) => c.req.header(name),
     };
-    const read = (select: Select | undefined) => {
+    const read = (select: Field['select']) => {
       if (select instanceof Body) return body;
       // A select that is no value of payload reads nothing, so its schema
       // decides. A throw here would be a 500 in every route's document.

@@ -31,7 +31,7 @@ selects the value `name` of `params`, `query`, `queries`, `headers` or `body`
 `payload.body` selects the whole body. `c.var.input` is typed by the schemas
 alone, as Zod's parsed output of the object of fields. A `select` that is no
 value of `payload` (a text, `undefined`, an object written by hand, or a whole
-source other than the body) is a type error. A header is read by its name in
+source other than the body) is a type error. A select that can be `undefined`, such as a conditional one, is a type error too for a caller that compiles without `noUncheckedIndexedAccess`; with that flag every named read has that type, so the OpenAPI analysis is what refuses it. A header is read by its name in
 any case. A body field is read only when the request sent it, so an optional field named `constructor` or `toString` is absent when it is left out. The sources may be destructured (`({ query, body }) => …`); the
 OpenAPI analysis fails for a field it cannot read, naming the field and the fix.
 
