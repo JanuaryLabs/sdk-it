@@ -140,7 +140,18 @@ npx nx migrate --run-migrations
 ```
 
 `--from` makes Nx run the migration whatever version is installed: Nx runs a
-package's migrations only above the installed version. `nx migrate` moves every
+package's migrations only above the installed version. Two things can stop the run:
+
+- `nx migrate` writes only the root `package.json`. When an app's own manifest
+  pins `@sdk-it/hono`, move that pin by hand, and set `package` of the entry in
+  the generated `migrations.json` to the folder npm installed it in, such as
+  `./apps/backend/node_modules/@sdk-it/hono`: Nx resolves a migration's package
+  from the root only, and fails with `Cannot find module '@sdk-it/hono'`.
+- Run by an AI agent, `nx migrate --run-migrations` makes one commit for each
+  migration and refuses to start on the default branch. Pass
+  `--no-create-commits --no-agentic` to get the changes in the working tree.
+
+`nx migrate` moves every
 `@sdk-it/*` package to the same version. The migration keeps the selector's
 parameter name, a destructured source's local name and the schema's text, and
 moves a comment of the call above the field. It parses with the TypeScript 7.1
